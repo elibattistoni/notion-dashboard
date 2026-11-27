@@ -44,7 +44,7 @@ type TaskPlan = {
   entries: Entry[];
   flags: string[];
 };
-type Progress = Record<string, { created: string[]; deleted: boolean }>;
+type Progress = Record<string, { created: string[]; deleted: boolean; deletedBlocks?: string[] }>;
 
 const plain = (rt: any[]) => rt.map((t) => t.plain_text).join("");
 const nl = (): RT => ({ type: "text", text: { content: "\n" } });
@@ -125,7 +125,11 @@ async function blockLines(b: any, indent: string, flags: string[]): Promise<{ li
   } else if (t === "quote") {
     lines.push([txt(indent + "“"), ...toRequest(b.quote.rich_text, flags), txt("”")]);
   } else if (t === "code") {
-    lines.push([{ type: "text", text: { content: indent + plain(b.code.rich_text) }, annotations: { code: true } }]);
+    // split into items of at most 2000 characters (the API limit per rich text item)
+    const code = indent + plain(b.code.rich_text);
+    const line: RT[] = [];
+    for (let i = 0; i < code.length; i += 2000) line.push({ type: "text", text: { content: code.slice(i, i + 2000) }, annotations: { code: true } });
+    lines.push(line);
   } else if (t === "table") {
     // a table becomes one line per row, cells separated by " | "
     for (const row of await listChildren(b.id)) {
@@ -259,11 +263,15 @@ async function apply(planPath: string, only?: string) {
 
   for (const t of plan) {
     const p = (progress[t.id] ??= { created: [], deleted: false });
+    p.deletedBlocks ??= [];
     if (p.deleted) continue;
     if (t.flags.length) { console.log(`SKIP (warnings): ${t.name}`); skipped++; continue; }
-    const page = await notion.pages.retrieve({ page_id: t.id });
-    if (!isFullPage(page) || page.last_edited_time !== t.lastEdited) {
-      console.log(`SKIP (page changed since the preview): ${t.name}`); skipped++; continue;
+    // Once deletion has started, our own deletes have changed last_edited_time: resume without the check.
+    if (p.deletedBlocks.length === 0) {
+      const page = await notion.pages.retrieve({ page_id: t.id });
+      if (!isFullPage(page) || page.last_edited_time !== t.lastEdited) {
+        console.log(`SKIP (page changed since the preview): ${t.name}`); skipped++; continue;
+      }
     }
     for (let i = p.created.length; i < t.entries.length; i++) {
       const c = await notion.comments.create({ parent: { page_id: t.id }, rich_text: t.entries[i].richText });
@@ -279,7 +287,20 @@ async function apply(planPath: string, only?: string) {
     } while (cursor);
     const missing = p.created.filter((id) => !ids.has(id));
     if (missing.length) { console.log(`STOP: ${missing.length} created comments not found on ${t.name}; section kept`); skipped++; continue; }
-    for (const id of t.sectionBlockIds) { await notion.blocks.delete({ block_id: id }); deletedBlocks++; }
+    // Delete the section's content first and the History heading last, so an interrupted run can
+    // still be found by a new preview. Every delete is saved, so a re-run continues where it stopped.
+    const [heading, ...content] = t.sectionBlockIds;
+    for (const id of [...content, heading]) {
+      if (p.deletedBlocks.includes(id)) continue;
+      try {
+        await notion.blocks.delete({ block_id: id });
+      } catch (e) {
+        // already deleted (e.g. the run stopped right after the delete, before saving)?
+        const b: any = await notion.blocks.retrieve({ block_id: id }).catch(() => null);
+        if (!(b && (b.in_trash || b.archived))) throw e;
+      }
+      p.deletedBlocks.push(id); save(); deletedBlocks++;
+    }
     p.deleted = true; save();
     console.log(`OK ${t.name}: ${t.entries.length} comments, ${t.sectionBlockIds.length} blocks deleted`);
   }
