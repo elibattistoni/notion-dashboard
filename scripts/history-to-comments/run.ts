@@ -1,4 +1,5 @@
 // One-time conversion of the "History" sections (migrated from ClickUp) into native page comments.
+// Node >= 22.18 (strips TypeScript types by default).
 //
 //   node run.ts preview <plan.json>    reads only; writes the plan and a readable preview next to it
 //   node run.ts apply   <plan.json>    per task: creates the comments, verifies them, then deletes the section
@@ -10,7 +11,9 @@
 // The token is read from the macOS Keychain and kept in memory only.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { Client, isFullBlock, isFullPage } from "@notionhq/client";
+// The SDK is CommonJS: Node 22/24 can't detect its named exports, so import the default and destructure.
+import notionClient from "@notionhq/client";
+const { Client, isFullBlock, isFullPage } = notionClient;
 
 const TASKS_DS = "425542b5-bc6e-8186-a312-000b31c26489";
 const MIN_INTERVAL_MS = 350; // stay under ~3 requests/s
