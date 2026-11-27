@@ -116,14 +116,42 @@ async function commentsWrite() {
   console.log(`Page last_edited_time before/after comments: ${before} → ${after} (${before === after ? "unchanged" : "changed"})`);
 }
 
-async function commentsRead() {
+async function doneWhenBlockId(): Promise<string> {
+  const blocks = await notion.blocks.children.list({ block_id: TEST_TASK, page_size: 100 });
+  const b = blocks.results.find((b) => isFullBlock(b) && b.type === "paragraph" && plain(b.paragraph.rich_text).startsWith("Done when"));
+  if (!b) throw new Error('"Done when" paragraph not found');
+  return b.id;
+}
+
+async function commentInline() {
+  const blockId = await doneWhenBlockId();
+  const before = await pageLastEdited(TEST_TASK);
+  const c = await notion.comments.create({
+    parent: { block_id: blockId },
+    rich_text: [{ text: { content: "API test 4/4: comment anchored to this line. Elisa resolves this one in the UI." } }],
+  });
+  await sleep(1500);
+  const after = await pageLastEdited(TEST_TASK);
+  console.log(`Created block comment ${c.id} in discussion ${(c as any).discussion_id}`);
+  console.log(`Page last_edited_time before/after: ${before} → ${after} (${before === after ? "unchanged" : "changed"})`);
+}
+
+async function listComments(blockId: string) {
   const all: any[] = [];
   let cursor: string | undefined;
   do {
-    const res = await notion.comments.list({ block_id: TEST_TASK, page_size: 100, start_cursor: cursor });
+    const res = await notion.comments.list({ block_id: blockId, page_size: 100, start_cursor: cursor });
     all.push(...res.results);
     cursor = res.has_more ? (res.next_cursor ?? undefined) : undefined;
   } while (cursor);
+  return all;
+}
+
+async function commentsRead() {
+  const onPage = await listComments(TEST_TASK);
+  const onBlock = await listComments(await doneWhenBlockId());
+  console.log(`List by page id: ${onPage.length} comments · list by "Done when" block id: ${onBlock.length}`);
+  const all = [...onPage, ...onBlock];
 
   const names = new Map<string, string>();
   for (const id of new Set(all.map((c) => c.created_by.id))) {
@@ -181,7 +209,13 @@ async function change() {
   console.log(`No-op Status write: last_edited_time ${l2} → ${l3} (${l2 === l3 ? "unchanged" : "changed"}); read back: ${JSON.stringify(status?.status?.name)}`);
 }
 
-const phases: Record<string, () => Promise<void>> = { read, "comments-write": commentsWrite, "comments-read": commentsRead, change };
+const phases: Record<string, () => Promise<void>> = {
+  read,
+  "comments-write": commentsWrite,
+  "comment-inline": commentInline,
+  "comments-read": commentsRead,
+  change,
+};
 const phase = process.argv[2] ?? "";
 if (!phases[phase]) {
   console.error(`Usage: node test.ts <${Object.keys(phases).join("|")}>`);
