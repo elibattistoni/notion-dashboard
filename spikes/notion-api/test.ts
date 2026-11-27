@@ -178,13 +178,19 @@ async function change() {
     (b) => isFullBlock(b) && b.type === "to_do" && plain(b.to_do.rich_text).startsWith("Create a Notion internal integration"),
   );
   if (!todo || !isFullBlock(todo) || todo.type !== "to_do") throw new Error("checkbox not found");
+  // The measurement is only valid if the tick is a real change and the page was not already
+  // edited in the current minute (last_edited_time is minute-rounded, so the query would
+  // match the old version and report the change as visible immediately).
+  if (todo.to_do.checked) throw new Error("checkbox already ticked: the edit would change nothing, so there is nothing to measure");
   const l0 = await pageLastEdited(TEST_TASK);
   const t0 = new Date();
+  const minuteStart = Math.floor(t0.getTime() / 60000) * 60000;
+  if (new Date(l0).getTime() >= minuteStart) throw new Error("page already edited this minute: wait a minute and run again");
   await notion.blocks.update({ block_id: todo.id, to_do: { checked: true } });
   const l1 = await pageLastEdited(TEST_TASK);
   console.log(`Checkbox ticked at ${t0.toISOString()}. Page last_edited_time ${l0} → ${l1}`);
 
-  const since = new Date(Math.floor(t0.getTime() / 60000) * 60000).toISOString(); // floor to the minute
+  const since = new Date(minuteStart).toISOString();
   const pollStart = performance.now();
   let found = false;
   for (let i = 0; i < 30 && !found; i++) {
@@ -201,12 +207,17 @@ async function change() {
 
   // 2) Write Status with the value it already has, and see whether a no-op write bumps last_edited_time.
   await sleep(61000); // let the minute roll over, in case last_edited_time is minute-rounded
-  const l2 = await pageLastEdited(TEST_TASK);
-  await notion.pages.update({ page_id: TEST_TASK, properties: { Status: { status: { name: "in progress" } } } as any });
+  const current = await notion.pages.retrieve({ page_id: TEST_TASK });
+  const l2 = isFullPage(current) ? current.last_edited_time : "?";
+  const currentStatus: string | undefined = isFullPage(current) ? (current.properties as any).Status?.status?.name : undefined;
+  if (!currentStatus) throw new Error("could not read the current Status");
+  await notion.pages.update({ page_id: TEST_TASK, properties: { Status: { status: { name: currentStatus } } } as any });
   const page = await notion.pages.retrieve({ page_id: TEST_TASK });
   const l3 = isFullPage(page) ? page.last_edited_time : "?";
   const status = isFullPage(page) ? (page.properties as any).Status : undefined;
-  console.log(`No-op Status write: last_edited_time ${l2} → ${l3} (${l2 === l3 ? "unchanged" : "changed"}); read back: ${JSON.stringify(status?.status?.name)}`);
+  console.log(
+    `No-op Status write (${JSON.stringify(currentStatus)} → same): last_edited_time ${l2} → ${l3} (${l2 === l3 ? "unchanged" : "changed"}); read back: ${JSON.stringify(status?.status?.name)}`,
+  );
 }
 
 const phases: Record<string, () => Promise<void>> = {
