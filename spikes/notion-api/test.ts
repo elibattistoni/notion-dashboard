@@ -1,8 +1,11 @@
 // R0.0 throwaway test of the Notion API behaviour the dashboard relies on.
-// Run: node test.ts <read|comments-write|comments-read|change>
+// Run (Node >= 22.18, which strips TypeScript types by default):
+//   node test.ts <read|comments-write|comment-inline|comments-read|change|status-noop>
 // The token is read from the macOS Keychain and kept in memory only. Nothing here prints it.
 import { execFileSync } from "node:child_process";
-import { Client, isFullBlock, isFullPage } from "@notionhq/client";
+// The SDK is CommonJS: Node 22/24 can't detect its named exports, so import the default and destructure.
+import notionClient from "@notionhq/client";
+const { Client, isFullBlock, isFullPage } = notionClient;
 
 const NOTION_VERSION = "2026-03-11";
 const PROJECTS_DS = "425542b5-bc6e-81a0-8656-000b3f3bb4e5";
@@ -45,6 +48,16 @@ const plain = (rt: Array<{ plain_text: string }>) => rt.map((t) => t.plain_text)
 async function pageLastEdited(id: string): Promise<string> {
   const p = await notion.pages.retrieve({ page_id: id });
   return isFullPage(p) ? p.last_edited_time : "?";
+}
+
+const minuteStart = (d = new Date()) => Math.floor(d.getTime() / 60000) * 60000;
+
+// last_edited_time is rounded down to the minute: a "before" value from the current minute could
+// hide a real edit. Only measure from a baseline that is in an earlier minute.
+async function earlierMinuteBaseline(id: string): Promise<string> {
+  const before = await pageLastEdited(id);
+  if (new Date(before).getTime() >= minuteStart()) throw new Error("page already edited this minute: wait a minute and run again");
+  return before;
 }
 
 async function queryAll(dataSourceId: string, pageSize: number) {
@@ -97,7 +110,7 @@ async function read() {
 }
 
 async function commentsWrite() {
-  const before = await pageLastEdited(TEST_TASK);
+  const before = await earlierMinuteBaseline(TEST_TASK);
   const a = await notion.comments.create({
     parent: { page_id: TEST_TASK },
     rich_text: [{ text: { content: "API test 1/3: top-level comment from the Notion Dashboard connection. Elisa resolves this one in the UI." } }],
@@ -110,7 +123,7 @@ async function commentsWrite() {
     discussion_id: (b as any).discussion_id,
     rich_text: [{ text: { content: "API test 3/3: reply in the same discussion as 2/3." } }],
   });
-  await sleep(1500);
+  await sleep(5000); // give a possible timestamp update time to show
   const after = await pageLastEdited(TEST_TASK);
   console.log(`Created comments: ${a.id}, ${b.id}, reply ${reply.id}`);
   console.log(`Page last_edited_time before/after comments: ${before} → ${after} (${before === after ? "unchanged" : "changed"})`);
@@ -125,12 +138,12 @@ async function doneWhenBlockId(): Promise<string> {
 
 async function commentInline() {
   const blockId = await doneWhenBlockId();
-  const before = await pageLastEdited(TEST_TASK);
+  const before = await earlierMinuteBaseline(TEST_TASK);
   const c = await notion.comments.create({
     parent: { block_id: blockId },
     rich_text: [{ text: { content: "API test 4/4: comment anchored to this line. Elisa resolves this one in the UI." } }],
   });
-  await sleep(1500);
+  await sleep(5000); // give a possible timestamp update time to show
   const after = await pageLastEdited(TEST_TASK);
   console.log(`Created block comment ${c.id} in discussion ${(c as any).discussion_id}`);
   console.log(`Page last_edited_time before/after: ${before} → ${after} (${before === after ? "unchanged" : "changed"})`);
@@ -182,41 +195,58 @@ async function change() {
   // edited in the current minute (last_edited_time is minute-rounded, so the query would
   // match the old version and report the change as visible immediately).
   if (todo.to_do.checked) throw new Error("checkbox already ticked: the edit would change nothing, so there is nothing to measure");
-  const l0 = await pageLastEdited(TEST_TASK);
-  const t0 = new Date();
-  const minuteStart = Math.floor(t0.getTime() / 60000) * 60000;
-  if (new Date(l0).getTime() >= minuteStart) throw new Error("page already edited this minute: wait a minute and run again");
+  const l0 = await earlierMinuteBaseline(TEST_TASK);
+
+  // The clock starts when the edit is sent; polling starts right after the edit is acknowledged.
+  const editSentAt = new Date();
+  const editSent = performance.now();
   await notion.blocks.update({ block_id: todo.id, to_do: { checked: true } });
-  const l1 = await pageLastEdited(TEST_TASK);
-  console.log(`Checkbox ticked at ${t0.toISOString()}. Page last_edited_time ${l0} → ${l1}`);
+  const ackMs = Math.round(performance.now() - editSent);
+  const since = new Date(minuteStart(editSentAt)).toISOString();
 
-  const since = new Date(minuteStart).toISOString();
-  const pollStart = performance.now();
   let found = false;
-  for (let i = 0; i < 30 && !found; i++) {
-    const res = await notion.dataSources.query({
-      data_source_id: TASKS_DS,
-      filter: { timestamp: "last_edited_time", last_edited_time: { on_or_after: since } },
-      page_size: 100,
-    });
-    found = res.results.some((r) => r.id.replaceAll("-", "") === TEST_TASK);
-    if (found) console.log(`"Changed since ${since}" query returned the page after ${Math.round(performance.now() - pollStart)} ms (${i + 1} queries, ${res.results.length} rows)`);
-    else await sleep(2000);
+  let queries = 0;
+  for (let attempt = 0; attempt < 30 && !found; attempt++) {
+    // follow next_cursor: the page may not be in the first 100 results
+    let cursor: string | undefined;
+    do {
+      const res = await notion.dataSources.query({
+        data_source_id: TASKS_DS,
+        filter: { timestamp: "last_edited_time", last_edited_time: { on_or_after: since } },
+        page_size: 100,
+        start_cursor: cursor,
+      });
+      queries++;
+      found = res.results.some((r) => r.id.replaceAll("-", "") === TEST_TASK);
+      cursor = !found && res.has_more ? (res.next_cursor ?? undefined) : undefined;
+    } while (cursor);
+    if (!found) await sleep(2000);
   }
-  if (!found) console.log("Page not returned by the changed-since query within ~60 s");
+  const l1 = await pageLastEdited(TEST_TASK);
+  console.log(`Checkbox ticked at ${editSentAt.toISOString()} (acknowledged after ${ackMs} ms). Page last_edited_time ${l0} → ${l1}`);
+  if (found)
+    console.log(`"Changed since ${since}" query returned the page ${Math.round(performance.now() - editSent)} ms after the edit was sent (${queries} queries)`);
+  else {
+    console.log(`INCONCLUSIVE: the page was not returned within the time budget (${queries} queries, ~60 s)`);
+    process.exitCode = 2;
+  }
+}
 
-  // 2) Write Status with the value it already has, and see whether a no-op write bumps last_edited_time.
-  await sleep(61000); // let the minute roll over, in case last_edited_time is minute-rounded
+// Write Status with the value it already has, and see whether a no-op write bumps last_edited_time.
+async function statusNoop() {
   const current = await notion.pages.retrieve({ page_id: TEST_TASK });
-  const l2 = isFullPage(current) ? current.last_edited_time : "?";
-  const currentStatus: string | undefined = isFullPage(current) ? (current.properties as any).Status?.status?.name : undefined;
+  if (!isFullPage(current)) throw new Error("could not read the page");
+  const l0 = current.last_edited_time;
+  if (new Date(l0).getTime() >= minuteStart()) throw new Error("page already edited this minute: wait a minute and run again");
+  const currentStatus: string | undefined = (current.properties as any).Status?.status?.name;
   if (!currentStatus) throw new Error("could not read the current Status");
   await notion.pages.update({ page_id: TEST_TASK, properties: { Status: { status: { name: currentStatus } } } as any });
+  await sleep(5000); // give a possible timestamp update time to show
   const page = await notion.pages.retrieve({ page_id: TEST_TASK });
-  const l3 = isFullPage(page) ? page.last_edited_time : "?";
+  const l1 = isFullPage(page) ? page.last_edited_time : "?";
   const status = isFullPage(page) ? (page.properties as any).Status : undefined;
   console.log(
-    `No-op Status write (${JSON.stringify(currentStatus)} → same): last_edited_time ${l2} → ${l3} (${l2 === l3 ? "unchanged" : "changed"}); read back: ${JSON.stringify(status?.status?.name)}`,
+    `No-op Status write (${JSON.stringify(currentStatus)} → same): last_edited_time ${l0} → ${l1} (${l0 === l1 ? "unchanged" : "changed"}); read back: ${JSON.stringify(status?.status?.name)}`,
   );
 }
 
@@ -226,6 +256,7 @@ const phases: Record<string, () => Promise<void>> = {
   "comment-inline": commentInline,
   "comments-read": commentsRead,
   change,
+  "status-noop": statusNoop,
 };
 const phase = process.argv[2] ?? "";
 if (!phases[phase]) {
