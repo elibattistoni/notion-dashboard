@@ -1,0 +1,12 @@
+{
+  "name": "history-to-comments",
+  "private": true,
+  "type": "module",
+  "description": "One-time conversion of the migrated History sections in Work Hub tasks into native Notion comments",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@notionhq/client": "5.31.1"
+  }
+}
