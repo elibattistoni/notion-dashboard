@@ -11,9 +11,13 @@ on:
 permissions: {}
 
 # One deployment at a time; a newer release waits instead of cancelling one that is half done.
+# queue: max keeps every waiting run (the default keeps one and cancels the older), so they deploy
+# in order and the last one is the latest release. actionlint 1.7.12 doesn't know `queue` yet
+# (rhysd/actionlint#657); GitHub documents it under workflow syntax → concurrency.
 concurrency:
   group: pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
@@ -33,7 +37,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-          cache: npm
+          # No npm cache: what gets published is built only from the lockfile, never from cached state.
+          package-manager-cache: false
 
       # --ignore-scripts: dependencies can't run install scripts in CI.
       - name: Install dependencies
