@@ -204,9 +204,12 @@ async function change() {
   const ackMs = Math.round(performance.now() - editSent);
   const since = new Date(minuteStart(editSentAt)).toISOString();
 
-  let found = false;
+  // Poll until the page shows up or the time budget (counted from the edit) runs out.
+  const BUDGET_MS = 60_000;
+  const deadline = editSent + BUDGET_MS;
+  let foundAfterMs: number | null = null;
   let queries = 0;
-  for (let attempt = 0; attempt < 30 && !found; attempt++) {
+  while (foundAfterMs === null && performance.now() < deadline) {
     // follow next_cursor: the page may not be in the first 100 results
     let cursor: string | undefined;
     do {
@@ -217,18 +220,28 @@ async function change() {
         start_cursor: cursor,
       });
       queries++;
-      found = res.results.some((r) => r.id.replaceAll("-", "") === TEST_TASK);
-      cursor = !found && res.has_more ? (res.next_cursor ?? undefined) : undefined;
+      if (res.results.some((r) => r.id.replaceAll("-", "") === TEST_TASK)) {
+        foundAfterMs = Math.round(performance.now() - editSent); // captured at the matching response
+        break;
+      }
+      cursor = res.has_more && performance.now() < deadline ? (res.next_cursor ?? undefined) : undefined;
     } while (cursor);
-    if (!found) await sleep(2000);
+    if (foundAfterMs === null) await sleep(Math.max(0, Math.min(2000, deadline - performance.now())));
   }
-  const l1 = await pageLastEdited(TEST_TASK);
-  console.log(`Checkbox ticked at ${editSentAt.toISOString()} (acknowledged after ${ackMs} ms). Page last_edited_time ${l0} → ${l1}`);
-  if (found)
-    console.log(`"Changed since ${since}" query returned the page ${Math.round(performance.now() - editSent)} ms after the edit was sent (${queries} queries)`);
+  const elapsedMs = Math.round(performance.now() - editSent);
+
+  console.log(`Checkbox ticked at ${editSentAt.toISOString()} (acknowledged after ${ackMs} ms)`);
+  if (foundAfterMs !== null)
+    console.log(`"Changed since ${since}" query returned the page ${foundAfterMs} ms after the edit was sent (${queries} queries)`);
   else {
-    console.log(`INCONCLUSIVE: the page was not returned within the time budget (${queries} queries, ~60 s)`);
+    console.log(`INCONCLUSIVE: the page was not returned within ${elapsedMs} ms (budget ${BUDGET_MS} ms, ${queries} queries)`);
     process.exitCode = 2;
+  }
+  // Diagnostic only: a failure here must not hide the result above.
+  try {
+    console.log(`Page last_edited_time ${l0} → ${await pageLastEdited(TEST_TASK)}`);
+  } catch (e: any) {
+    console.log(`(could not read last_edited_time afterwards: ${e.code ?? e.message})`);
   }
 }
 
