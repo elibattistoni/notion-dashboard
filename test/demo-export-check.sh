@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Checks the demo export (out/, from `npm run build:demo`) before it can be published:
 # - no Notion code: no API routes of the local app, no Notion SDK, no Notion API host, no token prefix;
-# - every page under the GitHub Pages base path: each reference to _next/ in the pages and in the
-#   React Server Components data (.html and .txt, in attributes and in inline scripts, any quoting)
-#   is /notion-dashboard/_next/… and points to a file in the export.
+# - every asset at the site root, where GitHub Pages serves the demo (its own subdomain): each
+#   reference to _next/ in the pages and in the React Server Components data (.html and .txt, in
+#   attributes and in inline scripts, any quoting) is /_next/… and points to a file in the export.
 # Run it after `npm run build:demo`. "Keychain" isn't checked: a made-up fixture task mentions it.
 # A grep that can't finish (exit 2, e.g. an unreadable file) fails the check instead of passing it.
 set -euo pipefail
 
 OUT="${1:-out}"
-BASE="/notion-dashboard"
+BASE="" # the demo is served at the root of its domain; a base path would go here
 fail=0
 
 if [ ! -f "$OUT/index.html" ]; then
@@ -46,7 +46,7 @@ for page in index.html project/index.html project/docs/index.html 404.html; do
 done
 
 # Every _next/ reference with the path characters in front of it (so ./_next/, /_next/ and
-# /notion-dashboard/_next/ stay distinct), whatever surrounds it: "…", '…', JSON in inline scripts.
+# /other/_next/ stay distinct), whatever surrounds it: "…", '…', JSON in inline scripts.
 # A file that can't be read stops the check (exit 2), see search().
 refs=$(search -rhoE --include='*.html' --include='*.txt' '[A-Za-z0-9._~/-]*_next/[A-Za-z0-9._~/%@+-]*' "$OUT")
 if [ -z "$refs" ]; then
