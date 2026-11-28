@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:smoke": "bash test/security-smoke.sh",
+    "test:demo": "bash test/demo-export-check.sh",
     "hooks": "sh .githooks/install.sh"
   },
   "dependencies": {

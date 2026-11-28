@@ -13,7 +13,7 @@ import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
 import { ThemeToggle } from "../ThemeToggle"
 import { useData } from "./DataProvider"
 import { Modal } from "./Modal"
-import { Skeleton } from "./Skeleton"
+import { Skeleton, SkeletonRows } from "./Skeleton"
 import { useOpenTaskId } from "./TaskLink"
 import { TaskWindow } from "./TaskWindow"
 
@@ -36,6 +36,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <TaskModal />
     </>
+  )
+}
+
+/**
+ * What a page built ahead of time shows until JavaScript runs (the Suspense fallback in the
+ * (dashboard) layout): the frame with placeholders. Static on purpose: no data, no query string.
+ */
+export function ShellPlaceholder() {
+  return (
+    <div className="flex min-h-screen flex-col md:flex-row" aria-busy="true">
+      <aside className="shrink-0 border-b border-neutral-200 bg-neutral-50 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-neutral-800 dark:bg-neutral-900/60">
+        <div className="flex flex-col gap-6 p-3">
+          <p className="px-2.5 pt-1 text-sm font-semibold">Notion Dashboard</p>
+          <div aria-hidden className="space-y-2 px-2.5">
+            {[0, 1, 2].map(i => (
+              <Skeleton key={i} className="h-4 w-3/4" />
+            ))}
+          </div>
+        </div>
+      </aside>
+      <div className="min-w-0 flex-1">
+        <div className="flex justify-end px-6 pt-4 md:px-10">
+          <p className="flex items-center gap-2 text-xs text-neutral-500" role="status">
+            <span aria-hidden className="size-2 animate-pulse rounded-full bg-neutral-400" />
+            Loading…
+          </p>
+        </div>
+        <main className="px-6 pt-2 pb-24 md:px-10">
+          <Skeleton className="mb-6 h-7 w-48" />
+          <SkeletonRows />
+        </main>
+      </div>
+    </div>
   )
 }
 

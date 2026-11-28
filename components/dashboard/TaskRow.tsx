@@ -81,8 +81,11 @@ export function TaskRow({
           {project && <span className="shrink-0 truncate text-xs text-neutral-400">{project.name}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-3">
-          <DependencyBadge blockedByOpen={openBlockers(task, byId).length} blockingCount={task.blocking.length} />
-          <ChecklistProgress progress={task.checklistProgress} />
+          {/* Phones: only due date and priority, so the task name keeps room. The task window shows the rest. */}
+          <span className="hidden items-center gap-3 sm:flex">
+            <DependencyBadge blockedByOpen={openBlockers(task, byId).length} blockingCount={task.blocking.length} />
+            <ChecklistProgress progress={task.checklistProgress} />
+          </span>
           <DueDate task={task} today={today} />
           <PriorityFlag priority={task.priority} />
         </span>
