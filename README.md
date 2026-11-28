@@ -5,7 +5,9 @@ A local dashboard on top of Notion (Work Hub): projects, tasks, comments and doc
 - Stack: Next.js (App Router) + TypeScript + Tailwind CSS; route handlers are the local backend.
 - Notion is the only database. The Notion token stays server-side and is read from the macOS Keychain (service `notion-dashboard`), never from `.env` files.
 - The server listens on `127.0.0.1:4310` only, so it isn't reachable from the network.
-- It answers only requests addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and sends a strict Content-Security-Policy and other security headers (`proxy.ts`, `lib/security.ts`). One exception: Next.js's own path-cleanup redirects (a trailing or double slash, e.g. `/prototype/`) answer before `proxy.ts` runs. They carry no page content and point to the same origin, where the check applies; `npm run test:smoke` checks this on the build.
+- Every request that `proxy.ts` handles must be addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and gets a strict Content-Security-Policy and other security headers (`lib/security.ts`). That covers pages, data requests and static files. Next.js answers two kinds of request before `proxy.ts` runs:
+  - Path-cleanup redirects (a trailing or double slash, e.g. `/prototype/`): they carry no page content and point to the same origin, where the check applies. `npm run test:smoke` checks this on the build.
+  - In `next dev` only, the hot-reload websocket: Next.js blocks it for other origins itself.
 
 Work in progress (R0.0).
 

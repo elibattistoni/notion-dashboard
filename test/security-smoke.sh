@@ -9,19 +9,37 @@ FOREIGN="Host: evil.example:4310"
 TMP="$(mktemp -d)"
 failures=0
 
+trap 'rm -rf "$TMP"' EXIT
+
+# Test only the server started here: another one on the port (an older build, another worktree)
+# would answer instead and could pass.
+if curl -s -o /dev/null "$BASE/"; then
+  echo "FAIL something already listens on $BASE: stop that server first."
+  exit 1
+fi
+
 npx next start --hostname 127.0.0.1 --port 4310 >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
-for _ in $(seq 1 60); do
-  curl -s -o /dev/null "$BASE/prototype" && break
-  sleep 0.5
-done
-if ! curl -s -o /dev/null "$BASE/prototype"; then
-  echo "FAIL server didn't start on $BASE (did \`npm run build\` run?). Server log:"
+server_alive() { kill -0 "$SERVER_PID" 2>/dev/null; }
+stop_with_log() { # <message>
+  echo "FAIL $1. Server log:"
   cat "$TMP/server.log"
   exit 1
-fi
+}
+
+ready=false
+for _ in $(seq 1 60); do
+  server_alive || stop_with_log "the server exited during startup (did \`npm run build\` run?)"
+  if curl -s -o /dev/null "$BASE/prototype"; then
+    ready=true
+    break
+  fi
+  sleep 0.5
+done
+[ "$ready" = true ] || stop_with_log "the server didn't answer on $BASE within 30 s"
+server_alive || stop_with_log "the server exited right after startup"
 
 pass() { echo "ok   $1"; }
 fail() {
@@ -47,7 +65,8 @@ lacks() { ! contains "$1" "$2"; }
 script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
 
 # Own Host: page with all headers, and every script but the theme script carries this response's nonce.
-curl -s -D "$TMP/own.h" -o "$TMP/own.html" "$BASE/prototype"
+status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/prototype")
+check "own Host, page: status 200 (got $status)" test "$status" = 200
 csp=$(header content-security-policy "$TMP/own.h")
 nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
 check "CSP has a nonce" test -n "$nonce"
@@ -60,7 +79,8 @@ with_nonce=$(script_tags "$TMP/own.html" | grep -cF "nonce=\"$nonce\"" || true)
 check "$with_nonce of $scripts scripts carry the nonce (the other one is the theme script, allowed by hash)" \
   test "$scripts" -gt 1 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 1))"
 
-curl -s -D "$TMP/404.h" -o /dev/null "$BASE/no-such-page"
+status=$(curl -s -D "$TMP/404.h" -o /dev/null -w "%{http_code}" "$BASE/no-such-page")
+check "own Host, missing page: status 404 (got $status)" test "$status" = 404
 check "404 page has a CSP" test -n "$(header content-security-policy "$TMP/404.h")"
 
 # Foreign Host: 403 on pages, RSC requests and static files.
@@ -84,6 +104,8 @@ for path in /prototype/ //prototype; do
     fail "foreign Host, $path: status $status, location '$location', body $(wc -c <"$TMP/redirect.body") bytes"
   fi
 done
+
+server_alive || fail "the server started here is still running (otherwise another one answered)"
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed. Server log:"
