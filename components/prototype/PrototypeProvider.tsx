@@ -39,8 +39,17 @@ const EMPTY: Workspace = { projects: [], tasks: [], docs: [] }
 
 const NEXT_STATUS: Partial<Record<Status, Status>> = { todo: "in progress", "in progress": "done", done: "merged" }
 
-export function PrototypeProvider({ children }: { children: React.ReactNode }) {
-  const [today] = useState(() => toISODate(new Date()))
+/** The status a simulated agent moves a task to; null once it is merged, released or retired (no fake reopens). */
+export function nextSimulatedStatus(status: Status): Status | null {
+  return NEXT_STATUS[status] ?? null
+}
+
+/**
+ * `today` comes from the server render, so the server HTML and the browser's hydration build the same
+ * fixtures even around midnight or across time zones. Tests may omit it.
+ */
+export function PrototypeProvider({ children, today: serverToday }: { children: React.ReactNode; today?: string }) {
+  const [today] = useState(() => serverToday ?? toISODate(new Date()))
   const [data, setData] = useState<Workspace>(() => buildFixtures(today))
   const [mode, setMode] = useState<DataMode>("ready")
   const [lastSync, setLastSync] = useState<number | null>(null)
@@ -59,7 +68,8 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       const now = new Date()
       const task = data.tasks.find(t => t.id === taskId)
       if (!task) return
-      const nextStatus = NEXT_STATUS[task.status] ?? "todo"
+      const nextStatus = nextSimulatedStatus(task.status)
+      if (!nextStatus) return
       const nowIso = toLocalISO(now)
       const author = "Elisa (via Claude Code)"
       const { task: updated, changes } = applyStatusChange(task, nextStatus, nowIso, author, `sim-${now.getTime()}`)

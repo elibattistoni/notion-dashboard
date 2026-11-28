@@ -21,6 +21,14 @@ export function Dashboard() {
   const counts = statusCounts(tasks)
   // A slice that no longer has tasks (after a filter change) is no longer selected.
   const selectedStatus = selected && counts.some(c => c.status === selected) ? selected : null
+
+  // Keep the open status only if the new project has tasks with it; otherwise clear it, so it
+  // doesn't reopen by itself when switching back to a project that has it.
+  const changeProject = (id: string) => {
+    const next = id === "all" ? workspace.tasks : workspace.tasks.filter(t => t.projectId === id)
+    if (selected && !next.some(t => t.status === selected)) setSelected(null)
+    setProjectId(id)
+  }
   const sliceTasks = selectedStatus ? tasks.filter(t => t.status === selectedStatus) : []
   const high = highPriority(tasks)
   const soon = dueSoon(tasks, today)
@@ -34,7 +42,7 @@ export function Dashboard() {
         <h1 className="text-2xl font-semibold">Dashboard</h1>
         <label className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
           Project
-          <Select value={projectId} onChange={e => setProjectId(e.target.value)}>
+          <Select value={projectId} onChange={e => changeProject(e.target.value)}>
             <option value="all">All projects</option>
             {workspace.projects.map(p => (
               <option key={p.id} value={p.id}>

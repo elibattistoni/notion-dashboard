@@ -10,12 +10,21 @@ export type ThemeChoice = "system" | "light" | "dark"
 
 const EVENT = "themechange"
 
+// One source of truth for the choice: localStorage when it works, this in-memory copy when it doesn't
+// (private mode, blocked site data). The button and the page's .dark class always read the same value.
+let memoryChoice: ThemeChoice | null = null
+let storageWorks = true
+
+function parse(value: string | null): ThemeChoice {
+  return value === "light" || value === "dark" ? value : "system"
+}
+
 function readChoice(): ThemeChoice {
+  if (!storageWorks) return memoryChoice ?? "system"
   try {
-    const t = localStorage.getItem(KEY)
-    return t === "light" || t === "dark" ? t : "system"
+    return parse(localStorage.getItem(KEY))
   } catch {
-    return "system"
+    return memoryChoice ?? "system"
   }
 }
 
@@ -25,20 +34,29 @@ function applyTheme(choice: ThemeChoice) {
 }
 
 function subscribe(onChange: () => void) {
+  // A choice made in another tab arrives as a "storage" event: apply it here too, not only the button.
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== null && e.key !== KEY) return
+    applyTheme(readChoice())
+    onChange()
+  }
   window.addEventListener(EVENT, onChange)
-  window.addEventListener("storage", onChange)
+  window.addEventListener("storage", onStorage)
   return () => {
     window.removeEventListener(EVENT, onChange)
-    window.removeEventListener("storage", onChange)
+    window.removeEventListener("storage", onStorage)
   }
 }
 
 function setChoice(choice: ThemeChoice) {
+  memoryChoice = choice
   try {
     if (choice === "system") localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, choice)
+    storageWorks = true
   } catch {
-    // Private mode or blocked storage: the theme still applies for this page view.
+    // Blocked storage: keep the choice in memory for this page view.
+    storageWorks = false
   }
   applyTheme(choice)
   window.dispatchEvent(new Event(EVENT))

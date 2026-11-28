@@ -259,6 +259,18 @@ describe("status changes", () => {
     expect(changes.map(c => c.field)).toEqual(["Status"])
   })
 
+  it("clears Completed when a done task is reopened", () => {
+    const { task: t, changes } = applyStatusChange(
+      task({ id: "t", status: "merged", completed: "2026-11-22T15:40:00" }),
+      "todo",
+      NOW,
+      "A",
+      "c1",
+    )
+    expect(t).toMatchObject({ status: "todo", completed: null })
+    expect(changes).toContainEqual({ field: "Completed", from: "22 Nov 2026, 15:40", to: "—" })
+  })
+
   it("sets Completed when a task moves to a done status", () => {
     const { task: t, changes } = applyStatusChange(
       task({ id: "t", status: "in progress", start: "2026-11-20T09:00:00" }),

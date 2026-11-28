@@ -155,6 +155,21 @@ describe("Dashboard", () => {
     expect(within(panel).getAllByText("merged")).toHaveLength(1)
   })
 
+  it("doesn't reopen a status that the chosen project doesn't have when switching back", () => {
+    render(
+      <PrototypeProvider>
+        <Dashboard />
+      </PrototypeProvider>,
+    )
+    const project = screen.getByRole("combobox", { name: "Project" })
+    fireEvent.click(screen.getByRole("button", { name: /^released/ }))
+    expect(screen.getByRole("region", { name: "Tasks with status released" })).toBeInTheDocument()
+
+    fireEvent.change(project, { target: { value: "homelab" } })
+    fireEvent.change(project, { target: { value: "all" } })
+    expect(screen.queryByRole("region", { name: /^Tasks with status/ })).not.toBeInTheDocument()
+  })
+
   it("splits due soon into overdue and next 7 days", () => {
     render(
       <PrototypeProvider>
@@ -203,6 +218,38 @@ describe("Task window", () => {
     expect(screen.queryByText(/Changed in Notion/)).not.toBeInTheDocument()
   })
 
+  it("keeps the close button while loading", () => {
+    render(
+      <PrototypeProvider>
+        <ModeSwitch mode="loading" />
+        <TaskWindow taskId="g1" variant="modal" />
+      </PrototypeProvider>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "switch to loading" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close (Esc)" }))
+    expect(back).toHaveBeenCalledTimes(1)
+  })
+
+  it("names each checklist checkbox with its text", () => {
+    render(
+      <PrototypeProvider>
+        <TaskWindow taskId="g1" variant="page" />
+      </PrototypeProvider>,
+    )
+    expect(screen.getByRole("checkbox", { name: "Month grid layout" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Print styles" })).not.toBeChecked()
+  })
+
+  it("builds the fixtures from the day the server passes in", () => {
+    render(
+      <PrototypeProvider today="2030-01-15">
+        <TaskWindow taskId="g2" variant="page" />
+      </PrototypeProvider>,
+    )
+    // g2 is due two days before "today".
+    expect(screen.getByText("13 Jan")).toBeInTheDocument()
+  })
+
   it("shows a message for a task that doesn't exist", () => {
     render(
       <PrototypeProvider>
@@ -233,5 +280,19 @@ describe("Modal", () => {
     act(() => unmount())
     expect(opener).toHaveFocus()
     opener.remove()
+  })
+
+  it("closes on Esc when focus is outside the dialog (e.g. in the Prototype controls)", () => {
+    const outside = document.createElement("button")
+    document.body.append(outside)
+    render(
+      <Modal labelledBy="t">
+        <h2 id="t">A task</h2>
+      </Modal>,
+    )
+    outside.focus()
+    fireEvent.keyDown(outside, { key: "Escape" })
+    expect(back).toHaveBeenCalledTimes(1)
+    outside.remove()
   })
 })

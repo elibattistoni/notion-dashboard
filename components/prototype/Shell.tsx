@@ -9,7 +9,7 @@ import { useEffect, useState } from "react"
 import { relativeTime } from "@/lib/prototype/format"
 import { isOpen } from "@/lib/prototype/tasks"
 import { ThemeToggle } from "../ThemeToggle"
-import { usePrototype, type DataMode } from "./PrototypeProvider"
+import { nextSimulatedStatus, usePrototype, type DataMode } from "./PrototypeProvider"
 
 export const BASE = "/prototype"
 
@@ -95,6 +95,7 @@ export function PrototypeControls() {
   const pathname = usePathname()
   const openTaskId = /\/tasks\/([^/]+)/.exec(pathname)?.[1]
   const target = workspace.tasks.find(t => t.id === openTaskId) ?? workspace.tasks.find(t => t.id === "g1b")
+  const next = target ? nextSimulatedStatus(target.status) : null
   const modes: { value: DataMode; label: string }[] = [
     { value: "ready", label: "Data" },
     { value: "loading", label: "Loading" },
@@ -136,14 +137,14 @@ export function PrototypeControls() {
         </button>
         <button
           type="button"
-          disabled={!target || mode !== "ready"}
+          disabled={!target || !next || mode !== "ready"}
           onClick={() => target && simulateAgentEdit(target.id)}
           className="w-full rounded bg-white px-2 py-1 text-left text-xs text-amber-900 hover:bg-amber-100 disabled:opacity-50 dark:bg-amber-900 dark:text-amber-100"
         >
-          An agent changes “{target?.name ?? "a task"}”
+          An agent changes “{target?.name ?? "a task"}”{next ? ` to ${next}` : ""}
         </button>
         <p className="text-[11px] text-amber-900/70 dark:text-amber-200/70">
-          The agent edit targets the open task, or “Frost date markers” when none is open.
+          The agent edit targets the open task, or “Frost date markers” when none is open. It stops at merged.
         </p>
       </div>
     </details>

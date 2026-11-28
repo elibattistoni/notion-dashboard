@@ -5,7 +5,7 @@
 // Rendered inside the modal (soft navigation) or as a full page (reload or direct link).
 
 import Link from "next/link"
-import { useState } from "react"
+import { createContext, useContext, useState } from "react"
 import { formatDateTime, toLocalISO } from "@/lib/prototype/format"
 import { discussionComments, isOpen, openBlockers, statusHistory } from "@/lib/prototype/tasks"
 import type { Task } from "@/lib/prototype/types"
@@ -14,6 +14,12 @@ import { usePrototype } from "./PrototypeProvider"
 import { BASE } from "./Shell"
 import { Skeleton } from "./Skeleton"
 import { ChecklistProgress, DocTypeChip, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
+
+/**
+ * True inside the modal. Task links there replace the history entry instead of adding one, so ×, Esc
+ * and the backdrop always go back to the page that opened the modal, not through every task followed.
+ */
+const InModal = createContext(false)
 
 export type PanelId = "comments" | "docs" | "github" | "history" | "dependencies"
 
@@ -89,11 +95,14 @@ export function TaskWindow({ taskId, variant }: { taskId: string; variant: "moda
 
   if (mode === "loading") {
     return (
-      <div className="p-6" aria-busy="true">
-        <h2 id={titleId} className="sr-only">
-          Loading task
-        </h2>
-        <Skeleton className="h-7 w-2/3" />
+      <div className="w-full p-6" aria-busy="true">
+        <div className="flex items-start justify-between gap-4">
+          <h2 id={titleId} className="sr-only">
+            Loading task
+          </h2>
+          <Skeleton className="h-7 w-2/3" />
+          {closeButton}
+        </div>
         <Skeleton className="mt-4 h-4 w-1/3" />
         <Skeleton className="mt-8 h-24 w-full" />
       </div>
@@ -119,206 +128,213 @@ export function TaskWindow({ taskId, variant }: { taskId: string; variant: "moda
   const subtasks = workspace.tasks.filter(t => t.parentId === task.id)
 
   return (
-    <div className="flex h-full min-h-0 w-full">
-      <article className="min-w-0 flex-1 overflow-y-auto p-6">
-        <header className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs text-neutral-500">
-              {project && (
-                <Link href={`${BASE}/projects/${project.id}`} className="hover:underline">
-                  {project.name}
-                </Link>
-              )}
-              {parent && (
-                <>
-                  {" / "}
-                  <Link href={`${BASE}/tasks/${parent.id}`} className="hover:underline">
-                    {parent.name}
+    <InModal value={variant === "modal"}>
+      <div className="flex h-full min-h-0 w-full">
+        <article className="min-w-0 flex-1 overflow-y-auto p-6">
+          <header className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs text-neutral-500">
+                {project && (
+                  <Link href={`${BASE}/projects/${project.id}`} className="hover:underline">
+                    {project.name}
                   </Link>
-                </>
-              )}
-            </p>
-            <h2 id={titleId} className="mt-1 flex items-center gap-2 text-xl font-semibold">
-              <TypeIcon type={task.type} />
-              {task.name}
-            </h2>
-          </div>
-          {closeButton}
-        </header>
+                )}
+                {parent && (
+                  <>
+                    {" / "}
+                    <Link href={`${BASE}/tasks/${parent.id}`} replace={variant === "modal"} className="hover:underline">
+                      {parent.name}
+                    </Link>
+                  </>
+                )}
+              </p>
+              <h2 id={titleId} className="mt-1 flex items-center gap-2 text-xl font-semibold">
+                <TypeIcon type={task.type} />
+                {task.name}
+              </h2>
+            </div>
+            {closeButton}
+          </header>
 
-        {change && (
-          <div
-            role="status"
-            className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100"
-          >
-            <p>
-              <span className="font-medium">Changed in Notion at {toLocalISO(new Date(change.at)).slice(11, 16)}</span>{" "}
-              by {change.author}:{" "}
-              {change.changes.map((c, i) => (
-                <span key={c.field}>
-                  {i > 0 && ", "}
-                  {c.field} <span className="line-through opacity-70">{c.from}</span> → <strong>{c.to}</strong>
-                </span>
-              ))}
-              . The window already shows the new version.
-            </p>
-            <button
-              type="button"
-              onClick={() => dismissChange(task.id)}
-              className="shrink-0 rounded px-2 py-0.5 text-xs font-medium hover:bg-blue-100 dark:hover:bg-blue-900"
+          {change && (
+            <div
+              role="status"
+              className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100"
             >
-              Got it
-            </button>
+              <p>
+                <span className="font-medium">
+                  Changed in Notion at {toLocalISO(new Date(change.at)).slice(11, 16)}
+                </span>{" "}
+                by {change.author}:{" "}
+                {change.changes.map((c, i) => (
+                  <span key={c.field}>
+                    {i > 0 && ", "}
+                    {c.field} <span className="line-through opacity-70">{c.from}</span> → <strong>{c.to}</strong>
+                  </span>
+                ))}
+                . The window already shows the new version.
+              </p>
+              <button
+                type="button"
+                onClick={() => dismissChange(task.id)}
+                className="shrink-0 rounded px-2 py-0.5 text-xs font-medium hover:bg-blue-100 dark:hover:bg-blue-900"
+              >
+                Got it
+              </button>
+            </div>
+          )}
+
+          <dl className="mt-5 grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[7rem_1fr_7rem_1fr]">
+            <dt className="text-neutral-500">Status</dt>
+            <dd>
+              <StatusPill status={task.status} />
+            </dd>
+            <dt className="text-neutral-500">Priority</dt>
+            <dd>{task.priority ? <PriorityFlag priority={task.priority} showLabel /> : <Empty />}</dd>
+            <dt className="text-neutral-500">Due</dt>
+            <dd>{task.due ? <DueDate task={task} today={today} /> : <Empty />}</dd>
+            <dt className="text-neutral-500">Release</dt>
+            <dd>{task.release ?? <Empty />}</dd>
+            <dt className="text-neutral-500">Start</dt>
+            <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
+            <dt className="text-neutral-500">Completed</dt>
+            <dd>{task.completed ? formatDateTime(task.completed) : <Empty />}</dd>
+            <dt className="text-neutral-500">Tags</dt>
+            <dd className="flex flex-wrap gap-1">
+              {task.tags.length > 0 ? task.tags.map(t => <TagChip key={t} tag={t} />) : <Empty />}
+            </dd>
+            <dt className="text-neutral-500">Last edited</dt>
+            <dd>{formatDateTime(task.lastEdited)}</dd>
+          </dl>
+
+          <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800" aria-label="Description">
+            {task.description.length > 0 ? (
+              <div className="max-w-prose space-y-3 text-sm leading-6">
+                {task.description.map((p, i) => (
+                  <p key={i}>{p}</p>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-neutral-400 italic">No description.</p>
+            )}
+
+            {task.checklist.length > 0 && (
+              <div className="mt-5">
+                <h3 className="flex items-center gap-2 text-sm font-medium">
+                  Checklist <ChecklistProgress task={task} />
+                </h3>
+                <ul className="mt-2 space-y-1.5">
+                  {task.checklist.map((item, i) => (
+                    <li key={i}>
+                      {/* The label names the checkbox, so assistive technology reads text and state together. */}
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={item.checked}
+                          readOnly
+                          disabled
+                          className="size-4 accent-blue-600"
+                        />
+                        <span className={item.checked ? "text-neutral-500 line-through" : ""}>{item.text}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {subtasks.length > 0 && (
+              <div className="mt-5">
+                <h3 className="text-sm font-medium">Subtasks</h3>
+                <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                  {subtasks.map(s => (
+                    <li key={s.id}>
+                      <TaskLink task={s} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        </article>
+
+        {openPanels.length > 0 && (
+          <div className="w-96 shrink-0 space-y-3 overflow-y-auto border-l border-neutral-200 bg-neutral-50/60 p-3 dark:border-neutral-800 dark:bg-neutral-950/40">
+            {PANELS.filter(p => openPanels.includes(p.id)).map(p => (
+              <section
+                key={p.id}
+                id={`panel-${p.id}`}
+                aria-label={p.label}
+                className="rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
+              >
+                <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
+                  <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">{p.label}</h3>
+                  <button
+                    type="button"
+                    onClick={() => toggle(p.id)}
+                    className="rounded p-0.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    aria-label={`Close ${p.label}`}
+                  >
+                    <svg
+                      aria-hidden
+                      viewBox="0 0 16 16"
+                      className="size-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                    >
+                      <path d="m4 4 8 8M12 4l-8 8" />
+                    </svg>
+                  </button>
+                </header>
+                <div className="p-3 text-sm">
+                  <PanelBody id={p.id} task={task} byId={byId} />
+                </div>
+              </section>
+            ))}
           </div>
         )}
 
-        <dl className="mt-5 grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[7rem_1fr_7rem_1fr]">
-          <dt className="text-neutral-500">Status</dt>
-          <dd>
-            <StatusPill status={task.status} />
-          </dd>
-          <dt className="text-neutral-500">Priority</dt>
-          <dd>{task.priority ? <PriorityFlag priority={task.priority} showLabel /> : <Empty />}</dd>
-          <dt className="text-neutral-500">Due</dt>
-          <dd>{task.due ? <DueDate task={task} today={today} /> : <Empty />}</dd>
-          <dt className="text-neutral-500">Release</dt>
-          <dd>{task.release ?? <Empty />}</dd>
-          <dt className="text-neutral-500">Start</dt>
-          <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
-          <dt className="text-neutral-500">Completed</dt>
-          <dd>{task.completed ? formatDateTime(task.completed) : <Empty />}</dd>
-          <dt className="text-neutral-500">Tags</dt>
-          <dd className="flex flex-wrap gap-1">
-            {task.tags.length > 0 ? task.tags.map(t => <TagChip key={t} tag={t} />) : <Empty />}
-          </dd>
-          <dt className="text-neutral-500">Last edited</dt>
-          <dd>{formatDateTime(task.lastEdited)}</dd>
-        </dl>
-
-        <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800" aria-label="Description">
-          {task.description.length > 0 ? (
-            <div className="max-w-prose space-y-3 text-sm leading-6">
-              {task.description.map((p, i) => (
-                <p key={i}>{p}</p>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-neutral-400 italic">No description.</p>
-          )}
-
-          {task.checklist.length > 0 && (
-            <div className="mt-5">
-              <h3 className="flex items-center gap-2 text-sm font-medium">
-                Checklist <ChecklistProgress task={task} />
-              </h3>
-              <ul className="mt-2 space-y-1.5">
-                {task.checklist.map((item, i) => (
-                  <li key={i} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={item.checked}
-                      readOnly
-                      disabled
-                      className="size-4 accent-blue-600"
-                    />
-                    <span className={item.checked ? "text-neutral-500 line-through" : ""}>{item.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {subtasks.length > 0 && (
-            <div className="mt-5">
-              <h3 className="text-sm font-medium">Subtasks</h3>
-              <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                {subtasks.map(s => (
-                  <li key={s.id}>
-                    <TaskLink task={s} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-      </article>
-
-      {openPanels.length > 0 && (
-        <div className="w-96 shrink-0 space-y-3 overflow-y-auto border-l border-neutral-200 bg-neutral-50/60 p-3 dark:border-neutral-800 dark:bg-neutral-950/40">
-          {PANELS.filter(p => openPanels.includes(p.id)).map(p => (
-            <section
-              key={p.id}
-              id={`panel-${p.id}`}
-              aria-label={p.label}
-              className="rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
-            >
-              <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
-                <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">{p.label}</h3>
-                <button
-                  type="button"
-                  onClick={() => toggle(p.id)}
-                  className="rounded p-0.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
-                  aria-label={`Close ${p.label}`}
-                >
-                  <svg
-                    aria-hidden
-                    viewBox="0 0 16 16"
-                    className="size-3.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                  >
-                    <path d="m4 4 8 8M12 4l-8 8" />
-                  </svg>
-                </button>
-              </header>
-              <div className="p-3 text-sm">
-                <PanelBody id={p.id} task={task} byId={byId} />
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
-
-      <div
-        role="toolbar"
-        aria-label="Side panels"
-        aria-orientation="vertical"
-        className="flex shrink-0 flex-col gap-1 rounded-r-xl border-l border-neutral-200 p-1.5 dark:border-neutral-800"
-      >
-        {PANELS.map(p => {
-          const active = openPanels.includes(p.id)
-          return (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => toggle(p.id)}
-              aria-pressed={active}
-              aria-controls={active ? `panel-${p.id}` : undefined}
-              title={p.label}
-              className={`relative rounded-md p-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                active
-                  ? "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
-                  : "text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              }`}
-            >
-              <svg
-                aria-hidden
-                viewBox="0 0 16 16"
-                className="size-[18px]"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.4"
+        <div
+          role="toolbar"
+          aria-label="Side panels"
+          aria-orientation="vertical"
+          className="flex shrink-0 flex-col gap-1 rounded-r-xl border-l border-neutral-200 p-1.5 dark:border-neutral-800"
+        >
+          {PANELS.map(p => {
+            const active = openPanels.includes(p.id)
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => toggle(p.id)}
+                aria-pressed={active}
+                aria-controls={active ? `panel-${p.id}` : undefined}
+                title={p.label}
+                className={`relative rounded-md p-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  active
+                    ? "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                    : "text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                }`}
               >
-                {p.icon}
-              </svg>
-              <span className="sr-only">{p.label}</span>
-              <PanelCount id={p.id} task={task} />
-            </button>
-          )
-        })}
+                <svg
+                  aria-hidden
+                  viewBox="0 0 16 16"
+                  className="size-[18px]"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                >
+                  {p.icon}
+                </svg>
+                <span className="sr-only">{p.label}</span>
+                <PanelCount id={p.id} task={task} />
+              </button>
+            )
+          })}
+        </div>
       </div>
-    </div>
+    </InModal>
   )
 }
 
@@ -463,9 +479,11 @@ function PanelBody({ id, task, byId }: { id: PanelId; task: Task; byId: Map<stri
 }
 
 function TaskLink({ task, today, compact = false }: { task: Task; today?: string; compact?: boolean }) {
+  const inModal = useContext(InModal)
   return (
     <Link
       href={`${BASE}/tasks/${task.id}`}
+      replace={inModal}
       className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 ${compact ? "" : "px-3 py-2"}`}
     >
       <StatusPill status={task.status} />

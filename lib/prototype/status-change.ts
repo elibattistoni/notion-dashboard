@@ -17,6 +17,8 @@ const show = (iso: string | null) => (iso ? formatDateTime(iso) : "—")
 /**
  * Moving to "in progress" fills Start when it is empty (a restart keeps the first start).
  * Moving to a done status (done, merged, released, retired) sets Completed to now.
+ * Reopening (a done status back to todo or in progress) clears Completed: Completed is the actual
+ * end, and an open task hasn't ended. The old date stays in the status-history comments.
  */
 export function applyStatusChange(
   task: Task,
@@ -35,6 +37,9 @@ export function applyStatusChange(
   if (!isOpen({ status: next })) {
     changes.push({ field: "Completed", from: show(completed), to: show(nowIso) })
     completed = nowIso
+  } else if (completed) {
+    changes.push({ field: "Completed", from: show(completed), to: "—" })
+    completed = null
   }
 
   return {
