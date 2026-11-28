@@ -8,7 +8,9 @@ import { useEffect, useState } from "react"
 import { notionPageUrl } from "@/lib/data/links"
 import { useData } from "./DataProvider"
 
-type CopyState = "idle" | "copied" | "failed"
+/** The result of the last copy, with the name it was for: a later prop change can't relabel it. */
+type CopyState = { kind: "idle" } | { kind: "copied" | "failed"; name: string }
+const IDLE: CopyState = { kind: "idle" }
 
 /** How long the check mark (or the error) stays before the button goes back to the link icon. */
 const FEEDBACK_MS = 2000
@@ -27,26 +29,28 @@ export function CopyLinkButton({
   className?: string
 }) {
   const { source } = useData()
-  const [state, setState] = useState<CopyState>("idle")
+  const [state, setState] = useState<CopyState>(IDLE)
 
   useEffect(() => {
-    if (state === "idle") return
-    const id = setTimeout(() => setState("idle"), FEEDBACK_MS)
+    if (state.kind === "idle") return
+    const id = setTimeout(() => setState(IDLE), FEEDBACK_MS)
     return () => clearTimeout(id)
   }, [state])
 
   async function copy() {
+    // Taken now: the props may already belong to another item when the clipboard answers.
+    const copiedName = name
     const url = source === "demo" ? new URL(demoHref, window.location.origin).href : notionPageUrl(notionId)
     try {
       await navigator.clipboard.writeText(url)
-      setState("copied")
+      setState({ kind: "copied", name: copiedName })
     } catch {
-      setState("failed")
+      setState({ kind: "failed", name: copiedName })
     }
   }
 
   const label = `Copy link to ${name}`
-  const tooltip = state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy the link" : "Copy link"
+  const tooltip = state.kind === "copied" ? "Copied" : state.kind === "failed" ? "Couldn't copy the link" : "Copy link"
   return (
     <span className={`inline-flex shrink-0 ${className}`}>
       <button
@@ -60,9 +64,9 @@ export function CopyLinkButton({
         aria-label={label}
         title={tooltip}
         className={`rounded-md p-1.5 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 ${
-          state === "copied"
+          state.kind === "copied"
             ? "text-green-600 dark:text-green-400"
-            : state === "failed"
+            : state.kind === "failed"
               ? "text-red-600 dark:text-red-400"
               : "text-neutral-500"
         }`}
@@ -77,7 +81,7 @@ export function CopyLinkButton({
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          {state === "copied" ? (
+          {state.kind === "copied" ? (
             <path d="m3.5 8.5 3 3 6-7" />
           ) : (
             <path d="M6.5 9.5a2.5 2.5 0 0 0 3.5 0l2.5-2.5A2.5 2.5 0 0 0 9 3.5l-.75.75M9.5 6.5a2.5 2.5 0 0 0-3.5 0L3.5 9A2.5 2.5 0 0 0 7 12.5l.75-.75" />
@@ -86,7 +90,11 @@ export function CopyLinkButton({
       </button>
       {/* Announced by screen readers; empty while idle. */}
       <span role="status" className="sr-only">
-        {state === "copied" ? `Link to ${name} copied` : state === "failed" ? "Couldn't copy the link" : ""}
+        {state.kind === "copied"
+          ? `Link to ${state.name} copied`
+          : state.kind === "failed"
+            ? `Couldn't copy the link to ${state.name}`
+            : ""}
       </span>
     </span>
   )

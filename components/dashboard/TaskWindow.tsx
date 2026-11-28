@@ -184,7 +184,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
               </h2>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <CopyLinkButton name={task.name} notionId={task.id} demoHref={taskHref(task.id)} />
+              {/* key: opening another task (e.g. a subtask) starts with a fresh button, no old "Copied". */}
+              <CopyLinkButton key={task.id} name={task.name} notionId={task.id} demoHref={taskHref(task.id)} />
               {closeButton}
             </div>
           </header>

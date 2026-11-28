@@ -6,6 +6,8 @@ import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { notionPageUrl } from "@/lib/data/links"
 import type { DataSource } from "@/lib/data/source"
+import { DataProvider } from "@/components/dashboard/DataProvider"
+import { SourceProvider } from "@/components/sources/SourceContext"
 import { navigation, renderWithData } from "@/test/render-with-data"
 
 jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
@@ -89,12 +91,54 @@ describe("Copy link", () => {
       const button = await screen.findByRole("button", { name: "Copy link to Planting calendar view" })
       await act(async () => fireEvent.click(button))
       expect(button).toHaveAttribute("title", "Couldn't copy the link")
-      expect(screen.getAllByRole("status").some(s => s.textContent === "Couldn't copy the link")).toBe(true)
+      expect(
+        screen.getAllByRole("status").some(s => s.textContent === "Couldn't copy the link to Planting calendar view"),
+      ).toBe(true)
       act(() => jest.advanceTimersByTime(2000))
       expect(button).toHaveAttribute("title", "Copy link")
     } finally {
       jest.useRealTimers()
     }
+  })
+})
+
+describe("Doc links in the demo", () => {
+  it("copies a link that points at the doc's row, and that row is highlighted when opened", async () => {
+    Element.prototype.scrollIntoView = jest.fn()
+    window.history.replaceState(null, "", "/project/docs/?id=garden")
+    const { unmount } = renderWithData(<DocsList projectId="garden" />)
+    fireEvent.click(await screen.findByRole("button", { name: "Copy link to Project brief" }))
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    const copied = new URL(writeText.mock.calls[0][0])
+    expect(copied.pathname + copied.search).toBe("/project/docs?id=garden")
+    expect(copied.hash).toMatch(/^#doc-/)
+    unmount()
+
+    window.history.replaceState(null, "", `/project/docs/?id=garden${copied.hash}`)
+    renderWithData(<DocsList projectId="garden" />)
+    const row = await screen.findByText("Project brief")
+    await waitFor(() => expect(row.closest("tr")).toHaveClass("bg-amber-50"))
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    window.history.replaceState(null, "", "/")
+  })
+})
+
+describe("Copy link feedback", () => {
+  it("doesn't carry a copy of one task over to the next one opened in the window", async () => {
+    const { rerender } = renderWithData(<TaskWindow taskId="g1" />, notionLike())
+    fireEvent.click(await screen.findByRole("button", { name: "Copy link to Planting calendar view" }))
+    expect(await screen.findByText("Link to Planting calendar view copied")).toBeInTheDocument()
+
+    rerender(
+      <SourceProvider source={notionLike()}>
+        <DataProvider>
+          <TaskWindow taskId="g1a" />
+        </DataProvider>
+      </SourceProvider>,
+    )
+    const button = await screen.findByRole("button", { name: "Copy link to Month grid component" })
+    expect(button).toHaveAttribute("title", "Copy link")
+    expect(screen.queryByText(/ copied$/)).not.toBeInTheDocument()
   })
 })
 
@@ -115,6 +159,13 @@ describe("Status chart", () => {
     expect(slices.map(s => s.status)).toEqual(["todo", "retired"])
     expect(slices[1].length).toBeCloseTo(MIN)
     expect(slices[1].offset + slices[1].length).toBeCloseTo(C)
+  })
+
+  it("keeps every slice at the minimum after the others shrink, and the circle closed", () => {
+    const counts = [114, 2, 1, 1, 1, 1].map((count, i) => ({ status: `s${i}`, count }))
+    const slices = pieSlices(counts, C, MIN)
+    for (const s of slices) expect(s.length).toBeGreaterThanOrEqual(MIN - 1e-9)
+    expect(slices.reduce((n, s) => n + s.length, 0)).toBeCloseTo(C)
   })
 
   it("leaves proportions alone when no slice is tiny, and a single status fills the circle", () => {

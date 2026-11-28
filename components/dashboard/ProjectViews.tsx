@@ -5,6 +5,7 @@
 
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
+import { useEffect, useState } from "react"
 import { formatDay } from "@/lib/data/format"
 import { projectHref, type ProjectTab } from "@/lib/routes"
 import { CopyLinkButton } from "./CopyLinkButton"
@@ -87,6 +88,7 @@ export function DocsList({ projectId }: { projectId: string }) {
     b.lastEdited.localeCompare(a.lastEdited),
   )
   const year = today ? Number(today.slice(0, 4)) : undefined
+  const linkedDoc = useLinkedDoc(status === "ready")
 
   if (status === "error") return null
   if (status === "loading") {
@@ -126,7 +128,13 @@ export function DocsList({ projectId }: { projectId: string }) {
       </thead>
       <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
         {docs.map(d => (
-          <tr key={d.id} className="group hover:bg-neutral-50 dark:hover:bg-neutral-900">
+          <tr
+            key={d.id}
+            id={docAnchor(d.id)}
+            className={`group scroll-mt-24 hover:bg-neutral-50 dark:hover:bg-neutral-900 ${
+              linkedDoc === docAnchor(d.id) ? "bg-amber-50 dark:bg-amber-950/40" : ""
+            }`}
+          >
             <td className="py-2.5">
               <span className="flex items-center gap-2">
                 <svg
@@ -152,7 +160,7 @@ export function DocsList({ projectId }: { projectId: string }) {
               <CopyLinkButton
                 name={d.name}
                 notionId={d.id}
-                demoHref={projectHref(projectId, "docs")}
+                demoHref={`${projectHref(projectId, "docs")}#${docAnchor(d.id)}`}
                 className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
               />
             </td>
@@ -164,4 +172,29 @@ export function DocsList({ projectId }: { projectId: string }) {
       </caption>
     </table>
   )
+}
+
+/** The id of a doc's row in the Docs tab: a copied demo link ends in #doc-<id> to point at it. */
+export const docAnchor = (docId: string) => `doc-${docId}`
+
+/**
+ * The doc row the URL's #doc-<id> points at, highlighted and scrolled into view. The list is drawn
+ * after the data loads, too late for the browser's own jump to the anchor, so this does it once the
+ * rows exist (`ready`), and again when the hash changes.
+ */
+function useLinkedDoc(ready: boolean): string | null {
+  const [anchor, setAnchor] = useState<string | null>(null)
+  useEffect(() => {
+    if (!ready) return
+    const show = () => {
+      const id = decodeURIComponent(window.location.hash.slice(1))
+      const row = id.startsWith("doc-") ? document.getElementById(id) : null
+      setAnchor(row ? id : null)
+      row?.scrollIntoView({ block: "center" })
+    }
+    show()
+    window.addEventListener("hashchange", show)
+    return () => window.removeEventListener("hashchange", show)
+  }, [ready])
+  return anchor
 }

@@ -258,6 +258,8 @@ const MIN_SLICE = CIRCUMFERENCE * (6 / 360)
 /**
  * Arc length and start of each non-empty status on a circle of length `circumference`. Slices
  * smaller than `minLength` are drawn at `minLength`; the others share the rest in proportion.
+ * Shrinking the others can push one of them under the minimum too, so the split repeats until no
+ * slice is below it (at most once per status).
  */
 export function pieSlices<S extends string>(
   counts: { status: S; count: number }[],
@@ -268,12 +270,20 @@ export function pieSlices<S extends string>(
   const total = shown.reduce((n, c) => n + c.count, 0)
   if (total === 0) return []
   const raw = (c: { count: number }) => (c.count / total) * circumference
-  const small = shown.filter(c => raw(c) < minLength && shown.length > 1)
-  const largeTotal = shown.filter(c => !small.includes(c)).reduce((n, c) => n + raw(c), 0)
-  const scale = largeTotal > 0 ? (circumference - small.length * minLength) / largeTotal : 1
+  const small = new Set<(typeof shown)[number]>()
+  let scale = 1
+  for (;;) {
+    const large = shown.filter(c => !small.has(c))
+    const largeTotal = large.reduce((n, c) => n + raw(c), 0)
+    scale = largeTotal > 0 ? (circumference - small.size * minLength) / largeTotal : 1
+    const tooSmall = large.filter(c => raw(c) * scale < minLength)
+    // Stop when nothing is too small, or when clamping would leave no slice to take up the rest.
+    if (tooSmall.length === 0 || tooSmall.length === large.length) break
+    tooSmall.forEach(c => small.add(c))
+  }
   let offset = 0
   return shown.map(c => {
-    const length = small.includes(c) ? minLength : raw(c) * scale
+    const length = small.has(c) ? minLength : raw(c) * scale
     const slice = { ...c, length, offset }
     offset += length
     return slice
