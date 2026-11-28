@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the demo export (out/, from `npm run build:demo`) before it can be published:
 # - no Notion code: no API routes of the local app, no Notion SDK, no Notion API host, no token prefix;
-# - every page under the GitHub Pages base path: each local script and stylesheet URL starts with it
-#   and points to a file in the export.
+# - every page under the GitHub Pages base path: each reference to _next/ in the pages and in the
+#   React Server Components data (.html and .txt, in attributes and in inline scripts, any quoting)
+#   is /notion-dashboard/_next/… and points to a file in the export.
 # Run it after `npm run build:demo`. "Keychain" isn't checked: a made-up fixture task mentions it.
 # A grep that can't finish (exit 2, e.g. an unreadable file) fails the check instead of passing it.
 set -euo pipefail
@@ -38,39 +39,40 @@ for pattern in "api/workspace" "api/tasks" "notionhq" "api.notion.com" "ntn_" "s
 done
 
 for page in index.html project/index.html project/docs/index.html 404.html; do
-  file="$OUT/$page"
-  if [ ! -f "$file" ]; then
-    echo "FAIL: $file missing" >&2
+  if [ ! -f "$OUT/$page" ]; then
+    echo "FAIL: $OUT/$page missing" >&2
     fail=1
-    continue
   fi
-  # Local asset URLs: src="/…" or href="/…" ending in .js or .css (query string allowed).
-  assets=$(search -oE '(src|href)="/[^"]*\.(js|css)(\?[^"]*)?"' "$file" | sed -E 's/^(src|href)="//; s/"$//; s/\?.*$//')
-  if [ -z "$assets" ]; then
-    echo "FAIL: $file loads no local scripts or stylesheets" >&2
-    fail=1
-    continue
-  fi
-  page_ok=1
+done
+
+# Every _next/ reference with the path characters in front of it (so ./_next/, /_next/ and
+# /notion-dashboard/_next/ stay distinct), whatever surrounds it: "…", '…', JSON in inline scripts.
+# A file that can't be read stops the check (exit 2), see search().
+refs=$(search -rhoE --include='*.html' --include='*.txt' '[A-Za-z0-9._~/-]*_next/[A-Za-z0-9._~/%@+-]*' "$OUT")
+if [ -z "$refs" ]; then
+  echo "FAIL: no _next/ references found in $OUT" >&2
+  fail=1
+else
+  bad=0
   while IFS= read -r url; do
     case "$url" in
       "$BASE"/_next/*)
         if [ ! -f "$OUT/${url#"$BASE"/}" ]; then
-          echo "FAIL: $file loads $url, which isn't in the export" >&2
-          page_ok=0
+          echo "FAIL: $url is referenced but isn't in the export" >&2
+          bad=1
         fi
         ;;
       *)
-        echo "FAIL: $file loads $url, outside $BASE/_next/" >&2
-        page_ok=0
+        echo "FAIL: $url is referenced outside $BASE/_next/" >&2
+        bad=1
         ;;
     esac
-  done <<<"$assets"
-  if [ "$page_ok" -eq 1 ]; then
-    echo "ok: $page loads $(wc -l <<<"$assets" | tr -d ' ') assets from $BASE/_next/"
+  done < <(sort -u <<<"$refs")
+  if [ "$bad" -eq 0 ]; then
+    echo "ok: $(wc -l <<<"$refs" | tr -d ' ') _next/ references, $(sort -u <<<"$refs" | wc -l | tr -d ' ') files, all under $BASE/_next/ and in the export"
   else
     fail=1
   fi
-done
+fi
 
 exit "$fail"
