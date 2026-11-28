@@ -249,6 +249,36 @@ function Card({
 
 const RADIUS = 60
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
+const STROKE = 24
+/** The ring that marks the selected slice: just outside the donut, so the slice keeps its shape. */
+const RING_RADIUS = RADIUS + STROKE / 2 + 4
+/** Smallest slice drawn: 6° of the circle, so a single task among many stays visible and clickable. */
+const MIN_SLICE = CIRCUMFERENCE * (6 / 360)
+
+/**
+ * Arc length and start of each non-empty status on a circle of length `circumference`. Slices
+ * smaller than `minLength` are drawn at `minLength`; the others share the rest in proportion.
+ */
+export function pieSlices<S extends string>(
+  counts: { status: S; count: number }[],
+  circumference: number,
+  minLength: number,
+): { status: S; count: number; length: number; offset: number }[] {
+  const shown = counts.filter(c => c.count > 0)
+  const total = shown.reduce((n, c) => n + c.count, 0)
+  if (total === 0) return []
+  const raw = (c: { count: number }) => (c.count / total) * circumference
+  const small = shown.filter(c => raw(c) < minLength && shown.length > 1)
+  const largeTotal = shown.filter(c => !small.includes(c)).reduce((n, c) => n + raw(c), 0)
+  const scale = largeTotal > 0 ? (circumference - small.length * minLength) / largeTotal : 1
+  let offset = 0
+  return shown.map(c => {
+    const length = small.includes(c) ? minLength : raw(c) * scale
+    const slice = { ...c, length, offset }
+    offset += length
+    return slice
+  })
+}
 
 /**
  * Donut chart drawn with stroke-dasharray (no chart library). Clicking a slice selects its status.
@@ -264,11 +294,10 @@ export function StatusPie({
   onSelect: (status: Status) => void
 }) {
   const total = counts.reduce((n, c) => n + c.count, 0)
-  const slices = counts.reduce<{ status: Status; count: number; length: number; offset: number }[]>((acc, c) => {
-    const prev = acc.at(-1)
-    const offset = prev ? prev.offset + prev.length : 0
-    return [...acc, { ...c, length: (c.count / total) * CIRCUMFERENCE, offset }]
-  }, [])
+  const slices = pieSlices(counts, CIRCUMFERENCE, MIN_SLICE)
+  const ring = slices.find(s => s.status === selected)
+  // The ring's circle is longer than the donut's: scale the arc so it spans the same angle.
+  const ringScale = RING_RADIUS / RADIUS
 
   return (
     <svg viewBox="0 0 160 160" className="size-60 shrink-0" role="img" aria-label={`${total} tasks by status`}>
@@ -284,11 +313,11 @@ export function StatusPie({
               r={RADIUS}
               fill="none"
               stroke={STATUS_STYLE[s.status].chart}
-              strokeWidth={isSelected ? 30 : 24}
+              strokeWidth={STROKE}
               strokeDasharray={`${s.length} ${CIRCUMFERENCE - s.length}`}
               strokeDashoffset={-s.offset}
               opacity={selected && !isSelected ? 0.35 : 1}
-              className="cursor-pointer transition-[opacity,stroke-width]"
+              className="cursor-pointer transition-opacity"
               style={{ pointerEvents: "stroke" }}
               onClick={() => onSelect(s.status)}
             >
@@ -297,6 +326,22 @@ export function StatusPie({
             </circle>
           )
         })}
+        {ring && (
+          <circle
+            data-testid={`ring-${ring.status}`}
+            aria-hidden
+            cx="80"
+            cy="80"
+            r={RING_RADIUS}
+            fill="none"
+            stroke={STATUS_STYLE[ring.status].chart}
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeDasharray={`${ring.length * ringScale} ${CIRCUMFERENCE * ringScale - ring.length * ringScale}`}
+            strokeDashoffset={-ring.offset * ringScale}
+            style={{ pointerEvents: "none" }}
+          />
+        )}
       </g>
       <text x="80" y="80" textAnchor="middle" className="fill-neutral-900 text-2xl font-semibold dark:fill-neutral-100">
         {total}

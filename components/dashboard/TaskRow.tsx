@@ -4,7 +4,8 @@ import { openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
 import { useReadyData } from "./DataProvider"
 import { ChecklistProgress, DependencyBadge, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
-import { TaskLink } from "./TaskLink"
+import { CopyLinkButton } from "./CopyLinkButton"
+import { TaskLink, useTaskHref } from "./TaskLink"
 
 interface TaskRowProps {
   task: Task
@@ -34,6 +35,7 @@ export function TaskRow({
   const { workspace, today } = useReadyData()
   const byId = new Map(workspace.tasks.map(t => [t.id, t]))
   const project = showProject ? workspace.projects.find(p => p.id === task.projectId) : undefined
+  const taskHref = useTaskHref()
 
   return (
     <div
@@ -90,6 +92,14 @@ export function TaskRow({
           <PriorityFlag priority={task.priority} />
         </span>
       </TaskLink>
+      {/* Next to the link, not inside it: shown on hover and keyboard focus; not on phones, where the
+          row has no room (the task window has the button). */}
+      <CopyLinkButton
+        name={task.name}
+        notionId={task.id}
+        demoHref={taskHref(task.id)}
+        className="hidden opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 sm:inline-flex"
+      />
     </div>
   )
 }

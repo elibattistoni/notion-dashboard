@@ -14,7 +14,8 @@ import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
 import { Skeleton } from "./Skeleton"
 import { ChecklistProgress, DocTypeChip, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
-import { TaskLink, useCloseTask } from "./TaskLink"
+import { CopyLinkButton } from "./CopyLinkButton"
+import { TaskLink, useCloseTask, useTaskHref } from "./TaskLink"
 
 export type PanelId = "comments" | "docs" | "github" | "history" | "dependencies"
 
@@ -68,6 +69,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   const content = useTaskContent(taskId)
   const [openPanels, setOpenPanels] = useState<PanelId[]>(["comments"])
   const close = useCloseTask()
+  const taskHref = useTaskHref()
   const titleId = `task-title-${taskId}`
 
   const task = workspace.tasks.find(t => t.id === taskId)
@@ -181,7 +183,10 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                 {task.name}
               </h2>
             </div>
-            {closeButton}
+            <div className="flex shrink-0 items-center gap-1">
+              <CopyLinkButton name={task.name} notionId={task.id} demoHref={taskHref(task.id)} />
+              {closeButton}
+            </div>
           </header>
 
           <dl className="mt-5 grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[7rem_1fr_7rem_1fr]">

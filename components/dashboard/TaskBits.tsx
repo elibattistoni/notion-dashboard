@@ -32,8 +32,8 @@ export const STATUS_STYLE: Record<Status, { pill: string; dot: string; chart: st
   },
   retired: {
     pill: "bg-white text-neutral-500 ring-neutral-200 line-through dark:bg-neutral-900 dark:text-neutral-400 dark:ring-neutral-700",
-    dot: "bg-neutral-300 dark:bg-neutral-600",
-    chart: "#d4d4d4",
+    dot: "bg-(--status-retired)",
+    chart: "var(--status-retired)",
   },
 }
 
