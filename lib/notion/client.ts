@@ -1,0 +1,75 @@
+import "server-only"
+import { Client } from "@notionhq/client"
+import { readNotionToken, resetTokenCache } from "./token"
+
+// Pinned API version: the R0.0 API test ran against it.
+export const NOTION_VERSION = "2026-03-11"
+
+// Dashboard-sized limits, so a page answers promptly when Notion is slow or down
+// (SDK defaults: 60 s per request, 2 retries waiting up to 60 s each).
+export const REQUEST_TIMEOUT_MS = 10_000
+export const CLIENT_OPTIONS = {
+  timeoutMs: REQUEST_TIMEOUT_MS,
+  retry: { maxRetries: 1, maxRetryDelayMs: 5_000 },
+} as const
+
+/**
+ * A fetch whose deadline also covers reading the response body. (The SDK's timeoutMs only covers
+ * waiting for the response headers; the body is read afterwards without a limit.)
+ */
+export function fetchWithDeadline(ms: number): typeof fetch {
+  return (input, init) => {
+    const deadline = AbortSignal.timeout(ms)
+    const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline
+    return fetch(input, { ...init, signal })
+  }
+}
+
+let current: Promise<Client> | undefined
+
+export function getNotion(): Promise<Client> {
+  if (!current) {
+    const created = readNotionToken().then(
+      auth =>
+        new Client({
+          auth,
+          notionVersion: NOTION_VERSION,
+          ...CLIENT_OPTIONS,
+          fetch: fetchWithDeadline(REQUEST_TIMEOUT_MS),
+        }),
+    )
+    current = created
+    created.catch(() => {
+      if (current === created) current = undefined // try again next time (e.g. after the token was stored)
+    })
+  }
+  return current
+}
+
+/** Forgets the cached client and token, so the next request reads the Keychain again. */
+export function resetNotion() {
+  current = undefined
+  resetTokenCache()
+}
+
+const isUnauthorized = (e: unknown) =>
+  typeof e === "object" && e !== null && (e as { code?: unknown }).code === "unauthorized"
+
+/**
+ * Runs a READ against Notion. If Notion answers 401 (e.g. the token was replaced in the Keychain),
+ * it forgets the cached token, reads the Keychain again and retries once. Only for reads:
+ * a write must never be retried blindly.
+ *
+ * Parallel reads share one renewal: only the first 401 from the current client resets the caches;
+ * a late 401 from an older client reuses the client that is already renewed.
+ */
+export async function readWithNotion<T>(read: (notion: Client) => Promise<T>): Promise<T> {
+  const used = getNotion()
+  try {
+    return await read(await used)
+  } catch (e) {
+    if (!isUnauthorized(e)) throw e
+    if (current === used) resetNotion()
+    return read(await getNotion())
+  }
+}

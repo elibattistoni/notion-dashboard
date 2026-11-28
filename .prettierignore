@@ -1,0 +1,8 @@
+.next/
+out/
+coverage/
+package-lock.json
+next-env.d.ts
+# standalone Node packages with their own package.json
+spikes/
+scripts/
