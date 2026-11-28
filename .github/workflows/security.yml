@@ -57,14 +57,22 @@ jobs:
             --config p/github-actions --config p/secrets
 
   dependencies:
-    name: Dependencies (dependency review)
+    name: Dependencies (npm audit)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Fails if the PR adds a package with a known high or critical vulnerability,
-      # including dev dependencies (they run in CI and on your machine).
-      - name: Dependency review
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fail-on-severity: high
-          fail-on-scopes: runtime, development
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # Fails on a known high or critical vulnerability in any locked package, dev dependencies
+      # included (they run in CI and on your machine). Reads only package-lock.json: nothing is installed.
+      # (GitHub dependency review needs Advanced Security on private repos, so it is not used here.)
+      - name: npm audit
+        run: npm audit --audit-level=high --package-lock-only
