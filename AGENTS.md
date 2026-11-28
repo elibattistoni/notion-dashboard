@@ -20,7 +20,7 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
 
 ## Commands
 
-`npm ci` · `npm run dev` (http://127.0.0.1:4310) · `npm run format:check` · `npm run typecheck` ·
+`npm ci` · `npm run hooks` (once per clone) · `npm run dev` (http://127.0.0.1:4310) · `npm run format:check` · `npm run typecheck` ·
 `npm run lint` · `npm test` · `npm run build`. CI runs the checks on every PR.
 
 ## Notion rules
@@ -53,7 +53,7 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
 
 - The repo is private, but treat it as if it could become public: no secrets or real Notion
   content (task text, comments) in commits, fixtures or tests. Use made-up data.
-- The pre-commit hook (`.githooks/pre-commit`, switched on by `npm ci`) runs gitleaks, ESLint
+- The pre-commit hook (`.githooks/pre-commit`, switched on once per clone by `npm run hooks`) runs gitleaks, ESLint
   and Prettier on the staged files. Never bypass it with `--no-verify`; fix the finding.
 - Workflows: minimal permissions per job, every action pinned to a full commit SHA with a
   version comment, never `${{ github.event.* }}` inside `run:`.
