@@ -58,7 +58,7 @@ The approved R0.0 prototype, with made-up data: dashboard, a project's task list
    security add-generic-password -U -s notion-dashboard -a "$USER" -w
    ```
 
-4. `npm run dev` and open http://127.0.0.1:4310. Without a token, the dashboard says how to store one; `npm run dev:demo` (http://127.0.0.1:4311) runs on made-up data without one.
+4. `npm run dev` and open http://127.0.0.1:4310. Without a token, the dashboard says how to store one; `npm run dev:demo` (http://127.0.0.1:4311/notion-dashboard/) runs on made-up data without one.
 
 ## Commands
 
@@ -68,7 +68,7 @@ npm run hooks         # once per clone: turn on the pre-commit hook (.githooks/)
 npm run dev           # dev server on http://127.0.0.1:4310
 npm run build         # production build
 npm start             # serve the build on http://127.0.0.1:4310
-npm run dev:demo      # demo (made-up data) on http://127.0.0.1:4311
+npm run dev:demo      # demo (made-up data) on http://127.0.0.1:4311/notion-dashboard/
 npm run build:demo    # static demo export in out/ (overwrites .next/, so run it after test:smoke)
 
 npm run format:check  # Prettier

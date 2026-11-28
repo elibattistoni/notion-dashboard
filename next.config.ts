@@ -1,4 +1,5 @@
 import type { NextConfig } from "next"
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants"
 
 /**
  * Two builds from one codebase, chosen by DATA_SOURCE:
@@ -16,11 +17,26 @@ if (source !== "notion" && source !== "demo") {
 }
 const demo = source === "demo"
 
-const nextConfig: NextConfig = {
-  // Local-only app: no "X-Powered-By" header.
-  poweredByHeader: false,
-  pageExtensions: demo ? ["demo.tsx", "demo.ts", "tsx", "ts"] : ["local.tsx", "local.ts", "tsx", "ts"],
-  ...(demo ? { output: "export" as const } : {}),
-}
+/**
+ * The demo is a GitHub Pages project site, served under the account's Pages domain at
+ * /notion-dashboard/ (https://develysverse.com/notion-dashboard/), so every URL starts with this
+ * path (next/link and the router add it). Set in every demo build, also dev:demo, so what CI builds
+ * is what Pages serves.
+ */
+export const DEMO_BASE_PATH = "/notion-dashboard"
 
-export default nextConfig
+export default function nextConfig(phase: string): NextConfig {
+  return {
+    // Local-only app: no "X-Powered-By" header.
+    poweredByHeader: false,
+    pageExtensions: demo ? ["demo.tsx", "demo.ts", "tsx", "ts"] : ["local.tsx", "local.ts", "tsx", "ts"],
+    // trailingSlash: each page becomes <route>/index.html, which any static host serves for <route>/
+    // (project/ also holds project/docs/, so a project.html next to it isn't enough everywhere).
+    ...(demo ? { output: "export" as const, basePath: DEMO_BASE_PATH, trailingSlash: true } : {}),
+    // Next.js allows one dev server per build folder (.next/dev/lock), so dev:demo gets its own and
+    // runs next to `npm run dev`. Only for dev: with output "export", a custom distDir would just
+    // rename the export folder; the build itself always uses .next/, so build:demo still replaces
+    // the local build there.
+    ...(demo && phase === PHASE_DEVELOPMENT_SERVER ? { distDir: ".next-demo" } : {}),
+  }
+}

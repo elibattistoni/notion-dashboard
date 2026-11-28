@@ -79,8 +79,9 @@ export function Dashboard() {
             {/* Centred. The panel only appears while a status is selected; its space stays reserved,
                 so the chart doesn't move when it opens. It has the chart's height and scrolls inside. */}
             <div className="flex flex-wrap items-start justify-center gap-8">
-              {/* items-center: the status list is centred vertically on the chart. */}
-              <div className="flex shrink-0 flex-wrap items-center gap-6">
+              {/* items-center: the status list is centred vertically on the chart. max-w-full: on a
+                  phone the list wraps under the chart instead of widening the page. */}
+              <div className="flex max-w-full flex-wrap items-center justify-center gap-6">
                 <StatusPie
                   counts={counts}
                   selected={selectedStatus}
@@ -236,7 +237,7 @@ function Card({
   children: React.ReactNode
 }) {
   return (
-    <section className={`rounded-xl p-4 ${plain ? "" : "border border-neutral-200 dark:border-neutral-800"}`}>
+    <section className={`min-w-0 rounded-xl p-4 ${plain ? "" : "border border-neutral-200 dark:border-neutral-800"}`}>
       <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
         {title}
         {count !== undefined && <span className="text-xs font-normal text-neutral-500 tabular-nums">{count}</span>}

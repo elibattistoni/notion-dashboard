@@ -1,5 +1,6 @@
 .next/
 out/
+.next-demo/
 coverage/
 package-lock.json
 next-env.d.ts

@@ -1,0 +1,111 @@
+name: Demo on GitHub Pages
+
+# The public demo (made-up data, no Notion code) follows the latest release: a release run deploys
+# only while its tag is still the latest release (GitHub's "latest": no drafts, no pre-releases),
+# so an older run that is re-run, or overtaken by a newer release, changes nothing.
+# workflow_dispatch deploys the chosen ref on purpose: the first deploy, or a rollback to an older tag.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+# One deployment at a time; a newer release waits instead of cancelling one that is half done.
+# queue: max keeps every waiting run (the default keeps one and cancels the older), so they deploy
+# in order. actionlint 1.7.12 doesn't know `queue` yet (rhysd/actionlint#657); GitHub documents it
+# under workflow syntax → concurrency.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  build:
+    name: Build and check the demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.latest.outputs.deploy }}
+
+    steps:
+      # Values from the event reach the script through env, never inside run: itself.
+      - name: Is this the latest release?
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != "release" ]; then
+            echo "Manual run: deploying the chosen ref."
+            echo "deploy=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
+          if [ "$TAG" = "$latest" ]; then
+            echo "deploy=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::$TAG is not the latest release ($latest): nothing deployed."
+            echo "deploy=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.latest.outputs.deploy == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        if: steps.latest.outputs.deploy == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # No npm cache: what gets published is built only from the lockfile, never from cached state.
+          package-manager-cache: false
+
+      # --ignore-scripts: dependencies can't run install scripts in CI.
+      - name: Install dependencies
+        if: steps.latest.outputs.deploy == 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Run tests
+        if: steps.latest.outputs.deploy == 'true'
+        run: npm test
+
+      - name: Build demo (static export)
+        if: steps.latest.outputs.deploy == 'true'
+        run: npm run build:demo
+
+      # Never publish an export that contains Notion code or links outside the Pages base path.
+      - name: Check the demo export
+        if: steps.latest.outputs.deploy == 'true'
+        run: npm run test:demo
+
+      - name: Upload the export
+        if: steps.latest.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: out
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write # publish the uploaded export
+      id-token: write # deploy-pages proves the run's identity to Pages with an OIDC token
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -60,6 +60,9 @@ const PANELS: { id: PanelId; label: string; icon: React.ReactNode }[] = [
   },
 ]
 
+/** Below Tailwind's md breakpoint (48rem) the side panels stack under the description. */
+const NARROW = "(width < 48rem)"
+
 export function TaskWindow({ taskId }: { taskId: string }) {
   const { workspace, status, today, error, reload } = useData()
   const content = useTaskContent(taskId)
@@ -71,8 +74,14 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   const project = workspace.projects.find(p => p.id === task?.projectId)
   const byId = new Map(workspace.tasks.map(t => [t.id, t]))
 
-  const toggle = (id: PanelId) =>
+  const toggle = (id: PanelId) => {
+    const opening = !openPanels.includes(id)
     setOpenPanels(open => (open.includes(id) ? open.filter(p => p !== id) : [...open, id]))
+    // Below md the panels sit under the description, often out of view: scroll to the one just opened.
+    if (opening && window.matchMedia(NARROW).matches) {
+      requestAnimationFrame(() => document.getElementById(`panel-${id}`)?.scrollIntoView({ block: "start" }))
+    }
+  }
 
   const closeButton = (
     <button
@@ -146,109 +155,113 @@ export function TaskWindow({ taskId }: { taskId: string }) {
 
   return (
     <div className="flex h-full min-h-0 w-full">
-      <article className="min-w-0 flex-1 overflow-y-auto p-6">
-        <header className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs text-neutral-500">
-              {project && (
-                <Link href={projectHref(project.id)} className="hover:underline">
-                  {project.name}
-                </Link>
-              )}
-              {parent && (
-                <>
-                  {" / "}
-                  <TaskLink taskId={parent.id} replace className="hover:underline">
-                    {parent.name}
-                  </TaskLink>
-                </>
-              )}
-            </p>
-            <h2 id={titleId} className="mt-1 flex items-center gap-2 text-xl font-semibold">
-              <TypeIcon type={task.type} />
-              {task.name}
-            </h2>
-          </div>
-          {closeButton}
-        </header>
-
-        <dl className="mt-5 grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[7rem_1fr_7rem_1fr]">
-          <dt className="text-neutral-500">Status</dt>
-          <dd>
-            <StatusPill status={task.status} />
-          </dd>
-          <dt className="text-neutral-500">Priority</dt>
-          <dd>{task.priority ? <PriorityFlag priority={task.priority} showLabel /> : <Empty />}</dd>
-          <dt className="text-neutral-500">Due</dt>
-          <dd>{task.due ? <DueDate task={task} today={today} /> : <Empty />}</dd>
-          <dt className="text-neutral-500">Release</dt>
-          <dd>{task.release ?? <Empty />}</dd>
-          <dt className="text-neutral-500">Start</dt>
-          <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
-          <dt className="text-neutral-500">Completed</dt>
-          <dd>{task.completed ? formatDateTime(task.completed) : <Empty />}</dd>
-          <dt className="text-neutral-500">Tags</dt>
-          <dd className="flex flex-wrap gap-1">
-            {task.tags.length > 0 ? task.tags.map(t => <TagChip key={t} tag={t} />) : <Empty />}
-          </dd>
-          <dt className="text-neutral-500">Last edited</dt>
-          <dd>{formatDateTime(task.lastEdited)}</dd>
-        </dl>
-
-        <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800" aria-label="Description">
-          <TaskBody content={content} />
-
-          {subtasks.length > 0 && (
-            <div className="mt-5">
-              <h3 className="text-sm font-medium">Subtasks</h3>
-              <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                {subtasks.map(s => (
-                  <li key={s.id}>
-                    <TaskRef task={s} today={today} />
-                  </li>
-                ))}
-              </ul>
+      {/* md and up: description and panels side by side, each scrolling on its own. Narrower (phones):
+          the panels stack under the description and both scroll together. */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+        <article className="min-w-0 shrink-0 p-4 sm:p-6 md:flex-1 md:shrink md:overflow-y-auto">
+          <header className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs text-neutral-500">
+                {project && (
+                  <Link href={projectHref(project.id)} className="hover:underline">
+                    {project.name}
+                  </Link>
+                )}
+                {parent && (
+                  <>
+                    {" / "}
+                    <TaskLink taskId={parent.id} replace className="hover:underline">
+                      {parent.name}
+                    </TaskLink>
+                  </>
+                )}
+              </p>
+              <h2 id={titleId} className="mt-1 flex items-center gap-2 text-xl font-semibold">
+                <TypeIcon type={task.type} />
+                {task.name}
+              </h2>
             </div>
-          )}
-        </section>
-      </article>
+            {closeButton}
+          </header>
 
-      {openPanels.length > 0 && (
-        <div className="w-96 shrink-0 space-y-3 overflow-y-auto border-l border-neutral-200 bg-neutral-50/60 p-3 dark:border-neutral-800 dark:bg-neutral-950/40">
-          {PANELS.filter(p => openPanels.includes(p.id)).map(p => (
-            <section
-              key={p.id}
-              id={`panel-${p.id}`}
-              aria-label={p.label}
-              className="rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
-            >
-              <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
-                <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">{p.label}</h3>
-                <button
-                  type="button"
-                  onClick={() => toggle(p.id)}
-                  className="rounded p-0.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
-                  aria-label={`Close ${p.label}`}
-                >
-                  <svg
-                    aria-hidden
-                    viewBox="0 0 16 16"
-                    className="size-3.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
-                  >
-                    <path d="m4 4 8 8M12 4l-8 8" />
-                  </svg>
-                </button>
-              </header>
-              <div className="p-3 text-sm">
-                <PanelBody id={p.id} task={task} byId={byId} content={content} />
+          <dl className="mt-5 grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[7rem_1fr_7rem_1fr]">
+            <dt className="text-neutral-500">Status</dt>
+            <dd>
+              <StatusPill status={task.status} />
+            </dd>
+            <dt className="text-neutral-500">Priority</dt>
+            <dd>{task.priority ? <PriorityFlag priority={task.priority} showLabel /> : <Empty />}</dd>
+            <dt className="text-neutral-500">Due</dt>
+            <dd>{task.due ? <DueDate task={task} today={today} /> : <Empty />}</dd>
+            <dt className="text-neutral-500">Release</dt>
+            <dd>{task.release ?? <Empty />}</dd>
+            <dt className="text-neutral-500">Start</dt>
+            <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
+            <dt className="text-neutral-500">Completed</dt>
+            <dd>{task.completed ? formatDateTime(task.completed) : <Empty />}</dd>
+            <dt className="text-neutral-500">Tags</dt>
+            <dd className="flex flex-wrap gap-1">
+              {task.tags.length > 0 ? task.tags.map(t => <TagChip key={t} tag={t} />) : <Empty />}
+            </dd>
+            <dt className="text-neutral-500">Last edited</dt>
+            <dd>{formatDateTime(task.lastEdited)}</dd>
+          </dl>
+
+          <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800" aria-label="Description">
+            <TaskBody content={content} />
+
+            {subtasks.length > 0 && (
+              <div className="mt-5">
+                <h3 className="text-sm font-medium">Subtasks</h3>
+                <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                  {subtasks.map(s => (
+                    <li key={s.id}>
+                      <TaskRef task={s} today={today} />
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </section>
-          ))}
-        </div>
-      )}
+            )}
+          </section>
+        </article>
+
+        {openPanels.length > 0 && (
+          <div className="shrink-0 space-y-3 border-t border-neutral-200 bg-neutral-50/60 p-3 md:w-96 md:overflow-y-auto md:border-t-0 md:border-l dark:border-neutral-800 dark:bg-neutral-950/40">
+            {PANELS.filter(p => openPanels.includes(p.id)).map(p => (
+              <section
+                key={p.id}
+                id={`panel-${p.id}`}
+                aria-label={p.label}
+                className="rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
+              >
+                <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
+                  <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">{p.label}</h3>
+                  <button
+                    type="button"
+                    onClick={() => toggle(p.id)}
+                    className="rounded p-0.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    aria-label={`Close ${p.label}`}
+                  >
+                    <svg
+                      aria-hidden
+                      viewBox="0 0 16 16"
+                      className="size-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                    >
+                      <path d="m4 4 8 8M12 4l-8 8" />
+                    </svg>
+                  </button>
+                </header>
+                <div className="p-3 text-sm">
+                  <PanelBody id={p.id} task={task} byId={byId} content={content} />
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div
         role="toolbar"

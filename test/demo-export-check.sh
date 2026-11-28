@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Checks the demo export (out/, from `npm run build:demo`) before it can be published:
+# - no Notion code: no API routes of the local app, no Notion SDK, no Notion API host, no token prefix;
+# - every page under the GitHub Pages base path: each reference to _next/ in the pages and in the
+#   React Server Components data (.html and .txt, in attributes and in inline scripts, any quoting)
+#   is /notion-dashboard/_next/… and points to a file in the export.
+# Run it after `npm run build:demo`. "Keychain" isn't checked: a made-up fixture task mentions it.
+# A grep that can't finish (exit 2, e.g. an unreadable file) fails the check instead of passing it.
+set -euo pipefail
+
+OUT="${1:-out}"
+BASE="/notion-dashboard"
+fail=0
+
+if [ ! -f "$OUT/index.html" ]; then
+  echo "FAIL: $OUT/index.html not found. Run npm run build:demo first." >&2
+  exit 1
+fi
+
+# Runs grep; prints its matches. Exit 0 (match) and 1 (no match) are results, anything else an error.
+search() {
+  local status=0
+  grep "$@" || status=$?
+  if [ "$status" -gt 1 ]; then
+    echo "FAIL: grep $* could not finish (exit $status)" >&2
+    exit 2
+  fi
+}
+
+for pattern in "api/workspace" "api/tasks" "notionhq" "api.notion.com" "ntn_" "secret_"; do
+  hits=$(search -rlF -- "$pattern" "$OUT")
+  if [ -n "$hits" ]; then
+    echo "FAIL: \"$pattern\" found in:" >&2
+    echo "$hits" | sed 's/^/  /' >&2
+    fail=1
+  else
+    echo "ok: no \"$pattern\""
+  fi
+done
+
+for page in index.html project/index.html project/docs/index.html 404.html; do
+  if [ ! -f "$OUT/$page" ]; then
+    echo "FAIL: $OUT/$page missing" >&2
+    fail=1
+  fi
+done
+
+# Every _next/ reference with the path characters in front of it (so ./_next/, /_next/ and
+# /notion-dashboard/_next/ stay distinct), whatever surrounds it: "…", '…', JSON in inline scripts.
+# A file that can't be read stops the check (exit 2), see search().
+refs=$(search -rhoE --include='*.html' --include='*.txt' '[A-Za-z0-9._~/-]*_next/[A-Za-z0-9._~/%@+-]*' "$OUT")
+if [ -z "$refs" ]; then
+  echo "FAIL: no _next/ references found in $OUT" >&2
+  fail=1
+else
+  bad=0
+  while IFS= read -r url; do
+    case "$url" in
+      "$BASE"/_next/*)
+        if [ ! -f "$OUT/${url#"$BASE"/}" ]; then
+          echo "FAIL: $url is referenced but isn't in the export" >&2
+          bad=1
+        fi
+        ;;
+      *)
+        echo "FAIL: $url is referenced outside $BASE/_next/" >&2
+        bad=1
+        ;;
+    esac
+  done < <(sort -u <<<"$refs")
+  if [ "$bad" -eq 0 ]; then
+    echo "ok: $(wc -l <<<"$refs" | tr -d ' ') _next/ references, $(sort -u <<<"$refs" | wc -l | tr -d ' ') files, all under $BASE/_next/ and in the export"
+  else
+    fail=1
+  fi
+fi
+
+exit "$fail"
