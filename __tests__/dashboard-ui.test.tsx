@@ -3,7 +3,7 @@ import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { AppShell } from "@/components/dashboard/Shell"
-import { TaskLink } from "@/components/dashboard/TaskLink"
+import { previousEntryIsPageWithoutTask } from "@/components/dashboard/TaskLink"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { createDemoSource } from "@/lib/data/demo-source"
@@ -22,6 +22,18 @@ beforeAll(() => {
 })
 
 beforeEach(() => navigation.reset())
+
+/** Fakes the browser's Navigation API: the tab's history entries, the last one current. */
+function stubHistory(...urls: string[]) {
+  const entries = urls.map((url, index) => ({ url: new URL(url, "http://127.0.0.1:4310").href, index }))
+  Object.defineProperty(window, "navigation", {
+    configurable: true,
+    value: { currentEntry: entries.at(-1), entries: () => entries },
+  })
+}
+afterEach(() => {
+  delete (window as { navigation?: unknown }).navigation
+})
 
 describe("TaskList", () => {
   it("groups by status and nests collapsible subtasks under their parent", async () => {
@@ -241,6 +253,38 @@ describe("Task window", () => {
     }
   })
 
+  it("shows the load error and a retry inside the dialog, keeping the task URL", async () => {
+    navigation.search = "task=g1"
+    const loadWorkspace = jest
+      .fn()
+      .mockRejectedValueOnce(new DataSourceError("No Notion token in the Keychain"))
+      .mockImplementation(() => createDemoSource().loadWorkspace())
+    const source: DataSource = { ...createDemoSource(), kind: "notion", loadWorkspace }
+    renderWithData(<AppShell>page</AppShell>, source)
+
+    const dialog = await screen.findByRole("dialog", { name: "Couldn't load the task" })
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("No Notion token in the Keychain")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toBeInTheDocument()
+    expect(navigation.replace).not.toHaveBeenCalled()
+    expect(navigation.back).not.toHaveBeenCalled()
+  })
+
+  it("says when the page or its comments are longer than the source reads", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id)),
+        bodyTruncated: true,
+        commentsTruncated: true,
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
+    expect(screen.getByText(/This task has more comments than the dashboard reads/)).toBeInTheDocument()
+  })
+
   it("shows a message for a task that doesn't exist", async () => {
     renderWithData(<TaskWindow taskId="nope" />)
     expect(await screen.findByRole("heading", { name: "Task not found" })).toBeInTheDocument()
@@ -284,18 +328,45 @@ describe("Modal", () => {
     outside.remove()
   })
 
-  it("goes back in history when a link in this tab opened the task", () => {
+  it("goes back in history when the entry before is the same page without the task", () => {
+    navigation.search = "task=t"
+    stubHistory("/", "/?task=t")
     render(
-      <>
-        <TaskLink taskId="t">Open</TaskLink>
-        <Modal labelledBy="t">
-          <h2 id="t">A task</h2>
-        </Modal>
-      </>,
+      <Modal labelledBy="t">
+        <h2 id="t">A task</h2>
+      </Modal>,
     )
-    fireEvent.click(screen.getByRole("link", { name: "Open" }))
     fireEvent.keyDown(document.body, { key: "Escape" })
     expect(navigation.back).toHaveBeenCalledTimes(1)
     expect(navigation.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe("closing the task modal: back or replace", () => {
+  it("goes back only to the same page without a task", () => {
+    stubHistory("/", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    // Parameter order doesn't matter.
+    stubHistory("/project?id=a&x=1", "/project?x=1&task=t&id=a")
+    expect(previousEntryIsPageWithoutTask()).toBe(true)
+  })
+
+  it("replaces after a shared link, from another page, or after another task", () => {
+    stubHistory("/?task=t") // first entry of the tab
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    stubHistory("/project?id=a", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    stubHistory("/?task=s", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
+  })
+
+  it("stays right after closing and pressing Forward (the entry before is still the page)", () => {
+    // Open by link: [/, /?task=t]. Close goes back to /. Forward returns to /?task=t: same entries.
+    stubHistory("/", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(true)
+  })
+
+  it("replaces when the browser has no Navigation API", () => {
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
   })
 })

@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react"
 import { useToday } from "@/components/dashboard/DataProvider"
 import { createDemoSource } from "@/lib/data/demo-source"
-import { createNotionSource } from "@/lib/data/notion-source"
+import { createNotionSource, isTaskContent, isWorkspace } from "@/lib/data/notion-source"
 import { DataSourceError } from "@/lib/data/source"
 import { msUntilNextDay } from "@/lib/data/today"
 
@@ -34,12 +34,33 @@ describe("Notion source (browser side)", () => {
   })
   const answer = (status: number, body: unknown) =>
     jest.fn().mockResolvedValue({ ok: status < 400, status, json: () => Promise.resolve(body) })
+  const CONTENT = { description: [], checklist: [], comments: [], bodyTruncated: false, commentsTruncated: false }
+
+  it("treats a successful answer it can't read, or of the wrong shape, as a failed load", async () => {
+    // E.g. the response was cut off after the 200 headers.
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError()) })
+    await expect(createNotionSource().loadWorkspace()).rejects.toThrow("The local server sent an incomplete answer.")
+
+    for (const body of [null, { projects: [], tasks: [] }, { projects: [], tasks: {}, docs: [] }]) {
+      global.fetch = answer(200, body)
+      await expect(createNotionSource().loadWorkspace()).rejects.toBeInstanceOf(DataSourceError)
+    }
+    global.fetch = answer(200, { ...CONTENT, commentsTruncated: undefined })
+    await expect(createNotionSource().loadTaskContent("abc")).rejects.toBeInstanceOf(DataSourceError)
+  })
+
+  it("accepts the shapes both sources produce", async () => {
+    const demo = createDemoSource()
+    expect(isWorkspace(await demo.loadWorkspace())).toBe(true)
+    expect(isTaskContent(await demo.loadTaskContent("g1"))).toBe(true)
+  })
 
   it("reads the local API without caching", async () => {
     global.fetch = answer(200, { projects: [], tasks: [], docs: [] })
     await createNotionSource().loadWorkspace()
     expect(global.fetch).toHaveBeenCalledWith("/api/workspace", expect.objectContaining({ cache: "no-store" }))
 
+    global.fetch = answer(200, CONTENT)
     await createNotionSource().loadTaskContent("abc")
     expect(global.fetch).toHaveBeenLastCalledWith("/api/tasks/abc/content", expect.anything())
   })

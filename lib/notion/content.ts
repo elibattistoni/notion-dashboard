@@ -1,17 +1,17 @@
 import "server-only"
-import type { Client } from "@notionhq/client"
+import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
 import type { ChecklistItem, Comment, TaskContent } from "@/lib/data/types"
 import { readWithNotion } from "./client"
-import { compactId } from "./ids"
+import { compactId, TASKS_DS } from "./ids"
 import { plainText } from "./workspace"
 
-// A task's page body and page-level comments: 2 requests for a typical task.
+// A task's page body and page-level comments: 3 requests for a typical task (page, blocks, comments).
 // Only top-level text blocks are read; nested blocks, rich formatting and block comments are left to
 // the task detail work (block comments need one request per block, see the R0.0 API findings).
 
-/** Upper bound on requests per list, so a huge page can't make one window load run for long. */
-const MAX_PAGES = 5
+/** Upper bound on requests per list (100 items each), so a huge page can't make one window load run for long. */
+export const MAX_PAGES = 5
 
 type RichText = { plain_text: string }[]
 
@@ -69,29 +69,54 @@ export function mapComments(comments: CommentLike[]): Comment[] {
 
 type Page<T> = { results: T[]; has_more: boolean; next_cursor: string | null }
 
-async function listAll<T>(list: (cursor: string | undefined) => Promise<Page<T>>): Promise<T[]> {
+/** Up to MAX_PAGES pages of a list; `truncated` says Notion had more. */
+export async function listAll<T>(
+  list: (cursor: string | undefined) => Promise<Page<T>>,
+): Promise<{ items: T[]; truncated: boolean }> {
   const items: T[] = []
   let cursor: string | undefined
   for (let i = 0; i < MAX_PAGES; i++) {
     const res = await list(cursor)
     items.push(...res.results)
-    if (!res.has_more || !res.next_cursor) break
+    if (!res.has_more || !res.next_cursor) return { items, truncated: false }
     cursor = res.next_cursor
   }
-  return items
+  return { items, truncated: true }
 }
 
-/** Body and comments of a task page. The ID is checked by the caller (see isCompactId). */
-export async function loadTaskContent(pageId: string): Promise<TaskContent> {
-  const [blocks, comments] = await readWithNotion((notion: Client) =>
+/** The parts of a page this module reads to check it is a Tasks row. */
+export interface ParentLike {
+  parent?: { type: string; data_source_id?: string }
+}
+
+/** True for a row of the Tasks data source (the content route serves tasks only). */
+export function isTaskPage(page: ParentLike): boolean {
+  return (
+    page.parent?.type === "data_source_id" &&
+    typeof page.parent.data_source_id === "string" &&
+    compactId(page.parent.data_source_id) === compactId(TASKS_DS)
+  )
+}
+
+/**
+ * Body and comments of a task page, or null when the ID is not a Tasks row (e.g. a doc or a project
+ * shared with the same integration). The page is fetched in parallel with the lists, so the check adds
+ * a request but no waiting; nothing read is returned for a page that isn't a task.
+ * The ID's format is checked by the caller (see isCompactId).
+ */
+export async function loadTaskContent(pageId: string): Promise<TaskContent | null> {
+  const [page, blocks, comments] = await readWithNotion((notion: Client) =>
     Promise.all([
-      listAll(cursor =>
-        notion.blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor }),
-      ) as Promise<BlockLike[]>,
-      listAll(cursor => notion.comments.list({ block_id: pageId, page_size: 100, start_cursor: cursor })) as Promise<
-        CommentLike[]
-      >,
+      notion.pages.retrieve({ page_id: pageId }),
+      listAll(cursor => notion.blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
+      listAll(cursor => notion.comments.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
     ]),
   )
-  return { ...mapBlocks(blocks), comments: mapComments(comments) }
+  if (!isFullPage(page) || !isTaskPage(page as ParentLike)) return null
+  return {
+    ...mapBlocks(blocks.items as BlockLike[]),
+    comments: mapComments(comments.items as CommentLike[]),
+    bodyTruncated: blocks.truncated,
+    commentsTruncated: comments.truncated,
+  }
 }

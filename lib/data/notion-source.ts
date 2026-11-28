@@ -10,7 +10,24 @@ export interface ApiError {
   error: string
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null
+const arrays = (v: unknown, keys: string[]): v is Record<string, unknown> =>
+  isObject(v) && keys.every(k => Array.isArray(v[k]))
+
+/** The top-level shape the views rely on. The server builds the rows, so they aren't checked one by one. */
+export function isWorkspace(v: unknown): v is Workspace {
+  return arrays(v, ["projects", "tasks", "docs"])
+}
+
+export function isTaskContent(v: unknown): v is TaskContent {
+  return (
+    arrays(v, ["description", "checklist", "comments"]) &&
+    typeof v.bodyTruncated === "boolean" &&
+    typeof v.commentsTruncated === "boolean"
+  )
+}
+
+async function getJson<T>(url: string, valid: (body: unknown) => body is T, signal?: AbortSignal): Promise<T> {
   let res: Response
   try {
     res = await fetch(url, { signal, cache: "no-store", headers: { Accept: "application/json" } })
@@ -18,22 +35,29 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     if (signal?.aborted) throw e
     throw new DataSourceError("Couldn't reach the local server. Is it still running?")
   }
-  const body: unknown = await res.json().catch(() => null)
+  let body: unknown
+  let readable = true
+  try {
+    body = await res.json()
+  } catch (e) {
+    if (signal?.aborted) throw e
+    readable = false
+  }
   if (!res.ok) {
     const message =
-      typeof body === "object" && body !== null && typeof (body as ApiError).error === "string"
-        ? (body as ApiError).error
-        : `The local server answered ${res.status}.`
+      isObject(body) && typeof body.error === "string" ? body.error : `The local server answered ${res.status}.`
     throw new DataSourceError(message, res.status === 404)
   }
-  return body as T
+  // E.g. a response cut off after its headers: treated as a failed load, never as data.
+  if (!readable || !valid(body)) throw new DataSourceError("The local server sent an incomplete answer.")
+  return body
 }
 
 export function createNotionSource(): DataSource {
   return {
     kind: "notion",
-    loadWorkspace: signal => getJson<Workspace>("/api/workspace", signal),
+    loadWorkspace: signal => getJson("/api/workspace", isWorkspace, signal),
     loadTaskContent: (taskId, signal) =>
-      getJson<TaskContent>(`/api/tasks/${encodeURIComponent(taskId)}/content`, signal),
+      getJson(`/api/tasks/${encodeURIComponent(taskId)}/content`, isTaskContent, signal),
   }
 }

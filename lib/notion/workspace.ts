@@ -16,6 +16,7 @@ import {
 } from "@/lib/data/types"
 import { readWithNotion } from "./client"
 import { compactId, DOCUMENTS_DS, PROJECTS_DS, TASK_STATUS_PROPERTY_ID, TASKS_DS } from "./ids"
+import { paceQuery, type Pacer } from "./pacing"
 
 // Maps Work Hub rows to the app's model (lib/data/types.ts). Columns are found by their names in
 // Notion (Status by its ID, so it survives a rename); a missing column or an unknown option reads as empty.
@@ -128,20 +129,41 @@ export function mapDoc(page: PageLike): Doc {
   }
 }
 
-/** Every row of a data source, 100 per request (the API's maximum). */
-export async function queryAll(notion: Client, dataSourceId: string): Promise<PageLike[]> {
+/** Every row of a data source, 100 per request (the API's maximum), each request paced (see pacing.ts). */
+export async function queryAll(notion: Client, dataSourceId: string, pace: Pacer = paceQuery): Promise<PageLike[]> {
   const pages: PageLike[] = []
   let cursor: string | undefined
   do {
-    const res = await notion.dataSources.query({ data_source_id: dataSourceId, page_size: 100, start_cursor: cursor })
+    const res = await pace(() =>
+      notion.dataSources.query({ data_source_id: dataSourceId, page_size: 100, start_cursor: cursor }),
+    )
     for (const r of res.results) if (isFullPage(r)) pages.push(r as unknown as PageLike)
     cursor = res.has_more ? (res.next_cursor ?? undefined) : undefined
   } while (cursor)
   return pages
 }
 
-/** Projects, tasks and docs: one query per data source and 100 rows (about 4 requests for Work Hub today). */
-export async function loadWorkspace(): Promise<Workspace> {
+let inFlight: Promise<Workspace> | undefined
+
+/**
+ * Projects, tasks and docs: one query per data source and 100 rows (4 requests for Work Hub today,
+ * about 1.1 s with the pacing). Requests that arrive while a load runs (another tab, a quick reload)
+ * share it instead of sending their own queries.
+ */
+export function loadWorkspace(): Promise<Workspace> {
+  if (!inFlight) {
+    const load = readWorkspace()
+    inFlight = load
+    void load
+      .finally(() => {
+        if (inFlight === load) inFlight = undefined
+      })
+      .catch(() => {}) // the callers handle the error; this chain only clears the shared load
+  }
+  return inFlight
+}
+
+async function readWorkspace(): Promise<Workspace> {
   const [projects, tasks, docs] = await readWithNotion(notion =>
     Promise.all([queryAll(notion, PROJECTS_DS), queryAll(notion, TASKS_DS), queryAll(notion, DOCUMENTS_DS)]),
   )

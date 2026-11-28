@@ -1,13 +1,33 @@
 /** @jest-environment node */
 import { APIErrorCode, APIResponseError } from "@notionhq/client"
-import { mapBlocks, mapComments } from "@/lib/notion/content"
-import { compactId, isCompactId, TASK_STATUS_PROPERTY_ID } from "@/lib/notion/ids"
+import { readWithNotion } from "@/lib/notion/client"
+import { isTaskPage, loadTaskContent, mapBlocks, mapComments, MAX_PAGES } from "@/lib/notion/content"
+import { compactId, DOCUMENTS_DS, isCompactId, TASK_STATUS_PROPERTY_ID, TASKS_DS } from "@/lib/notion/ids"
+import { createPacer, QUERY_INTERVAL_MS, type Pacer } from "@/lib/notion/pacing"
 import { notionErrorResponse } from "@/lib/notion/api"
 import { NotionTokenError } from "@/lib/notion/token"
-import { localDate, mapDoc, mapProject, mapTask, queryAll, titleOf, type PageLike } from "@/lib/notion/workspace"
+import {
+  loadWorkspace,
+  localDate,
+  mapDoc,
+  mapProject,
+  mapTask,
+  queryAll,
+  titleOf,
+  type PageLike,
+} from "@/lib/notion/workspace"
 import { toLocalISO } from "@/lib/data/format"
 
 jest.mock("@/lib/notion/client", () => ({ readWithNotion: jest.fn() }))
+// Queries start right away in these tests; the pacing has its own tests below.
+jest.mock("@/lib/notion/pacing", () => ({
+  ...jest.requireActual("@/lib/notion/pacing"),
+  paceQuery: (call: () => Promise<unknown>) => call(),
+}))
+const mockedRead = jest.mocked(readWithNotion) as unknown as jest.Mock<
+  Promise<unknown>,
+  [(notion: unknown) => Promise<unknown>]
+>
 
 // Made-up rows in the shape the Notion API returns (AGENTS.md: no real Notion content in tests).
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
@@ -249,5 +269,114 @@ describe("notionErrorResponse", () => {
     const res = notionErrorResponse(new Error("socket hang up: internal detail"))
     expect(await res.json()).toEqual({ error: "Couldn't reach Notion." })
     expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("internal detail"))
+  })
+})
+
+describe("pacing data-source queries (Notion: about 3 per second per connection)", () => {
+  it("starts each query at least 350 ms after the previous one, in order", async () => {
+    jest.useFakeTimers({ now: 0 })
+    try {
+      const starts: number[] = []
+      const pace = createPacer(QUERY_INTERVAL_MS) // real Date.now and setTimeout, faked by Jest
+      const all = Promise.all([1, 2, 3, 4].map(() => pace(async () => starts.push(Date.now()))))
+      await jest.advanceTimersByTimeAsync(2_000)
+      await all
+      expect(starts).toEqual([0, 350, 700, 1050])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("doesn't wait when the last query started long enough ago", async () => {
+    let clock = 0
+    const sleep = jest.fn(async () => {})
+    const pace = createPacer(QUERY_INTERVAL_MS, () => clock, sleep)
+    await pace(async () => null)
+    clock = 5_000
+    await pace(async () => null)
+    expect(sleep).not.toHaveBeenCalled()
+  })
+
+  it("paces every page of a query, not only the first", async () => {
+    const pace = jest.fn((call: () => Promise<unknown>) => call()) as unknown as Pacer
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce({ results: [], has_more: true, next_cursor: "c2" })
+      .mockResolvedValueOnce({ results: [], has_more: false, next_cursor: null })
+    await queryAll({ dataSources: { query } } as unknown as Parameters<typeof queryAll>[0], "ds", pace)
+    expect(pace).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("loadWorkspace", () => {
+  it("shares a load that is still running (two tabs, a quick reload)", async () => {
+    let release!: () => void
+    const gate = new Promise<void>(r => (release = r))
+    const query = jest.fn(async () => {
+      await gate
+      return { results: [], has_more: false, next_cursor: null }
+    })
+    mockedRead.mockImplementation(read => read({ dataSources: { query } } as never))
+
+    const first = loadWorkspace()
+    const second = loadWorkspace()
+    expect(second).toBe(first)
+    release()
+    await Promise.all([first, second])
+    expect(query).toHaveBeenCalledTimes(3) // one per data source, not six
+
+    await loadWorkspace() // finished loads aren't reused
+    expect(query).toHaveBeenCalledTimes(6)
+  })
+})
+
+describe("loadTaskContent", () => {
+  const empty = { results: [], has_more: false, next_cursor: null }
+  const notionWith = (parent: unknown, blocks: jest.Mock = jest.fn().mockResolvedValue(empty)) => ({
+    pages: { retrieve: jest.fn().mockResolvedValue({ object: "page", id: ID(1), url: "", properties: {}, parent }) },
+    blocks: { children: { list: blocks } },
+    comments: { list: jest.fn().mockResolvedValue(empty) },
+  })
+
+  it("serves only rows of the Tasks data source", async () => {
+    mockedRead.mockImplementation(read =>
+      read(notionWith({ type: "data_source_id", data_source_id: TASKS_DS }) as never),
+    )
+    expect(await loadTaskContent(compactId(ID(1)))).toEqual({
+      description: [],
+      checklist: [],
+      comments: [],
+      bodyTruncated: false,
+      commentsTruncated: false,
+    })
+
+    for (const parent of [
+      { type: "data_source_id", data_source_id: DOCUMENTS_DS },
+      { type: "page_id", page_id: ID(2) },
+      { type: "workspace", workspace: true },
+    ]) {
+      mockedRead.mockImplementation(read => read(notionWith(parent) as never))
+      expect(await loadTaskContent(compactId(ID(1)))).toBeNull()
+    }
+  })
+
+  it("stops after 5 pages of blocks and says the body is incomplete", async () => {
+    const blocks = jest.fn().mockResolvedValue({
+      results: [{ type: "paragraph", paragraph: { rich_text: text("More") } }],
+      has_more: true,
+      next_cursor: "next",
+    })
+    mockedRead.mockImplementation(read =>
+      read(notionWith({ type: "data_source_id", data_source_id: TASKS_DS }, blocks) as never),
+    )
+    const content = await loadTaskContent(compactId(ID(1)))
+    expect(blocks).toHaveBeenCalledTimes(MAX_PAGES)
+    expect(content).toMatchObject({ bodyTruncated: true, commentsTruncated: false })
+    expect(content?.description).toHaveLength(MAX_PAGES)
+  })
+
+  it("isTaskPage accepts the data source ID with or without dashes", () => {
+    expect(isTaskPage({ parent: { type: "data_source_id", data_source_id: compactId(TASKS_DS) } })).toBe(true)
+    expect(isTaskPage({})).toBe(false)
   })
 })

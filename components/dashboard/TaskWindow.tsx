@@ -61,7 +61,7 @@ const PANELS: { id: PanelId; label: string; icon: React.ReactNode }[] = [
 ]
 
 export function TaskWindow({ taskId }: { taskId: string }) {
-  const { workspace, status, today } = useData()
+  const { workspace, status, today, error, reload } = useData()
   const content = useTaskContent(taskId)
   const [openPanels, setOpenPanels] = useState<PanelId[]>(["comments"])
   const close = useCloseTask()
@@ -88,12 +88,35 @@ export function TaskWindow({ taskId }: { taskId: string }) {
     </button>
   )
 
+  // The page's own error and retry are behind the modal (inert), so the dialog shows them itself.
+  // Retrying keeps ?task=, so the task opens once the load works.
+  if (status === "error") {
+    return (
+      <div className="flex w-full items-start justify-between gap-4 p-6">
+        <div role="alert">
+          <h2 id={titleId} className="text-lg font-semibold">
+            Couldn&apos;t load the task
+          </h2>
+          <p className="mt-1 text-sm text-red-800 dark:text-red-200">{error}</p>
+          <button
+            type="button"
+            onClick={reload}
+            className="mt-4 rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white outline-none hover:bg-neutral-700 focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300"
+          >
+            Try again
+          </button>
+        </div>
+        {closeButton}
+      </div>
+    )
+  }
+
   if (status !== "ready" || today === null) {
     return (
       <div className="w-full p-6" aria-busy="true">
         <div className="flex items-start justify-between gap-4">
           <h2 id={titleId} className="sr-only">
-            {status === "error" ? "Couldn't load the task" : "Loading task"}
+            Loading task
           </h2>
           <Skeleton className="h-7 w-2/3" />
           {closeButton}
@@ -282,9 +305,10 @@ function TaskBody({ content }: { content: ContentState }) {
   if (content.status === "error") {
     return <p className="text-sm text-red-700 dark:text-red-400">Couldn&apos;t load the description: {content.error}</p>
   }
-  const { description, checklist } = content.content
+  const { description, checklist, bodyTruncated } = content.content
   return (
     <>
+      {bodyTruncated && <Truncated what="page" />}
       {description.length > 0 ? (
         <div className="max-w-prose space-y-3 text-sm leading-6">
           {description.map((p, i) => (
@@ -357,9 +381,15 @@ function PanelBody({
   switch (id) {
     case "comments": {
       const comments = content.status === "ready" ? discussionComments(content.content) : []
-      if (comments.length === 0) return <Muted>No comments yet.</Muted>
+      const truncated = content.status === "ready" && content.content.commentsTruncated
+      if (comments.length === 0 && !truncated) return <Muted>No comments yet.</Muted>
       return (
         <ol className="space-y-3">
+          {truncated && (
+            <li>
+              <Truncated what="comments" />
+            </li>
+          )}
           {comments.map(c => (
             <li key={c.id}>
               <p className="text-xs text-neutral-500">
@@ -414,9 +444,15 @@ function PanelBody({
       )
     case "history": {
       const changes = content.status === "ready" ? statusHistory(content.content) : []
-      if (changes.length === 0) return <Muted>No status changes recorded.</Muted>
+      const truncated = content.status === "ready" && content.content.commentsTruncated
+      if (changes.length === 0 && !truncated) return <Muted>No status changes recorded.</Muted>
       return (
         <ol className="space-y-2.5">
+          {truncated && (
+            <li>
+              <Truncated what="comments" />
+            </li>
+          )}
           {changes.map((c, i) => (
             <li key={i}>
               <p className="flex flex-wrap items-center gap-1 text-xs">
@@ -486,6 +522,17 @@ function TaskRef({ task, today, compact = false }: { task: Task; today?: string 
       <span className={`min-w-0 flex-1 truncate ${isOpen(task) ? "" : "text-neutral-500"}`}>{task.name}</span>
       {today && task.due && !compact && <DueDate task={task} today={today} />}
     </TaskLink>
+  )
+}
+
+/** Said when Notion had more than a source reads (see bodyTruncated / commentsTruncated). */
+function Truncated({ what }: { what: "page" | "comments" }) {
+  return (
+    <p className="mb-3 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+      {what === "page"
+        ? "This page is longer than the dashboard reads: the description and checklist are incomplete. Open the task in Notion for the rest."
+        : "This task has more comments than the dashboard reads: some comments and status changes are missing. Open the task in Notion for the rest."}
+    </p>
   )
 }
 

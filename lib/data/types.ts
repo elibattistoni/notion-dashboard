@@ -81,6 +81,10 @@ export interface TaskContent {
   checklist: ChecklistItem[]
   /** Page-level comments, oldest first. "Status: a → b · …" comments feed the status history. */
   comments: Comment[]
+  /** True when the page has more blocks than a source reads (description and checklist are partial). */
+  bodyTruncated: boolean
+  /** True when the page has more comments than a source reads (comments and status history are partial). */
+  commentsTruncated: boolean
 }
 
 export interface Project {

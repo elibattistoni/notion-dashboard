@@ -9,7 +9,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tas
   const { taskId } = await params
   if (!isCompactId(taskId)) return apiError("Not a task ID.", 400)
   try {
-    return apiJson(await loadTaskContent(taskId))
+    const content = await loadTaskContent(taskId)
+    return content ? apiJson(content) : apiError("Task not found in the Tasks database.", 404)
   } catch (e) {
     return notionErrorResponse(e)
   }

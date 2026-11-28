@@ -6,7 +6,7 @@ import { addDays, checklistProgress } from "./tasks"
 import type { Comment, Doc, Project, Task, TaskContent, Workspace } from "./types"
 
 /** A task as written below: properties and content together, split by buildFixtures. */
-type FixtureTask = Omit<Task, "checklistProgress"> & TaskContent
+type FixtureTask = Omit<Task, "checklistProgress"> & Omit<TaskContent, "bodyTruncated" | "commentsTruncated">
 
 export interface Fixtures {
   workspace: Workspace
@@ -429,7 +429,7 @@ export function buildFixtures(today: string): Fixtures {
 
   const contents: Record<string, TaskContent> = {}
   const rows = tasks.map(({ description, checklist, comments, ...props }): Task => {
-    contents[props.id] = { description, checklist, comments }
+    contents[props.id] = { description, checklist, comments, bodyTruncated: false, commentsTruncated: false }
     return { ...props, checklistProgress: checklistProgress(checklist) }
   })
   return { workspace: { projects, tasks: rows, docs }, contents }
