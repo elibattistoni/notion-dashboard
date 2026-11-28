@@ -154,8 +154,9 @@ export function TaskWindow({ taskId, variant }: { taskId: string; variant: "moda
             <p>
               <span className="font-medium">Changed in Notion at {toLocalISO(new Date(change.at)).slice(11, 16)}</span>{" "}
               by {change.author}:{" "}
-              {change.changes.map(c => (
+              {change.changes.map((c, i) => (
                 <span key={c.field}>
+                  {i > 0 && ", "}
                   {c.field} <span className="line-through opacity-70">{c.from}</span> → <strong>{c.to}</strong>
                 </span>
               ))}

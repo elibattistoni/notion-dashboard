@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { THEME_SCRIPT } from "@/components/ThemeToggle"
+import { THEME_SCRIPT } from "@/lib/theme"
 import "./globals.css"
 
 export const metadata: Metadata = {

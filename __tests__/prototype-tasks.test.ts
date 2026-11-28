@@ -1,5 +1,6 @@
 import { buildFixtures } from "@/lib/prototype/fixtures"
 import { formatDateTime, relativeDay, relativeTime, statusCommentText } from "@/lib/prototype/format"
+import { applyStatusChange } from "@/lib/prototype/status-change"
 import {
   addDays,
   buildListGroups,
@@ -225,5 +226,48 @@ describe("fixtures", () => {
     const soon = dueSoon(tasks, TODAY)
     expect(soon.some(t => isOverdue(t, TODAY))).toBe(true)
     expect(soon.some(t => !isOverdue(t, TODAY))).toBe(true)
+  })
+})
+
+describe("status changes", () => {
+  const NOW = "2026-11-28T10:12:00"
+
+  it("fills Start when a task moves to in progress, and writes the status comment", () => {
+    const { task: t, changes } = applyStatusChange(task({ id: "t" }), "in progress", NOW, "A", "c1")
+    expect(t).toMatchObject({ status: "in progress", start: NOW, completed: null, lastEdited: NOW })
+    expect(t.comments.at(-1)).toEqual({
+      id: "c1",
+      author: "A",
+      created: NOW,
+      text: "Status: todo → in progress · 28 Nov 2026, 10:12",
+    })
+    expect(changes).toEqual([
+      { field: "Status", from: "todo", to: "in progress" },
+      { field: "Start", from: "—", to: "28 Nov 2026, 10:12" },
+    ])
+  })
+
+  it("keeps the first Start on a restart", () => {
+    const { task: t, changes } = applyStatusChange(
+      task({ id: "t", status: "todo", start: "2026-11-20T09:00:00" }),
+      "in progress",
+      NOW,
+      "A",
+      "c1",
+    )
+    expect(t.start).toBe("2026-11-20T09:00:00")
+    expect(changes.map(c => c.field)).toEqual(["Status"])
+  })
+
+  it("sets Completed when a task moves to a done status", () => {
+    const { task: t, changes } = applyStatusChange(
+      task({ id: "t", status: "in progress", start: "2026-11-20T09:00:00" }),
+      "done",
+      NOW,
+      "A",
+      "c1",
+    )
+    expect(t).toMatchObject({ status: "done", start: "2026-11-20T09:00:00", completed: NOW })
+    expect(changes).toContainEqual({ field: "Completed", from: "—", to: "28 Nov 2026, 10:12" })
   })
 })

@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { APP_FRAME_ID } from "@/components/prototype/Modal"
+import { APP_FRAME_ID } from "@/lib/prototype/dom"
 import { PrototypeProvider } from "@/components/prototype/PrototypeProvider"
 import { PrototypeControls, Sidebar, UpdatedIndicator } from "@/components/prototype/Shell"
 

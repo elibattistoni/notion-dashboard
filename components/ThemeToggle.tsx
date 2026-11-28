@@ -1,17 +1,14 @@
 "use client"
 
 // Theme switch: System (default), Light or Dark. The choice is kept in localStorage; THEME_SCRIPT
-// applies it before the first paint (see app/layout.tsx), so there is no flash of the wrong theme.
+// (lib/theme.ts) applies it before the first paint, so there is no flash of the wrong theme.
 
 import { useEffect, useSyncExternalStore } from "react"
+import { THEME_STORAGE_KEY as KEY } from "@/lib/theme"
 
 export type ThemeChoice = "system" | "light" | "dark"
 
-const KEY = "theme"
 const EVENT = "themechange"
-
-/** Runs inline in <head> before paint. Keep it in sync with applyTheme(). */
-export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("${KEY}");var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d)}catch(e){}})()`
 
 function readChoice(): ThemeChoice {
   try {

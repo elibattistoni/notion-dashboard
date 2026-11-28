@@ -5,17 +5,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import { buildFixtures } from "@/lib/prototype/fixtures"
-import { statusCommentText, toLocalISO } from "@/lib/prototype/format"
+import { toLocalISO } from "@/lib/prototype/format"
+import { applyStatusChange, type FieldChange } from "@/lib/prototype/status-change"
 import { toISODate } from "@/lib/prototype/tasks"
-import type { Status, Task, Workspace } from "@/lib/prototype/types"
+import type { Status, Workspace } from "@/lib/prototype/types"
 
 export type DataMode = "ready" | "loading" | "empty"
-
-export interface FieldChange {
-  field: string
-  from: string
-  to: string
-}
 
 export interface ExternalChange {
   /** ms since epoch */
@@ -67,24 +62,11 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       const nextStatus = NEXT_STATUS[task.status] ?? "todo"
       const nowIso = toLocalISO(now)
       const author = "Elisa (via Claude Code)"
-      const updated: Task = {
-        ...task,
-        status: nextStatus,
-        lastEdited: nowIso,
-        comments: [
-          ...task.comments,
-          {
-            id: `sim-${now.getTime()}`,
-            author,
-            created: nowIso,
-            text: statusCommentText(task.status, nextStatus, nowIso),
-          },
-        ],
-      }
+      const { task: updated, changes } = applyStatusChange(task, nextStatus, nowIso, author, `sim-${now.getTime()}`)
       setData(d => ({ ...d, tasks: d.tasks.map(t => (t.id === taskId ? updated : t)) }))
       setExternalChanges(c => ({
         ...c,
-        [taskId]: { at: now.getTime(), author, changes: [{ field: "Status", from: task.status, to: nextStatus }] },
+        [taskId]: { at: now.getTime(), author, changes },
       }))
       setLastSync(now.getTime())
     },

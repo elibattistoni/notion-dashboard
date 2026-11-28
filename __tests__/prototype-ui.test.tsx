@@ -198,6 +198,7 @@ describe("Task window", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       /Changed in Notion at \d\d:\d\d by .*Status in progress → done/,
     )
+    expect(screen.getByRole("status")).toHaveTextContent(/Completed — → \d+ \w+ \d{4}, \d\d:\d\d/)
     fireEvent.click(screen.getByRole("button", { name: "Got it" }))
     expect(screen.queryByText(/Changed in Notion/)).not.toBeInTheDocument()
   })

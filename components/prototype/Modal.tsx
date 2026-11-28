@@ -6,8 +6,7 @@
 
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useRef } from "react"
-
-export const APP_FRAME_ID = "prototype-frame"
+import { APP_FRAME_ID } from "@/lib/prototype/dom"
 
 export function Modal({ children, labelledBy }: { children: React.ReactNode; labelledBy: string }) {
   const router = useRouter()
