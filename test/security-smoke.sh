@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Checks the request boundary on the built app (run `npm run build` first): Host check and security
+# headers as a browser would see them. Starts `next start` on 127.0.0.1:4310 and stops it at the end.
+# Uses /prototype (made-up data), so it needs no Notion token.
+set -euo pipefail
+
+BASE="http://127.0.0.1:4310"
+FOREIGN="Host: evil.example:4310"
+TMP="$(mktemp -d)"
+failures=0
+
+trap 'rm -rf "$TMP"' EXIT
+
+# Test only the server started here: another one on the port (an older build, another worktree)
+# would answer instead and could pass.
+if curl -s -o /dev/null "$BASE/"; then
+  echo "FAIL something already listens on $BASE: stop that server first."
+  exit 1
+fi
+
+npx next start --hostname 127.0.0.1 --port 4310 >"$TMP/server.log" 2>&1 &
+SERVER_PID=$!
+trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+
+server_alive() { kill -0 "$SERVER_PID" 2>/dev/null; }
+stop_with_log() { # <message>
+  echo "FAIL $1. Server log:"
+  cat "$TMP/server.log"
+  exit 1
+}
+
+ready=false
+for _ in $(seq 1 60); do
+  server_alive || stop_with_log "the server exited during startup (did \`npm run build\` run?)"
+  if curl -s -o /dev/null "$BASE/prototype"; then
+    ready=true
+    break
+  fi
+  sleep 0.5
+done
+[ "$ready" = true ] || stop_with_log "the server didn't answer on $BASE within 30 s"
+server_alive || stop_with_log "the server exited right after startup"
+
+pass() { echo "ok   $1"; }
+fail() {
+  echo "FAIL $1"
+  failures=$((failures + 1))
+}
+expect_status() { # <name> <expected> <curl args...>
+  local name=$1 expected=$2 status
+  shift 2
+  status=$(curl -s -o /dev/null -w "%{http_code}" "$@")
+  if [ "$status" = "$expected" ]; then pass "$name ($status)"; else fail "$name: expected $expected, got $status"; fi
+}
+check() { # <name> <command...>: passes when the command succeeds
+  local name=$1
+  shift
+  if "$@"; then pass "$name"; else fail "$name"; fi
+}
+header() { # <name> <headers file>; empty when the header is missing (no exit under pipefail)
+  { grep -i "^$1:" "$2" || true; } | head -1 | cut -d: -f2- | sed 's/^ *//' | tr -d '\r'
+}
+contains() { grep -qF -- "$2" <<<"$1"; } # <text> <fixed string>
+lacks() { ! contains "$1" "$2"; }
+script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
+
+# Own Host: page with all headers, and every script but the theme script carries this response's nonce.
+status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/prototype")
+check "own Host, page: status 200 (got $status)" test "$status" = 200
+csp=$(header content-security-policy "$TMP/own.h")
+nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
+check "CSP has a nonce" test -n "$nonce"
+check "CSP has frame-ancestors 'none'" contains "$csp" "frame-ancestors 'none'"
+check "production CSP has no 'unsafe-eval'" lacks "$csp" "'unsafe-eval'"
+check "X-Content-Type-Options: nosniff" test "$(header x-content-type-options "$TMP/own.h")" = "nosniff"
+check "Referrer-Policy: no-referrer" test "$(header referrer-policy "$TMP/own.h")" = "no-referrer"
+scripts=$(script_tags "$TMP/own.html" | wc -l | tr -d ' ')
+with_nonce=$(script_tags "$TMP/own.html" | grep -cF "nonce=\"$nonce\"" || true)
+check "$with_nonce of $scripts scripts carry the nonce (the other one is the theme script, allowed by hash)" \
+  test "$scripts" -gt 1 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 1))"
+
+status=$(curl -s -D "$TMP/404.h" -o /dev/null -w "%{http_code}" "$BASE/no-such-page")
+check "own Host, missing page: status 404 (got $status)" test "$status" = 404
+check "404 page has a CSP" test -n "$(header content-security-policy "$TMP/404.h")"
+
+# Foreign Host: 403 on pages, RSC requests and static files.
+chunk=$({ grep -o '/_next/static/[^"]*\.js' "$TMP/own.html" || true; } | head -1)
+check "page links a static chunk" test -n "$chunk"
+expect_status "own Host, static chunk" 200 "$BASE$chunk"
+expect_status "foreign Host, page" 403 -H "$FOREIGN" "$BASE/prototype"
+expect_status "foreign Host, RSC request" 403 -H "$FOREIGN" -H "RSC: 1" "$BASE/prototype"
+expect_status "foreign Host, static chunk" 403 -H "$FOREIGN" "$BASE$chunk"
+expect_status "foreign Host, POST" 403 -X POST -H "$FOREIGN" "$BASE/prototype"
+
+# Known exception: Next.js's path-cleanup redirects (trailing or double slash) answer before proxy.ts.
+# They must carry no page content, and point back to the same origin, where the check applies.
+for path in /prototype/ //prototype; do
+  curl -s -D "$TMP/redirect.h" -o "$TMP/redirect.body" -H "$FOREIGN" "$BASE$path"
+  status=$(head -1 "$TMP/redirect.h" | cut -d' ' -f2)
+  location=$(header location "$TMP/redirect.h")
+  if [ "$status" = "308" ] && [ "$location" = "/prototype" ] && ! grep -q "<" "$TMP/redirect.body"; then
+    pass "foreign Host, $path: 308 to /prototype with no page content"
+  else
+    fail "foreign Host, $path: status $status, location '$location', body $(wc -c <"$TMP/redirect.body") bytes"
+  fi
+done
+
+server_alive || fail "the server started here is still running (otherwise another one answered)"
+
+if [ "$failures" -gt 0 ]; then
+  echo "$failures check(s) failed. Server log:"
+  cat "$TMP/server.log"
+  exit 1
+fi
+echo "All security smoke checks passed."
