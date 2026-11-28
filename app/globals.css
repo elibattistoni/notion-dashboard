@@ -21,6 +21,15 @@
   --tree-line: #404040;
 }
 
+/* Retired: brown like in Notion, one shade per theme. The chart slice, its legend square and the
+   pill dot all use this variable, so they always match. */
+:root {
+  --status-retired: #9f6b53;
+}
+:root.dark {
+  --status-retired: #ba856f;
+}
+
 .tree {
   --tree-indent: 14px;
   --tree-mid: 19px;
