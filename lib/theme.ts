@@ -4,5 +4,8 @@
 
 export const THEME_STORAGE_KEY = "theme"
 
-/** Runs inline in <head> before the first paint. Keep it in sync with applyTheme() in ThemeToggle. */
-export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem("${THEME_STORAGE_KEY}");var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d)}catch(e){}})()`
+/**
+ * Runs inline in <head> before the first paint. Keep it in sync with applyTheme() in ThemeToggle.
+ * Reading storage has its own try: when storage is blocked, the OS setting still decides (System).
+ */
+export const THEME_SCRIPT = `(function(){var t=null;try{t=localStorage.getItem("${THEME_STORAGE_KEY}")}catch(e){}try{var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d)}catch(e){}})()`

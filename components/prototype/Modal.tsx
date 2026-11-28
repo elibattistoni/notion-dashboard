@@ -8,7 +8,19 @@ import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useRef } from "react"
 import { APP_FRAME_ID } from "@/lib/prototype/dom"
 
-export function Modal({ children, labelledBy }: { children: React.ReactNode; labelledBy: string }) {
+/** Set on <body> while a modal is open, so page-level widgets can step aside (see PrototypeControls). */
+export const MODAL_OPEN_ATTR = "data-modal-open"
+
+export function Modal({
+  children,
+  labelledBy,
+  aside,
+}: {
+  children: React.ReactNode
+  labelledBy: string
+  /** Extra controls that belong to the dialog's focus scope (e.g. the Prototype controls). */
+  aside?: React.ReactNode
+}) {
   const router = useRouter()
   const dialogRef = useRef<HTMLDivElement>(null)
   const close = useCallback(() => router.back(), [router])
@@ -19,6 +31,7 @@ export function Modal({ children, labelledBy }: { children: React.ReactNode; lab
     frame?.setAttribute("inert", "")
     const overflow = document.body.style.overflow
     document.body.style.overflow = "hidden"
+    document.body.setAttribute(MODAL_OPEN_ATTR, "")
     dialogRef.current?.focus()
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -29,6 +42,7 @@ export function Modal({ children, labelledBy }: { children: React.ReactNode; lab
     document.addEventListener("keydown", onKeyDown)
     return () => {
       document.removeEventListener("keydown", onKeyDown)
+      document.body.removeAttribute(MODAL_OPEN_ATTR)
       frame?.removeAttribute("inert")
       document.body.style.overflow = overflow
       if (opener?.isConnected) opener.focus()
@@ -52,6 +66,7 @@ export function Modal({ children, labelledBy }: { children: React.ReactNode; lab
         className="flex h-[min(52rem,calc(100vh-2rem))] w-[min(76rem,calc(100vw-2rem))] overflow-hidden rounded-xl bg-white shadow-2xl outline-none dark:bg-neutral-900 dark:ring-1 dark:ring-neutral-800"
       >
         {children}
+        {aside}
       </div>
     </div>
   )

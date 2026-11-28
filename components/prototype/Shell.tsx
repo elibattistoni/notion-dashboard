@@ -90,7 +90,11 @@ export function UpdatedIndicator() {
 }
 
 /** Floating panel to switch between the states the prototype has to show. Not part of the real app. */
-export function PrototypeControls() {
+/**
+ * While a task modal is open, the copy on the page hides (its <body> gets data-modal-open) and the modal
+ * renders its own copy inside the dialog (`inDialog`), so the controls stay in the dialog's focus scope.
+ */
+export function PrototypeControls({ inDialog = false }: { inDialog?: boolean }) {
   const { mode, setMode, simulatePoll, simulateAgentEdit, workspace } = usePrototype()
   const pathname = usePathname()
   const openTaskId = /\/tasks\/([^/]+)/.exec(pathname)?.[1]
@@ -103,7 +107,9 @@ export function PrototypeControls() {
   ]
 
   return (
-    <details className="fixed right-4 bottom-4 z-40 w-64 rounded-lg border border-amber-300 bg-amber-50 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950">
+    <details
+      className={`${inDialog ? "" : "[[data-modal-open]_&]:hidden"} fixed right-4 bottom-4 z-40 w-64 rounded-lg border border-amber-300 bg-amber-50 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950`}
+    >
       <summary className="cursor-pointer rounded-lg px-3 py-2 font-medium text-amber-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:text-amber-200">
         Prototype controls
       </summary>

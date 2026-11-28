@@ -19,6 +19,10 @@ const show = (iso: string | null) => (iso ? formatDateTime(iso) : "—")
  * Moving to a done status (done, merged, released, retired) sets Completed to now.
  * Reopening (a done status back to todo or in progress) clears Completed: Completed is the actual
  * end, and an open task hasn't ended. The old date stays in the status-history comments.
+ *
+ * Edge case for real status writes: a task completed without a "Status: …" comment (e.g. by hand in
+ * Notion) loses its old Completed date here. If that matters, add it to the reopen comment
+ * (e.g. "· was completed 22 Nov 2026, 15:40"), keeping the comment parseable by statusHistory().
  */
 export function applyStatusChange(
   task: Task,

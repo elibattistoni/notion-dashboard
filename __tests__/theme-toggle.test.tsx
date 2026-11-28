@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { ThemeToggle } from "@/components/ThemeToggle"
+import { THEME_SCRIPT } from "@/lib/theme"
 
 // jsdom has no matchMedia; pretend the system is in light mode.
 beforeAll(() => {
@@ -46,6 +47,24 @@ describe("ThemeToggle", () => {
     })
     expect(document.documentElement).toHaveClass("dark")
     expect(screen.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("applies the stored choice on mount, e.g. one made in another tab while no toggle was shown", () => {
+    localStorage.setItem("theme", "dark")
+    render(<ThemeToggle />)
+    expect(document.documentElement).toHaveClass("dark")
+  })
+
+  it("startup script: follows a dark OS when reading storage fails", () => {
+    const getItem = jest.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked")
+    })
+    const matchMedia = window.matchMedia
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true })
+    new Function(THEME_SCRIPT)()
+    expect(document.documentElement).toHaveClass("dark")
+    window.matchMedia = matchMedia
+    getItem.mockRestore()
   })
 
   it("keeps the button and the page in sync when storage is blocked", () => {

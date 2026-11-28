@@ -93,6 +93,12 @@ const OPTIONS: { value: ThemeChoice; label: string; icon: React.ReactNode }[] = 
 export function ThemeToggle() {
   const choice = useSyncExternalStore(subscribe, readChoice, () => "system" as ThemeChoice)
 
+  // Re-apply on mount: a choice made in another tab while no toggle was on screen hasn't reached
+  // this page yet (e.g. after client-side navigation back to a page with the toggle).
+  useEffect(() => {
+    applyTheme(readChoice())
+  }, [])
+
   // In "System" mode, follow the OS when it switches between light and dark.
   useEffect(() => {
     if (choice !== "system") return

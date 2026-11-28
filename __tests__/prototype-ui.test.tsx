@@ -282,6 +282,19 @@ describe("Modal", () => {
     opener.remove()
   })
 
+  it("keeps extra controls inside the dialog and marks <body> while open", () => {
+    const { unmount } = render(
+      <Modal labelledBy="t" aside={<button type="button">Demo control</button>}>
+        <h2 id="t">A task</h2>
+      </Modal>,
+    )
+    const dialog = screen.getByRole("dialog", { name: "A task" })
+    expect(within(dialog).getByRole("button", { name: "Demo control" })).toBeInTheDocument()
+    expect(document.body).toHaveAttribute("data-modal-open")
+    act(() => unmount())
+    expect(document.body).not.toHaveAttribute("data-modal-open")
+  })
+
   it("closes on Esc when focus is outside the dialog (e.g. in the Prototype controls)", () => {
     const outside = document.createElement("button")
     document.body.append(outside)
