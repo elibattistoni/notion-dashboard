@@ -12,6 +12,17 @@ import { useData } from "./DataProvider"
 type CopyState = { kind: "idle" } | { kind: "copied" | "failed"; name: string }
 const IDLE: CopyState = { kind: "idle" }
 
+/**
+ * The demo's absolute link for an app path. The export serves every page as <route>/index.html
+ * (trailingSlash), so the path ends in "/": a static host doesn't have to redirect, and the query
+ * string and #anchor stay as they are.
+ */
+export function demoUrl(href: string, origin: string): string {
+  const url = new URL(href, origin)
+  if (!url.pathname.endsWith("/")) url.pathname += "/"
+  return url.href
+}
+
 /** How long the check mark (or the error) stays before the button goes back to the link icon. */
 const FEEDBACK_MS = 2000
 
@@ -40,7 +51,7 @@ export function CopyLinkButton({
   async function copy() {
     // Taken now: the props may already belong to another item when the clipboard answers.
     const copiedName = name
-    const url = source === "demo" ? new URL(demoHref, window.location.origin).href : notionPageUrl(notionId)
+    const url = source === "demo" ? demoUrl(demoHref, window.location.origin) : notionPageUrl(notionId)
     try {
       await navigator.clipboard.writeText(url)
       setState({ kind: "copied", name: copiedName })

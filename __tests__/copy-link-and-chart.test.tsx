@@ -110,7 +110,7 @@ describe("Doc links in the demo", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Copy link to Project brief" }))
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     const copied = new URL(writeText.mock.calls[0][0])
-    expect(copied.pathname + copied.search).toBe("/project/docs?id=garden")
+    expect(copied.pathname + copied.search).toBe("/project/docs/?id=garden")
     expect(copied.hash).toMatch(/^#doc-/)
     unmount()
 
