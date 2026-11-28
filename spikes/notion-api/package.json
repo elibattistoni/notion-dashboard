@@ -1,0 +1,12 @@
+{
+  "name": "notion-api-spike",
+  "private": true,
+  "type": "module",
+  "description": "R0.0 throwaway test of the Notion API behaviour the dashboard relies on",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@notionhq/client": "5.31.1"
+  }
+}
