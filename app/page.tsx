@@ -1,4 +1,5 @@
 import { isNotionClientError } from "@notionhq/client"
+import Link from "next/link"
 import { getLatestTask, type TaskSummary } from "@/lib/notion/tasks"
 import { NotionTokenError } from "@/lib/notion/token"
 
@@ -46,6 +47,11 @@ export default async function Home() {
       ) : (
         <p className="mt-6">No tasks found.</p>
       )}
+      <p className="mt-10 text-sm">
+        <Link href="/prototype" className="text-blue-700 underline-offset-2 hover:underline dark:text-blue-400">
+          Open the UI prototype (made-up data)
+        </Link>
+      </p>
     </main>
   )
 }

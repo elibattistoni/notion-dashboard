@@ -1,1 +1,58 @@
 @import "tailwindcss";
+
+/* Dark mode follows the .dark class on <html>, set before paint by the theme script in app/layout.tsx
+   (system setting by default, or the choice made with the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
+
+/* Tree connectors for grouped lists (status group → tasks → subtasks):
+   ├ for every row, └ for the last one. Row height is about 38px, so the elbow meets the row at 19px,
+   and it ends 2px before the row so the gap to the content stays small. */
+:root {
+  --tree-line: #d4d4d4;
+}
+:root.dark {
+  --tree-line: #404040;
+}
+
+.tree {
+  --tree-indent: 14px;
+  --tree-mid: 19px;
+  margin-left: 12px; /* under the dot of the group's status pill */
+  padding-left: var(--tree-indent);
+}
+.tree-nested {
+  margin-left: 37px; /* under the dot of the parent's status pill (after its chevron) */
+}
+.tree > li {
+  position: relative;
+}
+/* Elbow: from the top of the row to its middle, then across to the row. */
+.tree > li::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--tree-indent));
+  width: calc(var(--tree-indent) - 2px);
+  height: var(--tree-mid);
+  border-left: 1px solid var(--tree-line);
+  border-bottom: 1px solid var(--tree-line);
+  border-bottom-left-radius: 5px;
+  pointer-events: none;
+}
+/* Vertical line that continues past the row to the next sibling (not after the last one). */
+.tree > li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--tree-indent));
+  border-left: 1px solid var(--tree-line);
+  pointer-events: none;
+}
