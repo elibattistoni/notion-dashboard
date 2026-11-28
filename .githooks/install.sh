@@ -20,6 +20,24 @@ if [ -n "$effective" ]; then
   exit 1
 fi
 
+# With no hook path set, git runs the executable hooks in its default folder (.git/hooks; in a
+# worktree, the shared one). Setting core.hooksPath would silently turn those off, so stop instead.
+# Git's own *.sample files are inactive and don't count.
+default_dir=$(git rev-parse --git-path hooks)
+active=""
+if [ -d "$default_dir" ]; then
+  for f in "$default_dir"/*; do
+    [ -f "$f" ] && [ -x "$f" ] || continue
+    case "$f" in *.sample) continue ;; esac
+    active="$active $(basename "$f")"
+  done
+fi
+if [ -n "$active" ]; then
+  echo "hooks: active hooks in $default_dir:$active" >&2
+  echo "hooks: setting core.hooksPath would turn them off; not changed. Move them into .githooks/ or set the path by hand." >&2
+  exit 1
+fi
+
 git config --local core.hooksPath .githooks
 
 # Check that git now really uses it.

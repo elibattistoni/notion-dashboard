@@ -33,6 +33,22 @@ describe(".githooks/install.sh", () => {
     expect(install().status).toBe(0)
   })
 
+  it("refuses when git's default hooks folder has an active hook, and changes nothing", () => {
+    const hook = join(git(["rev-parse", "--absolute-git-dir"]), "hooks", "pre-push")
+    writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+    const result = install()
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("pre-push")
+    expect(effective()).toBe("")
+  })
+
+  it("ignores git's inactive .sample hooks", () => {
+    const hook = join(git(["rev-parse", "--absolute-git-dir"]), "hooks", "pre-commit.sample")
+    writeFileSync(hook, "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+    expect(install().status).toBe(0)
+    expect(effective()).toBe(".githooks")
+  })
+
   it("leaves a different repo setting alone", () => {
     git(["config", "--local", "core.hooksPath", "custom-hooks"])
     expect(install().status).toBe(1)
