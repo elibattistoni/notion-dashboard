@@ -5,3 +5,13 @@ export const DOCUMENTS_DS = "425542b5-bc6e-81d1-ac2e-000b4cddac53"
 
 // Property IDs don't change when a column is renamed (as returned by the API, URL-encoded).
 export const TASK_STATUS_PROPERTY_ID = "%3BLw%5B" // Tasks › Status
+
+/** A Notion ID without dashes, as in Notion's own page URLs. The app uses this form everywhere. */
+export function compactId(id: string): string {
+  return id.replaceAll("-", "").toLowerCase()
+}
+
+/** True for an ID in the app's form: 32 hex digits, no dashes. */
+export function isCompactId(value: string): boolean {
+  return /^[0-9a-f]{32}$/.test(value)
+}

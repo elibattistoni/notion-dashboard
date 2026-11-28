@@ -1,0 +1,253 @@
+/** @jest-environment node */
+import { APIErrorCode, APIResponseError } from "@notionhq/client"
+import { mapBlocks, mapComments } from "@/lib/notion/content"
+import { compactId, isCompactId, TASK_STATUS_PROPERTY_ID } from "@/lib/notion/ids"
+import { notionErrorResponse } from "@/lib/notion/api"
+import { NotionTokenError } from "@/lib/notion/token"
+import { localDate, mapDoc, mapProject, mapTask, queryAll, titleOf, type PageLike } from "@/lib/notion/workspace"
+import { toLocalISO } from "@/lib/data/format"
+
+jest.mock("@/lib/notion/client", () => ({ readWithNotion: jest.fn() }))
+
+// Made-up rows in the shape the Notion API returns (AGENTS.md: no real Notion content in tests).
+const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+const text = (s: string) => [{ plain_text: s }]
+const rel = (...ids: number[]) => ({ type: "relation", relation: ids.map(i => ({ id: ID(i) })) })
+const select = (name: string | null) => ({ type: "select", select: name === null ? null : { name } })
+const date = (start: string | null) => ({ type: "date", date: start === null ? null : { start } })
+
+function taskPage(properties: PageLike["properties"] = {}): PageLike {
+  return {
+    id: ID(1),
+    last_edited_time: "2026-11-28T10:04:00.000Z",
+    properties: {
+      Name: { type: "title", title: text("Water the tomatoes") },
+      Status: { id: TASK_STATUS_PROPERTY_ID, type: "status", status: { name: "in progress" } },
+      ...properties,
+    },
+  }
+}
+
+describe("titleOf", () => {
+  it("finds the title by type, even if the column was renamed", () => {
+    expect(titleOf({ Task: { type: "title", title: text("Write the brief") } })).toBe("Write the brief")
+  })
+
+  it('shows "Untitled task" for an empty title', () => {
+    expect(titleOf({ Name: { type: "title", title: [] } })).toBe("Untitled task")
+    expect(titleOf({ Name: { type: "title", title: text("  ") } })).toBe("Untitled task")
+    expect(titleOf({})).toBe("Untitled task")
+  })
+})
+
+describe("ids", () => {
+  it("uses Notion's URL form (no dashes) everywhere", () => {
+    expect(compactId(ID(7))).toBe("00000000000040008000000000000007")
+    expect(isCompactId(compactId(ID(7)))).toBe(true)
+    expect(isCompactId(ID(7))).toBe(false)
+    expect(isCompactId("../../v1/users")).toBe(false)
+  })
+})
+
+describe("mapTask", () => {
+  it("maps every column the app uses", () => {
+    const task = mapTask(
+      taskPage({
+        Project: rel(2),
+        Priority: select("high"),
+        Type: select("bug"),
+        Release: select("R0.1"),
+        Tags: { type: "multi_select", multi_select: [{ name: "security" }] },
+        Due: date("2026-12-01"),
+        Start: date("2026-11-28T09:05:00.000+01:00"),
+        Completed: date(null),
+        "Parent task": rel(3),
+        "Blocked by": rel(4, 5),
+        Blocking: rel(6),
+        Branch: { type: "rich_text", rich_text: text("feat/tomatoes") },
+        "PR link": { type: "url", url: "https://github.com/example/garden/pull/1" },
+      }),
+    )
+    expect(task).toEqual({
+      id: compactId(ID(1)),
+      name: "Water the tomatoes",
+      projectId: compactId(ID(2)),
+      status: "in progress",
+      priority: "high",
+      type: "bug",
+      release: "R0.1",
+      tags: ["security"],
+      due: "2026-12-01",
+      start: toLocalISO(new Date("2026-11-28T09:05:00.000+01:00")),
+      completed: null,
+      parentId: compactId(ID(3)),
+      blockedBy: [compactId(ID(4)), compactId(ID(5))],
+      blocking: [compactId(ID(6))],
+      branch: "feat/tomatoes",
+      prLink: "https://github.com/example/garden/pull/1",
+      docIds: [],
+      checklistProgress: null,
+      lastEdited: toLocalISO(new Date("2026-11-28T10:04:00.000Z")),
+    })
+  })
+
+  it("reads missing columns and unknown options as empty", () => {
+    const task = mapTask(
+      taskPage({
+        Status: { id: TASK_STATUS_PROPERTY_ID, type: "status", status: { name: "blocked" } },
+        Priority: select("someday"),
+        Type: select(null),
+        Tags: { type: "multi_select", multi_select: [{ name: "security" }, { name: "new tag" }] },
+      }),
+    )
+    expect(task).toMatchObject({
+      status: "todo",
+      priority: null,
+      type: "task",
+      release: null,
+      tags: ["security"],
+      projectId: null,
+      due: null,
+      branch: null,
+      prLink: null,
+    })
+  })
+
+  it("keeps the date of a Due with a time", () => {
+    expect(mapTask(taskPage({ Due: date("2026-12-01T18:00:00.000+01:00") })).due).toBe("2026-12-01")
+  })
+})
+
+describe("localDate", () => {
+  it("keeps a date and turns a date-time into local time", () => {
+    expect(localDate("2026-11-28")).toBe("2026-11-28")
+    expect(localDate("2026-11-28T08:00:00.000Z")).toBe(toLocalISO(new Date("2026-11-28T08:00:00.000Z")))
+    expect(localDate(null)).toBeNull()
+  })
+})
+
+describe("projects and docs", () => {
+  it("map name, type and project", () => {
+    const page = (properties: PageLike["properties"]): PageLike => ({
+      id: ID(9),
+      last_edited_time: "2026-11-27T16:00:00.000Z",
+      properties,
+    })
+    expect(mapProject(page({ Name: { type: "title", title: text("Garden") }, Type: select("Client") }))).toEqual({
+      id: compactId(ID(9)),
+      name: "Garden",
+      type: "Client",
+    })
+    expect(
+      mapDoc(page({ Name: { type: "title", title: text("Brief") }, Type: select("Memo"), Project: rel(2) })),
+    ).toEqual({
+      id: compactId(ID(9)),
+      name: "Brief",
+      projectId: compactId(ID(2)),
+      type: null,
+      lastEdited: toLocalISO(new Date("2026-11-27T16:00:00.000Z")),
+    })
+  })
+})
+
+describe("queryAll", () => {
+  it("follows the cursor until the last page", async () => {
+    const full = (n: number) => ({ object: "page", id: ID(n), url: "", properties: {}, last_edited_time: "" })
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce({ results: [full(1), full(2)], has_more: true, next_cursor: "c2" })
+      .mockResolvedValueOnce({ results: [full(3), { object: "page", id: ID(4) }], has_more: false, next_cursor: null })
+    const notion = { dataSources: { query } } as unknown as Parameters<typeof queryAll>[0]
+
+    const pages = await queryAll(notion, "ds")
+    expect(pages.map(p => p.id)).toEqual([ID(1), ID(2), ID(3)]) // the partial page is skipped
+    expect(query).toHaveBeenNthCalledWith(2, { data_source_id: "ds", page_size: 100, start_cursor: "c2" })
+  })
+})
+
+describe("task content", () => {
+  it("takes text blocks as the description and to-dos as the checklist", () => {
+    expect(
+      mapBlocks([
+        { type: "paragraph", paragraph: { rich_text: text("Water at dawn.") } },
+        { type: "heading_2", heading_2: { rich_text: text("Steps") } },
+        { type: "to_do", to_do: { rich_text: text("Buy a hose"), checked: true } },
+        { type: "to_do", to_do: { rich_text: text("Fix the tap"), checked: false } },
+        { type: "paragraph", paragraph: { rich_text: [] } },
+        { type: "image", image: {} },
+      ]),
+    ).toEqual({
+      description: ["Water at dawn.", "Steps"],
+      checklist: [
+        { text: "Buy a hose", checked: true },
+        { text: "Fix the tap", checked: false },
+      ],
+    })
+  })
+
+  it("orders comments oldest first, with the author's display name", () => {
+    expect(
+      mapComments([
+        {
+          id: ID(2),
+          created_time: "2026-11-28T10:00:00.000Z",
+          rich_text: text("Second"),
+          display_name: { resolved_name: "Notion Dashboard" },
+        },
+        {
+          id: ID(1),
+          created_time: "2026-11-27T10:00:00.000Z",
+          rich_text: text("First"),
+          display_name: { resolved_name: null },
+        },
+      ]),
+    ).toEqual([
+      {
+        id: compactId(ID(1)),
+        author: "Unknown",
+        created: toLocalISO(new Date("2026-11-27T10:00:00.000Z")),
+        text: "First",
+      },
+      {
+        id: compactId(ID(2)),
+        author: "Notion Dashboard",
+        created: toLocalISO(new Date("2026-11-28T10:00:00.000Z")),
+        text: "Second",
+      },
+    ])
+  })
+})
+
+describe("notionErrorResponse", () => {
+  const notionError = (code: string, status: number) =>
+    new APIResponseError({
+      code,
+      status,
+      message: "detail from Notion",
+      headers: new Headers(),
+      rawBodyText: "",
+    } as never)
+
+  beforeEach(() => jest.spyOn(console, "error").mockImplementation(() => {}))
+  afterEach(() => jest.restoreAllMocks())
+
+  it("passes on the token error's message (it never contains the token)", async () => {
+    const res = notionErrorResponse(new NotionTokenError("No Notion token in the Keychain"))
+    expect(res.status).toBe(503)
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(await res.json()).toEqual({ error: "No Notion token in the Keychain" })
+  })
+
+  it("names Notion's error code, and 404s a missing page", async () => {
+    const rateLimited = notionErrorResponse(notionError(APIErrorCode.RateLimited, 429))
+    expect(rateLimited.status).toBe(502)
+    expect(await rateLimited.json()).toEqual({ error: "Notion returned an error (rate_limited)." })
+    expect(notionErrorResponse(notionError(APIErrorCode.ObjectNotFound, 404)).status).toBe(404)
+  })
+
+  it("hides details of unexpected errors", async () => {
+    const res = notionErrorResponse(new Error("socket hang up: internal detail"))
+    expect(await res.json()).toEqual({ error: "Couldn't reach Notion." })
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("internal detail"))
+  })
+})

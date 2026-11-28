@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { Client } from "@notionhq/client"
 import { fetchWithDeadline, readWithNotion, resetNotion } from "@/lib/notion/client"
-import { statusOf } from "@/lib/notion/tasks"
+import { statusOf } from "@/lib/notion/workspace"
 import { TASK_STATUS_PROPERTY_ID } from "@/lib/notion/ids"
 import { readNotionToken, resetTokenCache } from "@/lib/notion/token"
 

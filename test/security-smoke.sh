@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the request boundary on the built app (run `npm run build` first): Host check and security
 # headers as a browser would see them. Starts `next start` on 127.0.0.1:4310 and stops it at the end.
-# Uses /prototype (made-up data), so it needs no Notion token.
+# Requests only pages and static files, never the API routes, so it needs no Notion token and never
+# reads Notion (the pages load their data in the browser, which curl doesn't run).
 set -euo pipefail
 
 BASE="http://127.0.0.1:4310"
@@ -32,7 +33,7 @@ stop_with_log() { # <message>
 ready=false
 for _ in $(seq 1 60); do
   server_alive || stop_with_log "the server exited during startup (did \`npm run build\` run?)"
-  if curl -s -o /dev/null "$BASE/prototype"; then
+  if curl -s -o /dev/null "$BASE/"; then
     ready=true
     break
   fi
@@ -65,7 +66,7 @@ lacks() { ! contains "$1" "$2"; }
 script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
 
 # Own Host: page with all headers, and every script but the theme script carries this response's nonce.
-status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/prototype")
+status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
 check "own Host, page: status 200 (got $status)" test "$status" = 200
 csp=$(header content-security-policy "$TMP/own.h")
 nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
@@ -87,19 +88,22 @@ check "404 page has a CSP" test -n "$(header content-security-policy "$TMP/404.h
 chunk=$({ grep -o '/_next/static/[^"]*\.js' "$TMP/own.html" || true; } | head -1)
 check "page links a static chunk" test -n "$chunk"
 expect_status "own Host, static chunk" 200 "$BASE$chunk"
-expect_status "foreign Host, page" 403 -H "$FOREIGN" "$BASE/prototype"
-expect_status "foreign Host, RSC request" 403 -H "$FOREIGN" -H "RSC: 1" "$BASE/prototype"
+expect_status "foreign Host, page" 403 -H "$FOREIGN" "$BASE/"
+expect_status "foreign Host, RSC request" 403 -H "$FOREIGN" -H "RSC: 1" "$BASE/project"
 expect_status "foreign Host, static chunk" 403 -H "$FOREIGN" "$BASE$chunk"
-expect_status "foreign Host, POST" 403 -X POST -H "$FOREIGN" "$BASE/prototype"
+expect_status "foreign Host, POST" 403 -X POST -H "$FOREIGN" "$BASE/"
+# The API routes read Notion: the Host check runs before them, so they never start for a foreign Host.
+expect_status "foreign Host, workspace API" 403 -H "$FOREIGN" "$BASE/api/workspace"
+expect_status "foreign Host, task content API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/content"
 
 # Known exception: Next.js's path-cleanup redirects (trailing or double slash) answer before proxy.ts.
 # They must carry no page content, and point back to the same origin, where the check applies.
-for path in /prototype/ //prototype; do
+for path in /project/ //project; do
   curl -s -D "$TMP/redirect.h" -o "$TMP/redirect.body" -H "$FOREIGN" "$BASE$path"
   status=$(head -1 "$TMP/redirect.h" | cut -d' ' -f2)
   location=$(header location "$TMP/redirect.h")
-  if [ "$status" = "308" ] && [ "$location" = "/prototype" ] && ! grep -q "<" "$TMP/redirect.body"; then
-    pass "foreign Host, $path: 308 to /prototype with no page content"
+  if [ "$status" = "308" ] && [ "$location" = "/project" ] && ! grep -q "<" "$TMP/redirect.body"; then
+    pass "foreign Host, $path: 308 to /project with no page content"
   else
     fail "foreign Host, $path: status $status, location '$location', body $(wc -c <"$TMP/redirect.body") bytes"
   fi

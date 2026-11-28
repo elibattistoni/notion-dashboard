@@ -2,9 +2,9 @@
 import { createHash } from "node:crypto"
 import { NextRequest } from "next/server"
 import { renderToStaticMarkup } from "react-dom/server"
-import RootLayout from "@/app/layout"
+import { RootDocument } from "@/components/RootDocument"
 import { buildCsp, createNonce, isAllowedHost, THEME_SCRIPT_HASH } from "@/lib/security"
-import { proxy } from "@/proxy"
+import { proxy } from "@/proxy.local"
 
 const request = (host: string | null, path = "/") => {
   const headers = new Headers()
@@ -112,8 +112,8 @@ describe("buildCsp", () => {
 })
 
 describe("theme script hash", () => {
-  it("matches the inline script exactly as the root layout renders it", () => {
-    const html = renderToStaticMarkup(RootLayout({ children: null }))
+  it("matches the inline script exactly as both root layouts render it", () => {
+    const html = renderToStaticMarkup(RootDocument({ children: null }))
     const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1])
     expect(inline).toHaveLength(1)
     const hash = createHash("sha256").update(inline[0]).digest("base64")

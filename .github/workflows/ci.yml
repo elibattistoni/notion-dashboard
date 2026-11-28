@@ -52,3 +52,7 @@ jobs:
       # Host check and security headers on the built app, as a browser would get them (curl only).
       - name: Security smoke check
         run: npm run test:smoke
+
+      # The public demo: a static export with made-up data (overwrites .next/, so it runs last).
+      - name: Build demo (static export)
+        run: npm run build:demo
