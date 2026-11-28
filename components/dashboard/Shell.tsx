@@ -7,7 +7,7 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { relativeTime } from "@/lib/data/format"
-import { isOpen } from "@/lib/data/tasks"
+import { groupByArea, isOpen } from "@/lib/data/tasks"
 import { APP_FRAME_ID } from "@/lib/dom"
 import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
 import { ThemeToggle } from "../ThemeToggle"
@@ -136,26 +136,41 @@ export function Sidebar() {
             ))}
           </div>
         ) : (
-          <ul className="space-y-0.5">
-            {workspace.projects.map(p => {
-              const active = pathname.startsWith(PROJECT_LIST) && openProject === p.id
-              const open = workspace.tasks.filter(t => t.projectId === p.id && isOpen(t)).length
-              return (
-                <li key={p.id}>
-                  <Link
-                    href={projectHref(p.id)}
-                    className={linkClass(active)}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    <span className="truncate">{p.name}</span>
-                    <span className="text-xs text-neutral-400 tabular-nums" aria-label={`${open} open tasks`}>
-                      {open}
-                    </span>
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
+          <div className="space-y-3">
+            {groupByArea(workspace.projects).map((group, i) => (
+              <div
+                key={group.area ?? "none"}
+                role={group.label ? "group" : undefined}
+                aria-labelledby={group.label ? `area-${i}` : undefined}
+              >
+                {group.label && (
+                  <p id={`area-${i}`} className="px-2.5 pb-0.5 text-[11px] font-medium text-neutral-500">
+                    {group.label}
+                  </p>
+                )}
+                <ul className="space-y-0.5">
+                  {group.projects.map(p => {
+                    const active = pathname.startsWith(PROJECT_LIST) && openProject === p.id
+                    const open = workspace.tasks.filter(t => t.projectId === p.id && isOpen(t)).length
+                    return (
+                      <li key={p.id}>
+                        <Link
+                          href={projectHref(p.id)}
+                          className={linkClass(active)}
+                          aria-current={active ? "page" : undefined}
+                        >
+                          <span className="truncate">{p.name}</span>
+                          <span className="text-xs text-neutral-400 tabular-nums" aria-label={`${open} open tasks`}>
+                            {open}
+                          </span>
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         )}
       </div>
       <div className="mt-auto px-2.5 pb-1">

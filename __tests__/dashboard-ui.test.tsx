@@ -57,6 +57,7 @@ describe("TaskList", () => {
     expect(within(calendar).getByText("3/5")).toBeInTheDocument()
     expect(within(calendar).getByText("Blocking 1")).toBeInTheDocument()
     expect(within(screen.getByTestId("row-g4")).getByText("Blocked")).toBeInTheDocument()
+    expect(within(calendar).getByTitle("Release R0.1")).toHaveTextContent("Release R0.1")
   })
 
   it("links each row to the task modal on the current page", async () => {
@@ -92,7 +93,7 @@ describe("TaskList", () => {
   })
 
   it("shows an empty state for a project without tasks", async () => {
-    const empty = { projects: [{ id: "garden", name: "Garden Planner", type: null }], tasks: [], docs: [] }
+    const empty = { projects: [{ id: "garden", name: "Garden Planner", area: null, type: null }], tasks: [], docs: [] }
     renderWithData(<TaskList projectId="garden" />, fixedSource(empty))
     expect(await screen.findByText("No tasks in this project yet")).toBeInTheDocument()
   })
@@ -194,6 +195,20 @@ describe("App shell", () => {
     expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toBeInTheDocument()
   })
 
+  it("groups the projects in the sidebar by Area", async () => {
+    renderWithData(<AppShell>page</AppShell>)
+    const portfolio = await screen.findByRole("group", { name: "Portfolio" })
+    expect(
+      within(portfolio)
+        .getAllByRole("link")
+        .map(l => l.textContent),
+    ).toEqual([expect.stringContaining("Garden Planner"), expect.stringContaining("Recipe Box")])
+    expect(within(screen.getByRole("group", { name: "Freelance" })).getByRole("link")).toHaveTextContent(
+      "Bakery website",
+    )
+    expect(within(screen.getByRole("group", { name: "AI & GitHub" })).getByRole("link")).toHaveTextContent("Home lab")
+  })
+
   it("says Loading from Notion for the Notion source", () => {
     renderWithData(<AppShell>page</AppShell>, { ...fixedSource(null), kind: "notion" })
     expect(screen.getByText("Loading from Notion…")).toBeInTheDocument()
@@ -202,6 +217,23 @@ describe("App shell", () => {
 })
 
 describe("Task window", () => {
+  it("says when the dependencies are only partly known", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadWorkspace: async () => {
+        const w = await demo.loadWorkspace()
+        return { ...w, tasks: w.tasks.map(t => (t.id === "g1" ? { ...t, dependenciesTruncated: true } : t)) }
+      },
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    fireEvent.click(within(rail).getByRole("button", { name: /Dependencies/ }))
+    expect(within(screen.getByRole("region", { name: "Dependencies" })).getByRole("note")).toHaveTextContent(
+      "only part of this task's dependencies",
+    )
+  })
+
   it("toggles side panels from the icons on its right edge", async () => {
     renderWithData(<TaskWindow taskId="g1" />)
     expect(await screen.findByRole("region", { name: "Comments" })).toBeInTheDocument()

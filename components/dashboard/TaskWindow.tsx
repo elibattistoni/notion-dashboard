@@ -499,10 +499,17 @@ function PanelBody({
     case "dependencies": {
       const blockers = task.blockedBy.map(d => byId.get(d)).filter(t => t !== undefined)
       const blocking = task.blocking.map(d => byId.get(d)).filter(t => t !== undefined)
-      if (blockers.length + blocking.length === 0) return <Muted>No dependencies.</Muted>
+      const partial = task.dependenciesTruncated && (
+        <p role="note" className="text-xs text-amber-700 dark:text-amber-400">
+          Notion returned only part of this task&apos;s dependencies, so this list may be incomplete. Open the task in
+          Notion for the full list.
+        </p>
+      )
+      if (blockers.length + blocking.length === 0) return partial || <Muted>No dependencies.</Muted>
       const stillBlocked = openBlockers(task, byId).length > 0
       return (
         <div className="space-y-3">
+          {partial}
           {blockers.length > 0 && (
             <div>
               <h4 className="text-xs text-neutral-500">

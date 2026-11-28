@@ -40,6 +40,7 @@ export function buildFixtures(today: string): Fixtures {
     parentId: null,
     blockedBy: [],
     blocking: [],
+    dependenciesTruncated: false,
     branch: null,
     prLink: null,
     description: [],
@@ -51,10 +52,10 @@ export function buildFixtures(today: string): Fixtures {
   })
 
   const projects: Project[] = [
-    { id: "garden", name: "Garden Planner", type: "Personal" },
-    { id: "recipes", name: "Recipe Box", type: "Personal" },
-    { id: "bakery", name: "Bakery website", type: "Client" },
-    { id: "homelab", name: "Home lab", type: "Personal" },
+    { id: "garden", name: "Garden Planner", area: "Portfolio", type: "Personal" },
+    { id: "recipes", name: "Recipe Box", area: "Portfolio", type: "Personal" },
+    { id: "bakery", name: "Bakery website", area: "Freelance", type: "Client" },
+    { id: "homelab", name: "Home lab", area: "AI & GitHub", type: "Personal" },
   ]
 
   const docs: Doc[] = [

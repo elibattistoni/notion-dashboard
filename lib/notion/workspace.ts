@@ -2,6 +2,7 @@ import "server-only"
 import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
 import {
+  AREAS,
   DOC_TYPES,
   PRIORITIES,
   PROJECT_TYPES,
@@ -35,6 +36,8 @@ export interface Property {
   multi_select?: Named[]
   date?: { start: string } | null
   relation?: { id: string }[]
+  /** Relations: true when the query returned only the first entries (at most 25). */
+  has_more?: boolean
   url?: string | null
 }
 export type Properties = Record<string, Property>
@@ -101,6 +104,8 @@ export function mapTask(page: PageLike): Task {
     parentId: firstRelation(p, "Parent task"),
     blockedBy: relationIds(p, "Blocked by"),
     blocking: relationIds(p, "Blocking"),
+    // Still true after completeRelations only when reading the rest failed.
+    dependenciesTruncated: FULL_RELATIONS.some(name => p[name]?.has_more === true),
     branch: plainText(p.Branch?.rich_text) || null,
     prLink: p["PR link"]?.url || null,
     // Tasks have no Documents relation in Work Hub; linked docs come with the task detail work.
@@ -115,6 +120,7 @@ export function mapProject(page: PageLike): Project {
   return {
     id: compactId(page.id),
     name: titleOf(page.properties, "Untitled project"),
+    area: option(select(page.properties, "Area"), AREAS),
     type: option(select(page.properties, "Type"), PROJECT_TYPES),
   }
 }
@@ -143,11 +149,73 @@ export async function queryAll(notion: Client, dataSourceId: string, pace: Pacer
   return pages
 }
 
+/** Task relations the app reads in full. A query returns at most 25 entries per relation. */
+export const FULL_RELATIONS = ["Blocked by", "Blocking"] as const
+
+/** Upper bound for one relation: 10 requests of 100 entries. */
+export const MAX_RELATION_PAGES = 10
+
+/**
+ * Every entry of a relation, from the page-property endpoint (100 per request, each request paced).
+ * null when it couldn't be read in full; the caller keeps the first 25 and marks them as partial.
+ */
+export async function readRelation(
+  notion: Client,
+  pageId: string,
+  propertyId: string,
+  pace: Pacer = paceQuery,
+): Promise<{ id: string }[] | null> {
+  const ids: { id: string }[] = []
+  let cursor: string | undefined
+  try {
+    for (let n = 0; n < MAX_RELATION_PAGES; n++) {
+      const res = await pace(() =>
+        notion.pages.properties.retrieve({
+          page_id: pageId,
+          property_id: propertyId,
+          page_size: 100,
+          start_cursor: cursor,
+        }),
+      )
+      if (res.object !== "list") return null
+      for (const item of res.results) if (item.type === "relation") ids.push({ id: item.relation.id })
+      if (!res.has_more) return ids
+      cursor = res.next_cursor ?? undefined
+      if (!cursor) return null
+    }
+    return null // more than MAX_RELATION_PAGES pages
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reads the rest of every FULL_RELATIONS relation the query cut off at 25 entries, in place.
+ * Costs nothing when no task has more than 25 (Work Hub today): only cut-off relations are read.
+ */
+export async function completeRelations(notion: Client, pages: PageLike[], pace: Pacer = paceQuery): Promise<void> {
+  const reads: Promise<void>[] = []
+  for (const page of pages) {
+    for (const name of FULL_RELATIONS) {
+      const property = page.properties[name]
+      if (!property?.has_more) continue
+      // The ID as the API returns it (already URL-encoded); the name as a fallback.
+      const propertyId = property.id ?? encodeURIComponent(name)
+      reads.push(
+        readRelation(notion, page.id, propertyId, pace).then(all => {
+          if (all) page.properties[name] = { ...property, relation: all, has_more: false }
+        }),
+      )
+    }
+  }
+  await Promise.all(reads)
+}
+
 let inFlight: Promise<Workspace> | undefined
 
 /**
  * Projects, tasks and docs: one query per data source and 100 rows (4 requests for Work Hub today,
- * about 1.1 s with the pacing). Requests that arrive while a load runs (another tab, a quick reload)
+ * about 1.1 s with the pacing), plus one request per 100 entries of a dependency relation longer than 25. Requests that arrive while a load runs (another tab, a quick reload)
  * share it instead of sending their own queries.
  */
 export function loadWorkspace(): Promise<Workspace> {
@@ -165,7 +233,14 @@ export function loadWorkspace(): Promise<Workspace> {
 
 async function readWorkspace(): Promise<Workspace> {
   const [projects, tasks, docs] = await readWithNotion(notion =>
-    Promise.all([queryAll(notion, PROJECTS_DS), queryAll(notion, TASKS_DS), queryAll(notion, DOCUMENTS_DS)]),
+    Promise.all([
+      queryAll(notion, PROJECTS_DS),
+      queryAll(notion, TASKS_DS).then(async pages => {
+        await completeRelations(notion, pages)
+        return pages
+      }),
+      queryAll(notion, DOCUMENTS_DS),
+    ]),
   )
   return {
     projects: projects.map(mapProject).sort((a, b) => a.name.localeCompare(b.name)),

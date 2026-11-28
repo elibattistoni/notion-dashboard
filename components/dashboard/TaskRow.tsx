@@ -3,7 +3,16 @@
 import { openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
 import { useReadyData } from "./DataProvider"
-import { ChecklistProgress, DependencyBadge, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
+import {
+  ChecklistProgress,
+  DependencyBadge,
+  DueDate,
+  PriorityFlag,
+  ReleaseChip,
+  StatusPill,
+  TagChip,
+  TypeIcon,
+} from "./TaskBits"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { TaskLink, useTaskHref } from "./TaskLink"
 
@@ -87,8 +96,12 @@ export function TaskRow({
           <span className="hidden items-center gap-3 sm:flex">
             <DependencyBadge blockedByOpen={openBlockers(task, byId).length} blockingCount={task.blocking.length} />
             <ChecklistProgress progress={task.checklistProgress} />
+            <ReleaseChip release={task.release} />
           </span>
-          <DueDate task={task} today={today} />
+          {/* Fixed minimum width from sm up, so the release column lines up when a row has no due date. */}
+          <span className="flex justify-end sm:min-w-18">
+            <DueDate task={task} today={today} />
+          </span>
           <PriorityFlag priority={task.priority} />
         </span>
       </TaskLink>

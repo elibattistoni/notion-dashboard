@@ -2,7 +2,7 @@
 
 import { formatDay, relativeDay } from "@/lib/data/format"
 import { isOpen, isOverdue } from "@/lib/data/tasks"
-import type { ChecklistProgress as Progress, DocType, Priority, Status, Task } from "@/lib/data/types"
+import type { ChecklistProgress as Progress, DocType, Priority, Release, Status, Task } from "@/lib/data/types"
 
 export const STATUS_STYLE: Record<Status, { pill: string; dot: string; chart: string }> = {
   todo: {
@@ -160,6 +160,20 @@ export function DependencyBadge({ blockedByOpen, blockingCount }: { blockedByOpe
         </span>
       )}
     </>
+  )
+}
+
+/** The task's release (e.g. R0.1), fixed width so the columns line up; nothing when it has none. */
+export function ReleaseChip({ release }: { release: Release | null }) {
+  if (!release) return <span aria-hidden className="inline-block w-11" />
+  return (
+    <span
+      className="inline-block w-11 rounded border border-neutral-200 py-0.5 text-center text-[11px] text-neutral-600 tabular-nums dark:border-neutral-700 dark:text-neutral-300"
+      title={`Release ${release}`}
+    >
+      <span className="sr-only">Release </span>
+      {release}
+    </span>
   )
 }
 
