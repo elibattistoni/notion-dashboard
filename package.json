@@ -1,0 +1,50 @@
+{
+  "name": "notion-dashboard",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local dashboard on top of Notion (Work Hub): projects, tasks, comments and docs with live updates",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 4310",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 4310",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "prepare": "git config core.hooksPath .githooks || true"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.3",
+    "@types/jest": "30.0.0",
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.15.0",
+    "eslint-config-next": "16.4.6",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
+    "postcss": "8.5.33",
+    "prettier": "3.10.1",
+    "tailwindcss": "4.3.5",
+    "ts-node": "10.9.2",
+    "typescript": "6.0.3"
+  },
+  "overrides": {
+    "jest": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.9"
+    }
+  },
+  "engines": {
+    "node": ">=26.13.1 <27"
+  }
+}

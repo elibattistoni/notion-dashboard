@@ -9,6 +9,9 @@ dist/
 *.tsbuildinfo
 next-env.d.ts
 
+# test output
+coverage/
+
 # env and secrets (the Notion token lives in the macOS Keychain, never here)
 .env*
 
