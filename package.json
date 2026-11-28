@@ -12,7 +12,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "hooks": "sh .githooks/install.sh"
   },
   "dependencies": {
     "@notionhq/client": "5.31.1",

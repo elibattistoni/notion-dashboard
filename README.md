@@ -16,7 +16,8 @@ Work in progress (R0.0).
 ## Commands
 
 ```sh
-npm ci                # install; also turns on the pre-commit hook (.githooks/)
+npm ci                # install
+npm run hooks         # once per clone: turn on the pre-commit hook (.githooks/)
 npm run dev           # dev server on http://127.0.0.1:4310
 npm run build         # production build
 npm start             # serve the build on http://127.0.0.1:4310
@@ -27,7 +28,7 @@ npm run lint          # ESLint
 npm test              # Jest
 ```
 
-CI runs the same checks on every pull request, plus a security workflow (TruffleHog, Semgrep, dependency review).
+CI runs the same checks on every pull request, plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
 
 ## Folders
 
