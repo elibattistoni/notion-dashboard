@@ -101,18 +101,23 @@ export function isTaskPage(page: ParentLike): boolean {
 /**
  * Body and comments of a task page, or null when the ID is not a Tasks row (e.g. a doc or a project
  * shared with the same integration). The page is fetched in parallel with the lists, so the check adds
- * a request but no waiting; nothing read is returned for a page that isn't a task.
+ * a request but no waiting. The page check decides first: a page that isn't a task is null whatever
+ * the other two reads did, and nothing they read is returned.
  * The ID's format is checked by the caller (see isCompactId).
  */
 export async function loadTaskContent(pageId: string): Promise<TaskContent | null> {
-  const [page, blocks, comments] = await readWithNotion((notion: Client) =>
-    Promise.all([
-      notion.pages.retrieve({ page_id: pageId }),
+  const [page, blocks, comments] = await readWithNotion(async (notion: Client) => {
+    const reads = [
       listAll(cursor => notion.blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
       listAll(cursor => notion.comments.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
-    ]),
-  )
-  if (!isFullPage(page) || !isTaskPage(page as ParentLike)) return null
+    ] as const
+    // Settled now, so a list error while the page check runs is never an unhandled rejection.
+    for (const r of reads) r.catch(() => {})
+    const page = await notion.pages.retrieve({ page_id: pageId }) // its error (e.g. 404) is the answer
+    if (!isFullPage(page) || !isTaskPage(page as ParentLike)) return [null, null, null] as const
+    return [page, await reads[0], await reads[1]] as const
+  })
+  if (!page || !blocks || !comments) return null
   return {
     ...mapBlocks(blocks.items as BlockLike[]),
     comments: mapComments(comments.items as CommentLike[]),

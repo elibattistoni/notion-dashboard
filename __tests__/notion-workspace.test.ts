@@ -287,6 +287,33 @@ describe("pacing data-source queries (Notion: about 3 per second per connection)
     }
   })
 
+  it("measures each wait from the last real start, so a late timer can't release two queries together", async () => {
+    let clock = 0
+    const sleeps: { ms: number; wake: () => void }[] = []
+    const pace = createPacer(
+      QUERY_INTERVAL_MS,
+      () => clock,
+      ms => new Promise<void>(wake => sleeps.push({ ms, wake })),
+    )
+    const flush = () => new Promise(resolve => setImmediate(resolve))
+    const starts: number[] = []
+    void Promise.all([1, 2, 3].map(() => pace(async () => starts.push(clock))))
+    await flush()
+    expect(starts).toEqual([0])
+    expect(sleeps.map(s => s.ms)).toEqual([350]) // one query waits at a time
+
+    clock = 800 // the event loop was blocked: the timer fires 450 ms late
+    sleeps[0].wake()
+    await flush()
+    expect(starts).toEqual([0, 800])
+    expect(sleeps[1].ms).toBe(350) // the next one still waits a full interval from 800
+
+    clock = 1150
+    sleeps[1].wake()
+    await flush()
+    expect(starts).toEqual([0, 800, 1150])
+  })
+
   it("doesn't wait when the last query started long enough ago", async () => {
     let clock = 0
     const sleep = jest.fn(async () => {})
@@ -373,6 +400,22 @@ describe("loadTaskContent", () => {
     expect(blocks).toHaveBeenCalledTimes(MAX_PAGES)
     expect(content).toMatchObject({ bodyTruncated: true, commentsTruncated: false })
     expect(content?.description).toHaveLength(MAX_PAGES)
+  })
+
+  it("answers null for a page that isn't a task, even when its other reads fail", async () => {
+    const failing = jest.fn().mockRejectedValue(new Error("upstream error"))
+    mockedRead.mockImplementation(read =>
+      read(notionWith({ type: "data_source_id", data_source_id: DOCUMENTS_DS }, failing) as never),
+    )
+    await expect(loadTaskContent(compactId(ID(1)))).resolves.toBeNull()
+  })
+
+  it("passes on a read error for a real task", async () => {
+    const failing = jest.fn().mockRejectedValue(new Error("upstream error"))
+    mockedRead.mockImplementation(read =>
+      read(notionWith({ type: "data_source_id", data_source_id: TASKS_DS }, failing) as never),
+    )
+    await expect(loadTaskContent(compactId(ID(1)))).rejects.toThrow("upstream error")
   })
 
   it("isTaskPage accepts the data source ID with or without dashes", () => {

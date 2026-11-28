@@ -11,7 +11,7 @@ import { formatDateTime } from "@/lib/data/format"
 import { checklistProgress, discussionComments, isOpen, openBlockers, statusHistory } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
-import { useData, useTaskContent, type ContentState } from "./DataProvider"
+import { useData, useTaskContent, type ContentResult } from "./DataProvider"
 import { Skeleton } from "./Skeleton"
 import { ChecklistProgress, DocTypeChip, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
 import { TaskLink, useCloseTask } from "./TaskLink"
@@ -292,7 +292,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   )
 }
 
-function TaskBody({ content }: { content: ContentState }) {
+function TaskBody({ content }: { content: ContentResult }) {
   if (content.status === "loading") {
     return (
       <div aria-busy="true" aria-label="Loading the description" className="max-w-prose space-y-2">
@@ -303,7 +303,18 @@ function TaskBody({ content }: { content: ContentState }) {
     )
   }
   if (content.status === "error") {
-    return <p className="text-sm text-red-700 dark:text-red-400">Couldn&apos;t load the description: {content.error}</p>
+    return (
+      <div role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p>Couldn&apos;t load the description: {content.error}</p>
+        <button
+          type="button"
+          onClick={content.retry}
+          className="mt-2 rounded px-2 py-0.5 font-medium outline-none hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-950"
+        >
+          Try again
+        </button>
+      </div>
+    )
   }
   const { description, checklist, bodyTruncated } = content.content
   return (
@@ -341,7 +352,7 @@ function TaskBody({ content }: { content: ContentState }) {
   )
 }
 
-function PanelCount({ id, task, content }: { id: PanelId; task: Task; content: ContentState }) {
+function PanelCount({ id, task, content }: { id: PanelId; task: Task; content: ContentResult }) {
   const n =
     id === "comments"
       ? content.status === "ready"
@@ -369,7 +380,7 @@ function PanelBody({
   id: PanelId
   task: Task
   byId: Map<string, Task>
-  content: ContentState
+  content: ContentResult
 }) {
   const { workspace, today } = useData()
 

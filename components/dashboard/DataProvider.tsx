@@ -23,6 +23,8 @@ export interface DataState {
   today: string | null
   /** ms since epoch of the last successful load. */
   lastSync: number | null
+  /** Number of manual retries (Try again). Loads that failed before retry with it, task content included. */
+  retries: number
   reload: () => void
 }
 
@@ -82,9 +84,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       workspace: loaded.workspace,
       today,
       lastSync: loaded.lastSync,
+      retries: attempt,
       reload,
     }),
-    [source.kind, loaded, today, reload],
+    [source.kind, loaded, today, attempt, reload],
   )
 
   return <Ctx value={value}>{children}</Ctx>
@@ -108,24 +111,38 @@ export type ContentState =
   | { status: "ready"; content: TaskContent; error: null }
   | { status: "error"; content: null; error: string }
 
-/** The body and comments of one task, loaded when its window opens (a separate request in Notion). */
-export function useTaskContent(taskId: string): ContentState {
+export type ContentResult = ContentState & {
+  /** Loads the content again (its own Try again, for when only the content failed). */
+  retry: () => void
+}
+
+/**
+ * The body and comments of one task, loaded when its window opens (a separate request in Notion).
+ * It loads again on its own retry and on the page's Try again: when both loads failed (e.g. no token
+ * yet), one retry brings back the whole task.
+ */
+export function useTaskContent(taskId: string): ContentResult {
   const source = useDataSource()
-  const [state, setState] = useState<{ taskId: string; value: ContentState } | null>(null)
+  const { retries } = useData()
+  const [ownRetries, setOwnRetries] = useState(0)
+  const key = `${taskId}:${retries}:${ownRetries}`
+  const [state, setState] = useState<{ key: string; value: ContentState } | null>(null)
+  const retry = useCallback(() => setOwnRetries(n => n + 1), [])
 
   useEffect(() => {
     const controller = new AbortController()
     source.loadTaskContent(taskId, controller.signal).then(
-      content => setState({ taskId, value: { status: "ready", content, error: null } }),
+      content => setState({ key, value: { status: "ready", content, error: null } }),
       e => {
         if (!controller.signal.aborted) {
-          setState({ taskId, value: { status: "error", content: null, error: errorMessage(e) } })
+          setState({ key, value: { status: "error", content: null, error: errorMessage(e) } })
         }
       },
     )
     return () => controller.abort()
-  }, [source, taskId])
+  }, [source, taskId, key])
 
-  // A result for another task (the window just moved to a new one) counts as loading.
-  return state?.taskId === taskId ? state.value : { status: "loading", content: null, error: null }
+  // A result for another task or an older attempt counts as loading.
+  const value: ContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }
+  return { ...value, retry }
 }

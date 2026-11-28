@@ -270,6 +270,48 @@ describe("Task window", () => {
     expect(navigation.back).not.toHaveBeenCalled()
   })
 
+  it("one Try again brings back the whole task when the workspace and the content both failed", async () => {
+    navigation.search = "task=g1"
+    const demo = createDemoSource()
+    const noToken = () => Promise.reject(new DataSourceError("No Notion token in the Keychain"))
+    const source: DataSource = {
+      kind: "notion",
+      loadWorkspace: jest
+        .fn()
+        .mockImplementationOnce(noToken)
+        .mockImplementation(() => demo.loadWorkspace()),
+      loadTaskContent: jest
+        .fn()
+        .mockImplementationOnce(noToken)
+        .mockImplementation(id => demo.loadTaskContent(id)),
+    }
+    renderWithData(<AppShell>page</AppShell>, source)
+
+    const dialog = await screen.findByRole("dialog", { name: "Couldn't load the task" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("checkbox", { name: "Month grid layout" })).toBeInTheDocument()
+    expect(screen.queryByText(/Couldn't load the description/)).not.toBeInTheDocument()
+    expect(source.loadTaskContent).toHaveBeenCalledTimes(2)
+  })
+
+  it("retries only the content when only the content failed", async () => {
+    const demo = createDemoSource()
+    const loadWorkspace = jest.fn(() => demo.loadWorkspace())
+    const source: DataSource = {
+      kind: "notion",
+      loadWorkspace,
+      loadTaskContent: jest
+        .fn()
+        .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
+        .mockImplementation(id => demo.loadTaskContent(id)),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    const alert = await screen.findByText(/Couldn't load the description: Notion returned an error/)
+    fireEvent.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("checkbox", { name: "Month grid layout" })).toBeInTheDocument()
+    expect(loadWorkspace).toHaveBeenCalledTimes(1)
+  })
+
   it("says when the page or its comments are longer than the source reads", async () => {
     const demo = createDemoSource()
     const source: DataSource = {

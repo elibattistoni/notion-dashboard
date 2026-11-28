@@ -27,14 +27,23 @@ function pageOf(href: string): URL {
   return url
 }
 
+const navigationApi = () => (typeof window === "undefined" ? undefined : window.navigation)
+
+/**
+ * Fallback for browsers without the Navigation API (Safari before 26.2, older Firefox): set when a
+ * task link navigated this tab. onNavigate doesn't run for a Cmd-click that opens a new tab. It can't
+ * see Back and Forward, so there a close after Forward replaces the URL (the one case it gets wrong).
+ */
+let openedByLinkInThisTab = false
+
 /**
  * True when the history entry before this one is the same page without a task open, i.e. a link in
  * this tab opened the modal. Read from the browser's history (Navigation API), not remembered, so it
  * stays right after Back, Forward and reloads, and a Cmd-click that opened a new tab changes nothing.
- * Browsers without the Navigation API get false: closing then replaces the URL, which is always safe.
+ * False without the Navigation API (useCloseTask then uses the fallback above).
  */
 export function previousEntryIsPageWithoutTask(): boolean {
-  const nav = typeof window === "undefined" ? undefined : window.navigation
+  const nav = navigationApi()
   const current = nav?.currentEntry
   if (!nav || !current?.url || current.index < 1) return false
   const previous = nav.entries()[current.index - 1]
@@ -48,7 +57,9 @@ export function useCloseTask(): () => void {
   const pathname = usePathname()
   const params = useSearchParams()
   return useCallback(() => {
-    if (previousEntryIsPageWithoutTask()) router.back()
+    const goBack = navigationApi() ? previousEntryIsPageWithoutTask() : openedByLinkInThisTab
+    openedByLinkInThisTab = false
+    if (goBack) router.back()
     else router.replace(withTask(pathname, params, null), { scroll: false })
   }, [router, pathname, params])
 }
@@ -70,7 +81,15 @@ export function TaskLink({
 }) {
   const href = useTaskHref()(taskId)
   return (
-    <Link href={href} replace={replace} scroll={false} className={className}>
+    <Link
+      href={href}
+      replace={replace}
+      scroll={false}
+      className={className}
+      onNavigate={() => {
+        if (!replace) openedByLinkInThisTab = true
+      }}
+    >
       {children}
     </Link>
   )
