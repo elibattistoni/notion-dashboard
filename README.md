@@ -5,6 +5,7 @@ A local dashboard on top of Notion (Work Hub): projects, tasks, comments and doc
 - Stack: Next.js (App Router) + TypeScript + Tailwind CSS; route handlers are the local backend.
 - Notion is the only database. The Notion token stays server-side and is read from the macOS Keychain (service `notion-dashboard`), never from `.env` files.
 - The server listens on `127.0.0.1:4310` only, so it isn't reachable from the network.
+- It answers only requests addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and sends a strict Content-Security-Policy and other security headers (`proxy.ts`, `lib/security.ts`).
 
 Work in progress (R0.0).
 
