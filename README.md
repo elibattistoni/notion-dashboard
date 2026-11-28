@@ -5,15 +5,27 @@ A local dashboard on top of Notion (Work Hub): projects, tasks, comments and doc
 - Stack: Next.js (App Router) + TypeScript + Tailwind CSS; route handlers are the local backend.
 - Notion is the only database. The Notion token stays server-side and is read from the macOS Keychain (service `notion-dashboard`), never from `.env` files.
 - The server listens on `127.0.0.1:4310` only, so it isn't reachable from the network.
-- Every request that `proxy.ts` handles must be addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and gets a strict Content-Security-Policy and other security headers (`lib/security.ts`). That covers pages, data requests and static files. Next.js answers two kinds of request before `proxy.ts` runs:
-  - Path-cleanup redirects (a trailing or double slash, e.g. `/prototype/`): they carry no page content and point to the same origin, where the check applies. `npm run test:smoke` checks this on the build.
+- Every request that `proxy.local.ts` handles must be addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and gets a strict Content-Security-Policy and other security headers (`lib/security.ts`). That covers pages, data requests and static files. Next.js answers two kinds of request before the proxy runs:
+  - Path-cleanup redirects (a trailing or double slash, e.g. `/project/`): they carry no page content and point to the same origin, where the check applies. `npm run test:smoke` checks this on the build.
   - In `next dev` only, the hot-reload websocket: Next.js blocks it for other origins itself.
 
-Current release: **R0.0, design and proof of concept** (see [CHANGELOG.md](CHANGELOG.md)). The dashboard UI is a clickable prototype with made-up data under `/prototype`; R0.1 connects it to Notion.
+Current release: **R0.0, design and proof of concept** (see [CHANGELOG.md](CHANGELOG.md)). On `main`, R0.1 is in progress: the approved prototype's screens now read Notion through a data layer, and the same app also builds as a static demo with made-up data.
+
+## Two builds
+
+One codebase, two builds, chosen by `DATA_SOURCE` (see `next.config.ts`):
+
+|          | Local app (`notion`, default)                                           | Demo (`demo`)                                                         |
+| -------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Commands | `npm run dev`, `npm run build`, `npm start`                             | `npm run dev:demo`, `npm run build:demo` (static files in `out/`)     |
+| Data     | Notion, read on the server through `app/api/` (token from the Keychain) | Made-up data built in the browser after load (`lib/data/fixtures.ts`) |
+| Server   | `127.0.0.1:4310`, Host check and CSP with a nonce (`proxy.local.ts`)    | None: plain HTML, CSS and JS                                          |
+
+The views read only through the data layer (`lib/data/source.ts`), so they don't know which source they run on. Files that belong to one build end in `.local.ts(x)` or `.demo.ts(x)`; Next.js picks up a route file only with an extension listed for that build, so the demo build contains no proxy, no API routes and no Notion code. URLs work without a server: `/`, `/project?id=…`, `/project/docs?id=…`, and `?task=…` on any page opens the task window.
 
 ## Screenshots
 
-Prototype with made-up data (`/prototype`): dashboard, a project's task list, and a task window.
+The approved R0.0 prototype, with made-up data: dashboard, a project's task list, and a task window.
 
 ![Dashboard: tasks by status, with the "in progress" tasks open next to the chart; High priority and Due soon lists](docs/screenshots/dashboard-light.png)
 
@@ -39,14 +51,14 @@ Prototype with made-up data (`/prototype`): dashboard, a project's task list, an
 ## Setup
 
 1. `npm ci` and, once per clone, `npm run hooks`.
-2. Create a Notion internal integration at https://www.notion.so/profile/integrations with **Read content** (R0.1 adds **Read comments**), and give it access to the Work Hub page alone.
+2. Create a Notion internal integration at https://www.notion.so/profile/integrations with **Read content** and **Read comments**, and give it access to the Work Hub page alone.
 3. Store its token in the macOS Keychain. The command asks for the token, so it never lands in the shell history:
 
    ```sh
    security add-generic-password -U -s notion-dashboard -a "$USER" -w
    ```
 
-4. `npm run dev` and open http://127.0.0.1:4310. Without a token, the home page says how to store one; `/prototype` works without one.
+4. `npm run dev` and open http://127.0.0.1:4310. Without a token, the dashboard says how to store one; `npm run dev:demo` (http://127.0.0.1:4311) runs on made-up data without one.
 
 ## Commands
 
@@ -56,6 +68,8 @@ npm run hooks         # once per clone: turn on the pre-commit hook (.githooks/)
 npm run dev           # dev server on http://127.0.0.1:4310
 npm run build         # production build
 npm start             # serve the build on http://127.0.0.1:4310
+npm run dev:demo      # demo (made-up data) on http://127.0.0.1:4311
+npm run build:demo    # static demo export in out/ (overwrites .next/, so run it after test:smoke)
 
 npm run format:check  # Prettier
 npm run typecheck     # TypeScript
@@ -64,11 +78,13 @@ npm test              # Jest
 npm run test:smoke    # after a build: Host check and security headers on the running app
 ```
 
-CI runs the same checks on every pull request (the smoke check right after the build), plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
+CI runs the same checks on every pull request (the smoke check right after the build, then the demo build), plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
 
 ## Folders
 
-- `app/`: the Next.js app.
+- `app/`: routes. `(dashboard)/` holds the pages shared by both builds; `api/` (local build only) reads Notion.
+- `components/dashboard/`: the views; `components/sources/`: which data source a build uses.
+- `lib/data/`: the data model, the data-source interface, the demo source and the pure task logic; `lib/notion/`: server-only Notion reads.
 - `spikes/`, `scripts/`: standalone Node scripts (R0.0 API test, one-time data migration), each with its own `package.json`. They are not part of the app's checks. The migration (`scripts/history-to-comments`) ran once on 27 Nov 2026; its `apply` command is disabled, so it can't run again.
 
 ## Known limitations (R0.0)

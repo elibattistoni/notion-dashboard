@@ -1,0 +1,414 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { Dashboard } from "@/components/dashboard/Dashboard"
+import { Modal } from "@/components/dashboard/Modal"
+import { ProjectPage } from "@/components/dashboard/ProjectViews"
+import { AppShell } from "@/components/dashboard/Shell"
+import { previousEntryIsPageWithoutTask } from "@/components/dashboard/TaskLink"
+import { TaskList } from "@/components/dashboard/TaskList"
+import { TaskWindow } from "@/components/dashboard/TaskWindow"
+import { createDemoSource } from "@/lib/data/demo-source"
+import { DataSourceError, type DataSource } from "@/lib/data/source"
+import { fixedSource, navigation, renderWithData } from "@/test/render-with-data"
+
+jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
+
+// jsdom has no matchMedia (the theme toggle in the sidebar reads it).
+beforeAll(() => {
+  window.matchMedia = jest.fn().mockReturnValue({
+    matches: false,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  })
+})
+
+beforeEach(() => navigation.reset())
+
+/** Fakes the browser's Navigation API: the tab's history entries, the last one current. */
+function stubHistory(...urls: string[]) {
+  const entries = urls.map((url, index) => ({ url: new URL(url, "http://127.0.0.1:4310").href, index }))
+  Object.defineProperty(window, "navigation", {
+    configurable: true,
+    value: { currentEntry: entries.at(-1), entries: () => entries },
+  })
+}
+afterEach(() => {
+  delete (window as { navigation?: unknown }).navigation
+})
+
+describe("TaskList", () => {
+  it("groups by status and nests collapsible subtasks under their parent", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const inProgress = await screen.findByRole("region", { name: /in progress/ })
+    expect(within(inProgress).getByText("Planting calendar view")).toBeInTheDocument()
+    const subtasks = screen.getByRole("list", { name: "Subtasks of Planting calendar view" })
+    expect(within(subtasks).getAllByRole("listitem")).toHaveLength(3)
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse 3 subtasks of Planting calendar view" }))
+    expect(screen.queryByRole("list", { name: "Subtasks of Planting calendar view" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Expand 3 subtasks of Planting calendar view" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    )
+  })
+
+  it("shows the row details: checklist progress, blocked and blocking", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const calendar = await screen.findByTestId("row-g1")
+    expect(within(calendar).getByText("3/5")).toBeInTheDocument()
+    expect(within(calendar).getByText("Blocking 1")).toBeInTheDocument()
+    expect(within(screen.getByTestId("row-g4")).getByText("Blocked")).toBeInTheDocument()
+  })
+
+  it("links each row to the task modal on the current page", async () => {
+    navigation.pathname = "/project"
+    navigation.search = "id=garden"
+    renderWithData(<TaskList projectId="garden" />)
+    const row = await screen.findByTestId("row-g1")
+    expect(within(row).getByRole("link")).toHaveAttribute("href", "/project?id=garden&task=g1")
+  })
+
+  it("hide done removes the done groups and done subtasks", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    expect(await screen.findByRole("region", { name: /^done/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hide done" }))
+    expect(screen.queryByRole("region", { name: /^done/ })).not.toBeInTheDocument()
+    expect(screen.queryByText("Month grid component")).not.toBeInTheDocument()
+    expect(screen.getByText("Frost date markers")).toBeInTheDocument()
+  })
+
+  it("shows an empty state with a way out when no task matches the filters", async () => {
+    renderWithData(<TaskList projectId="homelab" />)
+    await screen.findByText("Back up the NAS to an external disk")
+    fireEvent.click(screen.getByRole("button", { name: "Release" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "R1.0" }))
+    expect(screen.getByText("No tasks match these filters")).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0])
+    expect(screen.getByText("Back up the NAS to an external disk")).toBeInTheDocument()
+  })
+
+  it("shows skeletons while loading", () => {
+    renderWithData(<TaskList projectId="garden" />, fixedSource(null))
+    expect(screen.getByLabelText("Loading tasks")).toHaveAttribute("aria-busy", "true")
+  })
+
+  it("shows an empty state for a project without tasks", async () => {
+    const empty = { projects: [{ id: "garden", name: "Garden Planner", type: null }], tasks: [], docs: [] }
+    renderWithData(<TaskList projectId="garden" />, fixedSource(empty))
+    expect(await screen.findByText("No tasks in this project yet")).toBeInTheDocument()
+  })
+})
+
+describe("Project page", () => {
+  it("reads the project from ?id= and links its tabs", async () => {
+    navigation.pathname = "/project"
+    navigation.search = "id=garden"
+    renderWithData(<ProjectPage tab="list" />)
+    expect(await screen.findByRole("heading", { level: 1, name: "Garden Planner" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "List" })).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: /^Docs/ })).toHaveAttribute("href", "/project/docs?id=garden")
+  })
+
+  it("says so when the project doesn't exist", async () => {
+    navigation.pathname = "/project"
+    navigation.search = "id=nope"
+    renderWithData(<ProjectPage tab="list" />)
+    expect(await screen.findByText("Project not found")).toBeInTheDocument()
+  })
+})
+
+describe("Dashboard", () => {
+  it("opens a status's tasks in a panel from its slice or legend entry, and closes it", async () => {
+    renderWithData(<Dashboard />)
+    // No panel until a status is chosen.
+    fireEvent.click(await screen.findByTestId("slice-merged"))
+    const panel = screen.getByRole("region", { name: "Tasks with status merged" })
+    expect(within(panel).getByText("Plant catalogue import")).toBeInTheDocument()
+    expect(within(panel).getByText("Menu page with allergens")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^merged/ })).toHaveAttribute("aria-pressed", "true")
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Project" }), { target: { value: "bakery" } })
+    expect(within(panel).queryByText("Plant catalogue import")).not.toBeInTheDocument()
+
+    // Clicking the open status again closes the panel.
+    fireEvent.click(screen.getByRole("button", { name: /^merged/ }))
+    expect(screen.queryByRole("region", { name: /^Tasks with status/ })).not.toBeInTheDocument()
+  })
+
+  it("closes the panel and clears the selection with the x button", async () => {
+    renderWithData(<Dashboard />)
+    fireEvent.click(await screen.findByRole("button", { name: /^todo/ }))
+    expect(screen.getByRole("region", { name: "Tasks with status todo" })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Close the list" }))
+    expect(screen.queryByRole("region", { name: /^Tasks with status/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^todo/ })).toHaveAttribute("aria-pressed", "false")
+    expect(screen.queryByRole("button", { name: /^All/ })).not.toBeInTheDocument()
+  })
+
+  it("leaves out the status pill in the slice panel, where the status is already clear", async () => {
+    renderWithData(<Dashboard />)
+    fireEvent.click(await screen.findByTestId("slice-merged"))
+    const panel = screen.getByRole("region", { name: "Tasks with status merged" })
+    // Only the panel's header pill says "merged"; the rows don't repeat it.
+    expect(within(panel).getAllByText("merged")).toHaveLength(1)
+  })
+
+  it("doesn't reopen a status that the chosen project doesn't have when switching back", async () => {
+    renderWithData(<Dashboard />)
+    fireEvent.click(await screen.findByRole("button", { name: /^released/ }))
+    const project = screen.getByRole("combobox", { name: "Project" })
+    expect(screen.getByRole("region", { name: "Tasks with status released" })).toBeInTheDocument()
+
+    fireEvent.change(project, { target: { value: "homelab" } })
+    fireEvent.change(project, { target: { value: "all" } })
+    expect(screen.queryByRole("region", { name: /^Tasks with status/ })).not.toBeInTheDocument()
+  })
+
+  it("splits due soon into overdue and next 7 days", async () => {
+    renderWithData(<Dashboard />)
+    expect(await screen.findByText(/^Overdue · \d+$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Next 7 days · \d+$/)).toBeInTheDocument()
+  })
+})
+
+describe("App shell", () => {
+  it("shows a load error with a retry that loads again", async () => {
+    const loadWorkspace = jest
+      .fn()
+      .mockRejectedValueOnce(new DataSourceError("No Notion token in the Keychain"))
+      .mockImplementation(() => createDemoSource().loadWorkspace())
+    const source: DataSource = { kind: "notion", loadWorkspace, loadTaskContent: jest.fn() }
+    renderWithData(<AppShell>page</AppShell>, source)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("No Notion token in the Keychain")
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("link", { name: /Garden Planner/ })).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(loadWorkspace).toHaveBeenCalledTimes(2)
+  })
+
+  it("marks the demo, and opens the task modal from ?task=", async () => {
+    navigation.search = "task=g1"
+    renderWithData(<AppShell>page</AppShell>)
+    expect(screen.getByText("Demo · made-up data")).toBeInTheDocument()
+    expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toBeInTheDocument()
+  })
+
+  it("says Loading from Notion for the Notion source", () => {
+    renderWithData(<AppShell>page</AppShell>, { ...fixedSource(null), kind: "notion" })
+    expect(screen.getByText("Loading from Notion…")).toBeInTheDocument()
+    expect(screen.queryByText("Demo · made-up data")).not.toBeInTheDocument()
+  })
+})
+
+describe("Task window", () => {
+  it("toggles side panels from the icons on its right edge", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    expect(await screen.findByRole("region", { name: "Comments" })).toBeInTheDocument()
+    const rail = screen.getByRole("toolbar", { name: "Side panels" })
+
+    fireEvent.click(within(rail).getByRole("button", { name: /Status history/ }))
+    const history = screen.getByRole("region", { name: "Status history" })
+    expect(await within(history).findByText("in progress")).toBeInTheDocument()
+
+    fireEvent.click(within(rail).getByRole("button", { name: /GitHub/ }))
+    expect(screen.getByText("feat/planting-calendar")).toBeInTheDocument()
+
+    fireEvent.click(within(rail).getByRole("button", { name: /Comments/ }))
+    expect(screen.queryByRole("region", { name: "Comments" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the close button while loading; closing a task opened by URL replaces the URL", () => {
+    navigation.search = "task=g1"
+    renderWithData(<TaskWindow taskId="g1" />, fixedSource(null))
+    fireEvent.click(screen.getByRole("button", { name: "Close (Esc)" }))
+    expect(navigation.replace).toHaveBeenCalledWith("/", { scroll: false })
+    expect(navigation.back).not.toHaveBeenCalled()
+  })
+
+  it("loads the body separately and names each checklist checkbox with its text", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    expect(await screen.findByRole("checkbox", { name: "Month grid layout" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "Print styles" })).not.toBeChecked()
+  })
+
+  it("still shows the properties when the body fails to load", async () => {
+    const source: DataSource = {
+      ...createDemoSource(),
+      loadTaskContent: () => Promise.reject(new DataSourceError("Notion returned an error (rate_limited).")),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByText(/Couldn't load the description: Notion returned an error/)).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Planting calendar view" })).toBeInTheDocument()
+  })
+
+  it("builds the demo data from the viewer's day, after load", async () => {
+    jest.useFakeTimers({ now: new Date(2030, 0, 15, 12, 0) })
+    try {
+      renderWithData(<TaskWindow taskId="g2" />)
+      // g2 is due two days before "today".
+      expect(await screen.findByText("13 Jan")).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("shows the load error and a retry inside the dialog, keeping the task URL", async () => {
+    navigation.search = "task=g1"
+    const loadWorkspace = jest
+      .fn()
+      .mockRejectedValueOnce(new DataSourceError("No Notion token in the Keychain"))
+      .mockImplementation(() => createDemoSource().loadWorkspace())
+    const source: DataSource = { ...createDemoSource(), kind: "notion", loadWorkspace }
+    renderWithData(<AppShell>page</AppShell>, source)
+
+    const dialog = await screen.findByRole("dialog", { name: "Couldn't load the task" })
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("No Notion token in the Keychain")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toBeInTheDocument()
+    expect(navigation.replace).not.toHaveBeenCalled()
+    expect(navigation.back).not.toHaveBeenCalled()
+  })
+
+  it("one Try again brings back the whole task when the workspace and the content both failed", async () => {
+    navigation.search = "task=g1"
+    const demo = createDemoSource()
+    const noToken = () => Promise.reject(new DataSourceError("No Notion token in the Keychain"))
+    const source: DataSource = {
+      kind: "notion",
+      loadWorkspace: jest
+        .fn()
+        .mockImplementationOnce(noToken)
+        .mockImplementation(() => demo.loadWorkspace()),
+      loadTaskContent: jest
+        .fn()
+        .mockImplementationOnce(noToken)
+        .mockImplementation(id => demo.loadTaskContent(id)),
+    }
+    renderWithData(<AppShell>page</AppShell>, source)
+
+    const dialog = await screen.findByRole("dialog", { name: "Couldn't load the task" })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("checkbox", { name: "Month grid layout" })).toBeInTheDocument()
+    expect(screen.queryByText(/Couldn't load the description/)).not.toBeInTheDocument()
+    expect(source.loadTaskContent).toHaveBeenCalledTimes(2)
+  })
+
+  it("retries only the content when only the content failed", async () => {
+    const demo = createDemoSource()
+    const loadWorkspace = jest.fn(() => demo.loadWorkspace())
+    const source: DataSource = {
+      kind: "notion",
+      loadWorkspace,
+      loadTaskContent: jest
+        .fn()
+        .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
+        .mockImplementation(id => demo.loadTaskContent(id)),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    const alert = await screen.findByText(/Couldn't load the description: Notion returned an error/)
+    fireEvent.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("checkbox", { name: "Month grid layout" })).toBeInTheDocument()
+    expect(loadWorkspace).toHaveBeenCalledTimes(1)
+  })
+
+  it("says when the page or its comments are longer than the source reads", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id)),
+        bodyTruncated: true,
+        commentsTruncated: true,
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
+    expect(screen.getByText(/This task has more comments than the dashboard reads/)).toBeInTheDocument()
+  })
+
+  it("shows a message for a task that doesn't exist", async () => {
+    renderWithData(<TaskWindow taskId="nope" />)
+    expect(await screen.findByRole("heading", { name: "Task not found" })).toBeInTheDocument()
+  })
+})
+
+describe("Modal", () => {
+  it("takes focus, closes on Esc and gives focus back to the opener", () => {
+    navigation.search = "task=t"
+    const opener = document.createElement("button")
+    document.body.append(opener)
+    opener.focus()
+
+    const { unmount } = render(
+      <Modal labelledBy="t">
+        <h2 id="t">A task</h2>
+      </Modal>,
+    )
+    const dialog = screen.getByRole("dialog", { name: "A task" })
+    expect(dialog).toHaveFocus()
+
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    expect(navigation.replace).toHaveBeenCalledWith("/", { scroll: false })
+
+    act(() => unmount())
+    expect(opener).toHaveFocus()
+    opener.remove()
+  })
+
+  it("closes on Esc when focus is outside the dialog", () => {
+    const outside = document.createElement("button")
+    document.body.append(outside)
+    render(
+      <Modal labelledBy="t">
+        <h2 id="t">A task</h2>
+      </Modal>,
+    )
+    outside.focus()
+    fireEvent.keyDown(outside, { key: "Escape" })
+    expect(navigation.replace).toHaveBeenCalledTimes(1)
+    outside.remove()
+  })
+
+  it("goes back in history when the entry before is the same page without the task", () => {
+    navigation.search = "task=t"
+    stubHistory("/", "/?task=t")
+    render(
+      <Modal labelledBy="t">
+        <h2 id="t">A task</h2>
+      </Modal>,
+    )
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(navigation.back).toHaveBeenCalledTimes(1)
+    expect(navigation.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe("closing the task modal: back or replace", () => {
+  it("goes back only to the same page without a task", () => {
+    stubHistory("/", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    // Parameter order doesn't matter.
+    stubHistory("/project?id=a&x=1", "/project?x=1&task=t&id=a")
+    expect(previousEntryIsPageWithoutTask()).toBe(true)
+  })
+
+  it("replaces after a shared link, from another page, or after another task", () => {
+    stubHistory("/?task=t") // first entry of the tab
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    stubHistory("/project?id=a", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    stubHistory("/?task=s", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
+  })
+
+  it("stays right after closing and pressing Forward (the entry before is still the page)", () => {
+    // Open by link: [/, /?task=t]. Close goes back to /. Forward returns to /?task=t: same entries.
+    stubHistory("/", "/?task=t")
+    expect(previousEntryIsPageWithoutTask()).toBe(true)
+  })
+
+  it("replaces when the browser has no Navigation API", () => {
+    expect(previousEntryIsPageWithoutTask()).toBe(false)
+  })
+})

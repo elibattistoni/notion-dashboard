@@ -1,0 +1,160 @@
+"use client"
+
+// The app's frame: project sidebar, top bar with the "updated" indicator, the page, a load error,
+// and the task modal when the URL has ?task=<id>.
+
+import Link from "next/link"
+import { usePathname, useSearchParams } from "next/navigation"
+import { useEffect, useState } from "react"
+import { relativeTime } from "@/lib/data/format"
+import { isOpen } from "@/lib/data/tasks"
+import { APP_FRAME_ID } from "@/lib/dom"
+import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
+import { ThemeToggle } from "../ThemeToggle"
+import { useData } from "./DataProvider"
+import { Modal } from "./Modal"
+import { Skeleton } from "./Skeleton"
+import { useOpenTaskId } from "./TaskLink"
+import { TaskWindow } from "./TaskWindow"
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <div id={APP_FRAME_ID} className="flex min-h-screen flex-col md:flex-row">
+        <aside className="shrink-0 border-b border-neutral-200 bg-neutral-50 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-neutral-800 dark:bg-neutral-900/60">
+          <Sidebar />
+        </aside>
+        <div className="min-w-0 flex-1">
+          <div className="flex justify-end px-6 pt-4 md:px-10">
+            <UpdatedIndicator />
+          </div>
+          <main className="px-6 pt-2 pb-24 md:px-10">
+            <LoadError />
+            {children}
+          </main>
+        </div>
+      </div>
+      <TaskModal />
+    </>
+  )
+}
+
+function TaskModal() {
+  const taskId = useOpenTaskId()
+  if (!taskId) return null
+  return (
+    <Modal labelledBy={`task-title-${taskId}`}>
+      <TaskWindow taskId={taskId} />
+    </Modal>
+  )
+}
+
+function LoadError() {
+  const { status, error, reload } = useData()
+  if (status !== "error") return null
+  return (
+    <div
+      role="alert"
+      className="mb-6 flex items-start justify-between gap-4 rounded-lg bg-red-50 p-4 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+    >
+      <p>{error}</p>
+      <button
+        type="button"
+        onClick={reload}
+        className="shrink-0 rounded px-2 py-0.5 font-medium outline-none hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-900"
+      >
+        Try again
+      </button>
+    </div>
+  )
+}
+
+export function Sidebar() {
+  const pathname = usePathname()
+  const openProject = useSearchParams().get("id")
+  const { workspace, status, source } = useData()
+  const linkClass = (active: boolean) =>
+    `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+      active
+        ? "bg-neutral-200/70 font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-50"
+        : "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
+    }`
+  const onHome = pathname === HOME
+
+  return (
+    <nav aria-label="Projects" className="flex h-full flex-col gap-6 p-3">
+      <div className="px-2.5 pt-1">
+        <p className="text-sm font-semibold">Notion Dashboard</p>
+        {source === "demo" && (
+          <p className="mt-0.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            Demo · made-up data
+          </p>
+        )}
+      </div>
+      <Link href={HOME} className={linkClass(onHome)} aria-current={onHome ? "page" : undefined}>
+        Dashboard
+      </Link>
+      <div>
+        <p className="px-2.5 pb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase">Projects</p>
+        {status === "loading" ? (
+          <div aria-hidden className="space-y-2 px-2.5 pt-1">
+            {[0, 1, 2].map(i => (
+              <Skeleton key={i} className="h-4 w-3/4" />
+            ))}
+          </div>
+        ) : (
+          <ul className="space-y-0.5">
+            {workspace.projects.map(p => {
+              const active = pathname.startsWith(PROJECT_LIST) && openProject === p.id
+              const open = workspace.tasks.filter(t => t.projectId === p.id && isOpen(t)).length
+              return (
+                <li key={p.id}>
+                  <Link
+                    href={projectHref(p.id)}
+                    className={linkClass(active)}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    <span className="truncate">{p.name}</span>
+                    <span className="text-xs text-neutral-400 tabular-nums" aria-label={`${open} open tasks`}>
+                      {open}
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+      <div className="mt-auto px-2.5 pb-1">
+        <ThemeToggle />
+      </div>
+    </nav>
+  )
+}
+
+export function UpdatedIndicator() {
+  const { lastSync, status, source } = useData()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(id)
+  }, [])
+
+  if (status === "error") return null
+  if (status === "loading" || lastSync === null) {
+    return (
+      <p className="flex items-center gap-2 text-xs text-neutral-500" role="status">
+        <span aria-hidden className="size-2 animate-pulse rounded-full bg-neutral-400" />
+        {source === "notion" ? "Loading from Notion…" : "Loading demo data…"}
+      </p>
+    )
+  }
+  // A load newer than the last tick reads as "just now" right away.
+  const label = relativeTime(lastSync, Math.max(now, lastSync))
+  return (
+    <p className="flex items-center gap-2 text-xs text-neutral-500" role="status" aria-live="polite">
+      <span aria-hidden className={`size-2 rounded-full ${label === "just now" ? "bg-green-500" : "bg-neutral-300"}`} />
+      Updated {label}
+    </p>
+  )
+}

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 4310",
     "build": "next build",
+    "dev:demo": "DATA_SOURCE=demo next dev --hostname 127.0.0.1 --port 4311",
+    "build:demo": "DATA_SOURCE=demo next build",
     "start": "next start --hostname 127.0.0.1 --port 4310",
     "lint": "eslint .",
     "format": "prettier --write .",

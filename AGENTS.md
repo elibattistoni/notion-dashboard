@@ -21,7 +21,7 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
 ## Commands
 
 `npm ci` · `npm run hooks` (once per clone) · `npm run dev` (http://127.0.0.1:4310) · `npm run format:check` · `npm run typecheck` ·
-`npm run lint` · `npm test` · `npm run build` · `npm run test:smoke` (after a build). CI runs the checks on every PR.
+`npm run lint` · `npm test` · `npm run build` · `npm run test:smoke` (after a build) · `npm run dev:demo` (made-up data, http://127.0.0.1:4311) · `npm run build:demo` (static export in `out/`). CI runs the checks on every PR.
 
 ## Notion rules
 
@@ -38,6 +38,7 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
   reuse IDs, no tight polling loops.
 - Every status change: fill Start/Completed with date and time, and add a comment
   `Status: old → new · date, time`.
+- Two builds (`DATA_SOURCE`, see `next.config.ts`). Files only one build may contain end in `.local.ts(x)` or `.demo.ts(x)`; the demo build must never import `lib/notion/` or `lib/data/notion-source.ts`.
 
 ## Working conventions
 
