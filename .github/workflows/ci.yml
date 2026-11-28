@@ -48,3 +48,7 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # Host check and security headers on the built app, as a browser would get them (curl only).
+      - name: Security smoke check
+        run: npm run test:smoke

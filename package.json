@@ -12,6 +12,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "jest",
+    "test:smoke": "bash test/security-smoke.sh",
     "hooks": "sh .githooks/install.sh"
   },
   "dependencies": {

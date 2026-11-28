@@ -2,7 +2,10 @@ import { NextResponse, type NextRequest } from "next/server"
 import { buildCsp, createNonce, isAllowedHost, REJECTED_CSP, STATIC_SECURITY_HEADERS } from "@/lib/security"
 
 /**
- * Runs before every request (no matcher on purpose: static files and RSC requests are covered too).
+ * Runs before every request Next.js routes to the app (no matcher on purpose: static files and RSC
+ * requests are covered too). Exception: Next.js's own path-cleanup redirects (trailing or double
+ * slash) answer before this runs; they carry no page content and point to the same origin, where
+ * this check applies. test/security-smoke.sh checks that on the build.
  * 1. Rejects a foreign Host header: listening on 127.0.0.1 alone doesn't stop DNS rebinding.
  * 2. Sets the Content-Security-Policy with a per-request nonce, plus the other security headers.
  */
