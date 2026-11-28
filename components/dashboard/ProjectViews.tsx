@@ -136,7 +136,12 @@ export function DocsList({ projectId }: { projectId: string }) {
             }`}
           >
             <td className="py-2.5">
-              <span className="flex items-center gap-2">
+              {/* tabIndex -1: focusable from code only (a shared link moves focus here), not by Tab. */}
+              <span
+                data-doc-name
+                tabIndex={-1}
+                className="flex items-center gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
                 <svg
                   aria-hidden
                   viewBox="0 0 16 16"
@@ -178,19 +183,26 @@ export function DocsList({ projectId }: { projectId: string }) {
 export const docAnchor = (docId: string) => `doc-${docId}`
 
 /**
- * The doc row the URL's #doc-<id> points at, highlighted and scrolled into view. The list is drawn
- * after the data loads, too late for the browser's own jump to the anchor, so this does it once the
- * rows exist (`ready`), and again when the hash changes.
+ * The doc row the URL's #doc-<id> points at, highlighted, scrolled into view and focused (its name),
+ * as the browser does for an anchor. The list is drawn after the data loads, too late for the
+ * browser's own jump, so this does it once the rows exist (`ready`), and again when the hash changes.
+ * A malformed anchor (e.g. a broken %-escape) counts as no anchor: the list still renders.
  */
 function useLinkedDoc(ready: boolean): string | null {
   const [anchor, setAnchor] = useState<string | null>(null)
   useEffect(() => {
     if (!ready) return
     const show = () => {
-      const id = decodeURIComponent(window.location.hash.slice(1))
+      let id = ""
+      try {
+        id = decodeURIComponent(window.location.hash.slice(1))
+      } catch {
+        // URIError: leave id empty, like a link without an anchor.
+      }
       const row = id.startsWith("doc-") ? document.getElementById(id) : null
       setAnchor(row ? id : null)
       row?.scrollIntoView({ block: "center" })
+      row?.querySelector<HTMLElement>("[data-doc-name]")?.focus({ preventScroll: true })
     }
     show()
     window.addEventListener("hashchange", show)

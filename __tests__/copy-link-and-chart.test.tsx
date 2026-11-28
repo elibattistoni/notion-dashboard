@@ -119,6 +119,20 @@ describe("Doc links in the demo", () => {
     const row = await screen.findByText("Project brief")
     await waitFor(() => expect(row.closest("tr")).toHaveClass("bg-amber-50"))
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    // Focus follows, as for a normal anchor: on the doc's name, which Tab alone doesn't reach.
+    expect(document.activeElement).toBe(row.closest("[data-doc-name]"))
+    expect(document.activeElement).toHaveAttribute("tabindex", "-1")
+    window.history.replaceState(null, "", "/")
+  })
+
+  it("still lists the docs when the anchor is malformed", async () => {
+    Element.prototype.scrollIntoView = jest.fn()
+    window.history.replaceState(null, "", "/project/docs/?id=garden#doc-%E0%A4%A")
+    renderWithData(<DocsList projectId="garden" />)
+    expect(await screen.findByText("Project brief")).toBeInTheDocument()
+    expect(screen.getByRole("table")).toBeInTheDocument()
+    expect(document.querySelector("tr.bg-amber-50")).toBeNull()
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
     window.history.replaceState(null, "", "/")
   })
 })
