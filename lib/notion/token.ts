@@ -53,7 +53,7 @@ async function loadToken(): Promise<string> {
   return token
 }
 
-/** For tests only. */
+/** Forgets the cached token: the next read goes to the Keychain again (used after a 401). */
 export function resetTokenCache() {
   cached = undefined
 }
