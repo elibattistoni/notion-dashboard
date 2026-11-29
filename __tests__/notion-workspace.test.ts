@@ -645,6 +645,8 @@ describe("loadTaskContent", () => {
 })
 
 describe("loadChildren", () => {
+  // Starts each read at once (the pacer itself is tested in "pacing").
+  const noPace = { pace: ((call: () => Promise<unknown>) => call()) as Pacer }
   const parent = (id: string): BlockLike => ({
     id,
     type: "toggle",
@@ -655,7 +657,7 @@ describe("loadChildren", () => {
   it("stops at MAX_CHILD_LISTS requests and says the body is incomplete", async () => {
     const list = jest.fn(async () => ({ results: [], has_more: false, next_cursor: null }))
     const top = Array.from({ length: MAX_CHILD_LISTS + 2 }, (_, i) => parent(`b${i}`))
-    const { children, truncated } = await loadChildren(top, list)
+    const { children, truncated } = await loadChildren(top, list, noPace)
     expect(list).toHaveBeenCalledTimes(MAX_CHILD_LISTS)
     expect(children.size).toBe(MAX_CHILD_LISTS)
     expect(truncated).toBe(true)
@@ -664,20 +666,52 @@ describe("loadChildren", () => {
   it("reads MAX_DEPTH levels below the page, then says the body is incomplete", async () => {
     let n = 0
     const list = jest.fn(async () => ({ results: [parent(`c${++n}`)], has_more: false, next_cursor: null }))
-    const { truncated } = await loadChildren([parent("top")], list)
+    const { truncated } = await loadChildren([parent("top")], list, noPace)
     expect(list).toHaveBeenCalledTimes(MAX_DEPTH)
     expect(truncated).toBe(true)
   })
 
   it("reads nothing for blocks without children, and flags a list with more than one page", async () => {
     const list = jest.fn(async () => ({ results: [], has_more: true, next_cursor: "x" }))
-    expect(await loadChildren([{ id: "p", type: "paragraph", paragraph: {} }], list)).toEqual({
+    expect(await loadChildren([{ id: "p", type: "paragraph", paragraph: {} }], list, noPace)).toEqual({
       children: new Map(),
       truncated: false,
     })
-    expect((await loadChildren([parent("t")], list)).truncated).toBe(true)
+    expect((await loadChildren([parent("t")], list, noPace)).truncated).toBe(true)
     // Sub-pages and columns aren't drawn, so their children aren't read.
-    await loadChildren([{ id: "c", type: "child_page", has_children: true, child_page: {} }], list)
+    await loadChildren([{ id: "c", type: "child_page", has_children: true, child_page: {} }], list, noPace)
     expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the other blocks when one read fails, and says the body is incomplete", async () => {
+    const list = jest.fn(async (id: string) => {
+      if (id === "a") throw new Error("object_not_found")
+      return { results: [{ id: `${id}-child`, type: "paragraph", paragraph: {} }], has_more: false, next_cursor: null }
+    })
+    const { children, truncated } = await loadChildren([parent("a"), parent("b")], list, noPace)
+    expect(children.has("a")).toBe(false)
+    expect(children.get("b")).toHaveLength(1)
+    expect(truncated).toBe(true)
+  })
+
+  it("starts no read once the window has closed", async () => {
+    const controller = new AbortController()
+    const list = jest.fn(async () => {
+      controller.abort()
+      return { results: [], has_more: false, next_cursor: null }
+    })
+    const result = await loadChildren([parent("a"), parent("b"), parent("c")], list, {
+      ...noPace,
+      signal: controller.signal,
+    })
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(result.truncated).toBe(true)
+  })
+
+  it("starts each read through the pacer", async () => {
+    const pace = jest.fn((call: () => Promise<unknown>) => call()) as unknown as Pacer
+    const list = jest.fn(async () => ({ results: [], has_more: false, next_cursor: null }))
+    await loadChildren([parent("a"), parent("b")], list, { pace })
+    expect(pace).toHaveBeenCalledTimes(2)
   })
 })

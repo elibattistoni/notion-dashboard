@@ -4,11 +4,13 @@ import { toLocalISO } from "@/lib/data/format"
 import { checklistOf, spanText } from "@/lib/data/tasks"
 import type { BodyBlock, Comment, RichSpan, TaskContent, TextBlockKind } from "@/lib/data/types"
 import { readWithNotion } from "./client"
+import { paceBlockRead, type Pacer } from "./pacing"
 import { compactId, TASKS_DS } from "./ids"
 import { plainText } from "./workspace"
 
 // A task's page body and page-level comments: 3 requests for a typical task (page, blocks, comments),
-// plus one per block with nested content (list sub-items, toggles, table rows), within a fixed budget.
+// plus one per block with nested content (list sub-items, toggles, table rows), paced and within a
+// fixed budget.
 // Block comments are not read: they need one request per block (see the R0.0 API findings).
 
 /** Upper bound on requests per list (100 items each), so a huge page can't make one window load run for long. */
@@ -19,9 +21,6 @@ export const MAX_CHILD_LISTS = 12
 
 /** How deep nested blocks are read: 3 levels below the page's own blocks, then bodyTruncated. */
 export const MAX_DEPTH = 3
-
-/** Nested lists read at the same time, so a page with many tables doesn't burst past the rate limit. */
-const CHILD_CONCURRENCY = 3
 
 /** The parts of a rich text item this module reads. */
 export interface RichTextLike {
@@ -143,12 +142,17 @@ export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]
 type ChildList = (blockId: string) => Promise<Page<BlockLike>>
 
 /**
- * The nested blocks of `top`, level by level, at most MAX_CHILD_LISTS requests and MAX_DEPTH levels,
- * one page (100 blocks) per block. `truncated` says something was left unread.
+ * The nested blocks of `top`, level by level, one read after the other at the pace of `pace`: at most
+ * MAX_CHILD_LISTS reads and MAX_DEPTH levels, one page (100 blocks) per block. A read that fails (a
+ * block deleted meanwhile, a timeout, a rate limit the SDK's retries didn't clear) leaves that block
+ * without children instead of failing the task: the page, the other blocks and the comments are
+ * already read. `truncated` says something was left unread. Once `signal` is aborted (the window
+ * closed), no further read starts.
  */
 export async function loadChildren(
   top: BlockLike[],
   list: ChildList,
+  { pace = paceBlockRead, signal }: { pace?: Pacer; signal?: AbortSignal } = {},
 ): Promise<{ children: Map<string, BlockLike[]>; truncated: boolean }> {
   const children = new Map<string, BlockLike[]>()
   let truncated = false
@@ -157,18 +161,17 @@ export async function loadChildren(
   for (let depth = 0; level.length > 0; depth++) {
     if (depth >= MAX_DEPTH) return { children, truncated: true }
     const next: BlockLike[] = []
-    for (let i = 0; i < level.length; i += CHILD_CONCURRENCY) {
-      const wanted = level.slice(i, i + CHILD_CONCURRENCY)
-      const batch = wanted.slice(0, MAX_CHILD_LISTS - requests)
-      if (batch.length < wanted.length) truncated = true
-      if (batch.length === 0) return { children, truncated }
-      requests += batch.length
-      const pages = await Promise.all(batch.map(b => list(b.id)))
-      pages.forEach((page, j) => {
-        children.set(batch[j].id, page.results)
+    for (const block of level) {
+      if (requests >= MAX_CHILD_LISTS || signal?.aborted) return { children, truncated: true }
+      requests++
+      try {
+        const page = await pace(() => (signal?.aborted ? Promise.reject(signal.reason) : list(block.id)))
+        children.set(block.id, page.results)
         if (page.has_more) truncated = true
         next.push(...page.results.filter(readsChildren))
-      })
+      } catch {
+        truncated = true
+      }
     }
     level = next
   }
@@ -225,7 +228,7 @@ export function isTaskPage(page: ParentLike): boolean {
  * the other two reads did, and nothing they read is returned.
  * The ID's format is checked by the caller (see isCompactId).
  */
-export async function loadTaskContent(pageId: string): Promise<TaskContent | null> {
+export async function loadTaskContent(pageId: string, signal?: AbortSignal): Promise<TaskContent | null> {
   const [page, blocks, comments] = await readWithNotion(async (notion: Client) => {
     const reads = [
       listAll(cursor => notion.blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
@@ -239,11 +242,13 @@ export async function loadTaskContent(pageId: string): Promise<TaskContent | nul
   })
   if (!page || !blocks || !comments) return null
   const top = blocks.items as BlockLike[]
+  // loadChildren keeps what it could read, so an error there (even a 401) leaves the body partial.
   const nested = await readWithNotion(notion =>
     loadChildren(
       top,
       blockId =>
         notion.blocks.children.list({ block_id: blockId, page_size: 100 }) as unknown as Promise<Page<BlockLike>>,
+      { signal },
     ),
   )
   const body = mapBlocks(top, nested.children)

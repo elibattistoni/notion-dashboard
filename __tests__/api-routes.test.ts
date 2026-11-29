@@ -38,4 +38,11 @@ describe("GET /api/tasks/[taskId]/content", () => {
     expect(res.headers.get("cache-control")).toBe("no-store")
     expect(await res.json()).toEqual(content)
   })
+
+  it("passes the request's abort signal on, so a closed window stops the nested reads", async () => {
+    mockContent.mockResolvedValue(null)
+    const request = new Request("http://127.0.0.1:4310/")
+    await getContent(request, { params: Promise.resolve({ taskId: "00000000000040008000000000000001" }) })
+    expect(mockContent).toHaveBeenCalledWith("00000000000040008000000000000001", request.signal)
+  })
 })
