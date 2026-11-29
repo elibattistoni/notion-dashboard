@@ -428,12 +428,14 @@ describe("task content", () => {
         author: "Unknown",
         created: toLocalISO(new Date("2026-11-27T10:00:00.000Z")),
         text: "First",
+        rich: [{ text: "First" }],
       },
       {
         id: compactId(ID(2)),
         author: "Notion Dashboard",
         created: toLocalISO(new Date("2026-11-28T10:00:00.000Z")),
         text: "Second",
+        rich: [{ text: "Second" }],
       },
     ])
   })

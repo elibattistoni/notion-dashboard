@@ -104,6 +104,29 @@ export function checklistProgress(checklist: ChecklistItem[]): ChecklistProgress
 /** The plain text of a run of rich text. */
 export const spanText = (spans: RichSpan[]) => spans.map(s => s.text).join("")
 
+/** A bare http(s) URL in text; trailing punctuation (".", ",", ")") stays outside the link. */
+const BARE_URL = /https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'"]/g
+
+/**
+ * The spans with bare URLs turned into links, as Notion shows them. Migrated comments carry URLs as
+ * plain text; spans that already link somewhere, and code, stay as they are.
+ */
+export function linkify(spans: RichSpan[]): RichSpan[] {
+  return spans.flatMap(span => {
+    if (span.href || span.code) return [span]
+    const out: RichSpan[] = []
+    let last = 0
+    for (const m of span.text.matchAll(BARE_URL)) {
+      if (m.index > last) out.push({ ...span, text: span.text.slice(last, m.index) })
+      out.push({ ...span, text: m[0], href: m[0] })
+      last = m.index + m[0].length
+    }
+    if (out.length === 0) return [span]
+    if (last < span.text.length) out.push({ ...span, text: span.text.slice(last) })
+    return out
+  })
+}
+
 /** The body's top-level to-dos, as the checklist (nested to-dos are sub-steps of a step, not counted). */
 export function checklistOf(body: BodyBlock[]): ChecklistItem[] {
   return body.flatMap(b =>

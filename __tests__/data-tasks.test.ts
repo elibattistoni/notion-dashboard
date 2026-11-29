@@ -8,6 +8,7 @@ import {
   groupByArea,
   highPriority,
   isOverdue,
+  linkify,
   matchesFilters,
   NO_FILTERS,
   openBlockers,
@@ -159,13 +160,34 @@ describe("filters and grouping", () => {
   })
 })
 
+describe("linkify", () => {
+  it("turns bare URLs into links and leaves trailing punctuation outside", () => {
+    expect(linkify([{ text: "Notes: https://example.com/a/b. More at (http://x.test/q?y=1)." }])).toEqual([
+      { text: "Notes: " },
+      { text: "https://example.com/a/b", href: "https://example.com/a/b" },
+      { text: ". More at (" },
+      { text: "http://x.test/q?y=1", href: "http://x.test/q?y=1" },
+      { text: ")." },
+    ])
+  })
+
+  it("keeps existing links, code and text without URLs as they are", () => {
+    const spans = [
+      { text: "https://a.test", href: "https://b.test" },
+      { text: "https://c.test", code: true as const },
+      { text: "no link", bold: true as const },
+    ]
+    expect(linkify(spans)).toEqual(spans)
+  })
+})
+
 describe("task details", () => {
   it("parses status comments into a newest-first history", () => {
     const t = {
       comments: [
-        { id: "1", author: "A", created: "", text: "Status: todo → in progress · 20 Nov 2026, 09:00" },
-        { id: "2", author: "A", created: "", text: "A normal comment" },
-        { id: "3", author: "B", created: "", text: "Status: in progress → done · 21 Nov 2026, 18:10" },
+        { id: "1", author: "A", created: "", text: "Status: todo → in progress · 20 Nov 2026, 09:00", rich: [] },
+        { id: "2", author: "A", created: "", text: "A normal comment", rich: [] },
+        { id: "3", author: "B", created: "", text: "Status: in progress → done · 21 Nov 2026, 18:10", rich: [] },
       ],
     }
     expect(statusHistory(t)).toEqual([

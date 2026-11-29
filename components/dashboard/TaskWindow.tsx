@@ -13,6 +13,7 @@ import {
   checklistProgress,
   discussionComments,
   isOpen,
+  linkify,
   openBlockers,
   projectDocsOf,
   statusHistory,
@@ -21,7 +22,7 @@ import type { Doc, Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
 import { docAnchor } from "./ProjectViews"
-import { PageBody } from "./PageBody"
+import { PageBody, Rich } from "./PageBody"
 import { Skeleton } from "./Skeleton"
 import {
   ChecklistProgress,
@@ -467,7 +468,9 @@ function PanelBody({
                 {formatDateTime(c.created)}
               </p>
               {/* Long URLs break anywhere instead of running out of the panel. */}
-              <p className="mt-0.5 leading-5 whitespace-pre-line wrap-break-word">{c.text}</p>
+              <p className="mt-0.5 leading-5 whitespace-pre-line wrap-break-word">
+                <Rich spans={linkify(c.rich)} />
+              </p>
             </li>
           ))}
         </ol>

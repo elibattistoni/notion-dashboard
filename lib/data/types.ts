@@ -41,7 +41,10 @@ export interface Comment {
   author: string
   /** Local date-time, YYYY-MM-DDTHH:MM:SS */
   created: string
+  /** Plain text: the status history reads "Status: a → b · …" from it. */
   text: string
+  /** The same text with its marks and links, for the Comments panel. */
+  rich: RichSpan[]
 }
 
 /** A row of the Tasks database: its properties only. The page body and comments are TaskContent. */

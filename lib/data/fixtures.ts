@@ -31,6 +31,7 @@ export function buildFixtures(today: string): Fixtures {
     author,
     created: at(offset, time),
     text,
+    rich: plain(text),
   })
   const statusComment = (offset: number, time: string, from: string, to: string) =>
     comment(offset, time, statusCommentText(from, to, at(offset, time)))

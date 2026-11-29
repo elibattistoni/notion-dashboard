@@ -23,8 +23,6 @@ export const MAX_DEPTH = 3
 /** Nested lists read at the same time, so a page with many tables doesn't burst past the rate limit. */
 const CHILD_CONCURRENCY = 3
 
-type RichText = { plain_text: string }[]
-
 /** The parts of a rich text item this module reads. */
 export interface RichTextLike {
   plain_text: string
@@ -44,7 +42,7 @@ export interface BlockLike {
 export interface CommentLike {
   id: string
   created_time: string
-  rich_text: RichText
+  rich_text: RichTextLike[]
   display_name?: { resolved_name: string | null }
 }
 
@@ -185,6 +183,7 @@ export function mapComments(comments: CommentLike[]): Comment[] {
       author: c.display_name?.resolved_name || "Unknown",
       created: toLocalISO(new Date(c.created_time)),
       text: plainText(c.rich_text),
+      rich: mapRichText(c.rich_text),
     }))
 }
 
