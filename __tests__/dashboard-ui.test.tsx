@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { DependencyBadge } from "@/components/dashboard/TaskBits"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { AppShell } from "@/components/dashboard/Shell"
-import { previousEntryIsPageWithoutTask } from "@/components/dashboard/TaskLink"
+import { previousEntryIsSamePage } from "@/components/dashboard/TaskLink"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { createDemoSource } from "@/lib/data/demo-source"
@@ -276,6 +276,58 @@ describe("Task window", () => {
     expect(screen.queryByRole("region", { name: "Comments" })).not.toBeInTheDocument()
   })
 
+  it("lists the project's docs under Linked docs, each linked to its row in the Docs tab in the demo", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    fireEvent.click(within(rail).getByRole("button", { name: /Linked docs/ }))
+    const panel = screen.getByRole("region", { name: "Linked docs" })
+    const links = within(panel).getAllByRole("link")
+    expect(links).toHaveLength(4)
+    expect(within(panel).getByRole("link", { name: "Planting calendar spec" })).toHaveAttribute(
+      "href",
+      "/project/docs?id=garden#doc-d-garden-spec",
+    )
+    // The demo has no Notion pages to open.
+    expect(screen.queryByRole("link", { name: /in Notion/ })).not.toBeInTheDocument()
+  })
+
+  it("links the task and its project's docs to Notion in the Notion build", async () => {
+    renderWithData(<TaskWindow taskId="g1" />, { ...createDemoSource(), kind: "notion" })
+    expect(await screen.findByRole("link", { name: "Open Planting calendar view in Notion" })).toHaveAttribute(
+      "href",
+      "https://app.notion.com/p/g1",
+    )
+    fireEvent.click(
+      within(screen.getByRole("toolbar", { name: "Side panels" })).getByRole("button", { name: /Linked docs/ }),
+    )
+    const doc = within(screen.getByRole("region", { name: "Linked docs" })).getByRole("link", {
+      name: "Planting calendar spec (opens in Notion)",
+    })
+    expect(doc).toHaveAttribute("href", "https://app.notion.com/p/dgardenspec") // dashes dropped, as in Notion URLs
+    expect(doc).toHaveAttribute("target", "_blank")
+  })
+
+  it("moves focus into a panel just opened, and back to its toolbar button when closed from inside", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    const button = within(rail).getByRole("button", { name: /GitHub/ })
+    button.focus()
+    fireEvent.click(button)
+    const panel = screen.getByRole("region", { name: "GitHub" })
+    await waitFor(() => expect(panel).toHaveFocus())
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Close GitHub" }))
+    await waitFor(() => expect(button).toHaveFocus())
+    expect(screen.queryByRole("region", { name: "GitHub" })).not.toBeInTheDocument()
+
+    // Closed from the toolbar: focus stays on the button.
+    const comments = within(rail).getByRole("button", { name: /Comments/ })
+    comments.focus()
+    fireEvent.click(comments)
+    await act(() => new Promise(r => requestAnimationFrame(r)))
+    expect(comments).toHaveFocus()
+  })
+
   it("keeps the close button while loading; closing a task opened by URL replaces the URL", () => {
     navigation.search = "task=g1"
     renderWithData(<TaskWindow taskId="g1" />, fixedSource(null))
@@ -288,6 +340,65 @@ describe("Task window", () => {
     renderWithData(<TaskWindow taskId="g1" />)
     expect(await screen.findByRole("checkbox", { name: "Month grid layout" })).toBeChecked()
     expect(screen.getByRole("checkbox", { name: "Print styles" })).not.toBeChecked()
+  })
+
+  it("draws the page body: headings, nested lists, a table, code and links", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    const body = within(await screen.findByRole("region", { name: "Description" }))
+    // A Notion heading 2 is an h4: the window's title is the h2, the page's headings start at h3.
+    expect(await body.findByRole("heading", { level: 4, name: "Data" })).toBeInTheDocument()
+    expect(body.getByText("sowing and harvest windows").tagName).toBe("STRONG")
+    // The sub-item sits in a list inside the first item.
+    const items = body.getAllByRole("listitem")
+    const sub = body.getByText("Sowing and harvest months per variety")
+    expect(items[0]).toContainElement(sub)
+    expect(body.getByRole("columnheader", { name: "Window" })).toBeInTheDocument()
+    expect(body.getByRole("cell", { name: "Amber" })).toBeInTheDocument()
+    expect(body.getByText("const weeks = monthGrid(year, month)").tagName).toBe("CODE")
+    const link = body.getByRole("link", { name: "plant catalogue" })
+    expect(link).toHaveAttribute("href", "https://example.com/catalogue")
+    expect(link).toHaveAttribute("rel", "noreferrer")
+    expect(body.getByText("3/5")).toBeInTheDocument()
+  })
+
+  it("draws a toggle heading folded, its content opening under it", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        body: [
+          {
+            kind: "heading",
+            level: 1,
+            text: [{ text: "Implementation notes" }],
+            toggleable: true,
+            children: [{ kind: "paragraph", text: [{ text: "Hidden at first" }], children: [] }],
+          },
+        ],
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    const heading = await screen.findByRole("heading", { level: 3, name: "Implementation notes" })
+    const details = heading.closest("details")
+    expect(details).not.toBeNull()
+    expect(details).not.toHaveAttribute("open")
+    expect(details).toContainElement(screen.getByText("Hidden at first"))
+  })
+
+  it("names a block it doesn't draw and says the body is incomplete when Notion had more", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        body: [{ kind: "unsupported", type: "image" }],
+        bodyTruncated: true,
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByText(/An image isn't shown here/)).toBeInTheDocument()
+    expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
   })
 
   it("still shows the properties when the body fails to load", async () => {
@@ -443,30 +554,35 @@ describe("Modal", () => {
 })
 
 describe("closing the task modal: back or replace", () => {
-  it("goes back only to the same page without a task", () => {
+  it("goes back to the same page without a task", () => {
     stubHistory("/", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    expect(previousEntryIsSamePage()).toBe(true)
     // Parameter order doesn't matter.
     stubHistory("/project?id=a&x=1", "/project?x=1&task=t&id=a")
-    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    expect(previousEntryIsSamePage()).toBe(true)
   })
 
-  it("replaces after a shared link, from another page, or after another task", () => {
+  it("goes back to the task that opened this one (a subtask or dependency on top)", () => {
+    stubHistory("/project?id=a", "/project?id=a&task=s", "/project?id=a&task=t")
+    expect(previousEntryIsSamePage()).toBe(true)
+  })
+
+  it("replaces after a shared link or when another page is before", () => {
     stubHistory("/?task=t") // first entry of the tab
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    expect(previousEntryIsSamePage()).toBe(false)
     stubHistory("/project?id=a", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
-    stubHistory("/?task=s", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    expect(previousEntryIsSamePage()).toBe(false)
+    stubHistory("/project?id=a&task=s", "/?task=t")
+    expect(previousEntryIsSamePage()).toBe(false)
   })
 
   it("stays right after closing and pressing Forward (the entry before is still the page)", () => {
     // Open by link: [/, /?task=t]. Close goes back to /. Forward returns to /?task=t: same entries.
     stubHistory("/", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    expect(previousEntryIsSamePage()).toBe(true)
   })
 
   it("replaces when the browser has no Navigation API", () => {
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    expect(previousEntryIsSamePage()).toBe(false)
   })
 })

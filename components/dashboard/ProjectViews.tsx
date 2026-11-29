@@ -7,6 +7,7 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { formatDay } from "@/lib/data/format"
+import { projectDocsOf } from "@/lib/data/tasks"
 import { projectHref, type ProjectTab } from "@/lib/routes"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { useData } from "./DataProvider"
@@ -84,9 +85,7 @@ export function ProjectHeader({ projectId, tab }: { projectId: string; tab: Proj
 
 export function DocsList({ projectId }: { projectId: string }) {
   const { workspace, status, today } = useData()
-  const docs = [...workspace.docs.filter(d => d.projectId === projectId)].sort((a, b) =>
-    b.lastEdited.localeCompare(a.lastEdited),
-  )
+  const docs = projectDocsOf(workspace.docs, projectId)
   const year = today ? Number(today.slice(0, 4)) : undefined
   const linkedDoc = useLinkedDoc(status === "ready")
 

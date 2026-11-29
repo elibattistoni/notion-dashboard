@@ -8,10 +8,21 @@
 import Link from "next/link"
 import { useState } from "react"
 import { formatDateTime } from "@/lib/data/format"
-import { checklistProgress, discussionComments, isOpen, openBlockers, statusHistory } from "@/lib/data/tasks"
-import type { Task } from "@/lib/data/types"
+import { notionPageUrl } from "@/lib/data/links"
+import {
+  checklistProgress,
+  discussionComments,
+  isOpen,
+  linkify,
+  openBlockers,
+  projectDocsOf,
+  statusHistory,
+} from "@/lib/data/tasks"
+import type { Doc, Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
+import { docAnchor } from "./ProjectViews"
+import { PageBody, Rich } from "./PageBody"
 import { Skeleton } from "./Skeleton"
 import {
   ChecklistProgress,
@@ -73,8 +84,12 @@ const PANELS: { id: PanelId; label: string; icon: React.ReactNode }[] = [
 /** Below Tailwind's md breakpoint (48rem) the side panels stack under the description. */
 const NARROW = "(width < 48rem)"
 
+/** The ids of a side panel and of its toolbar button (one window is open at a time). */
+const panelId = (id: PanelId) => `panel-${id}`
+const panelButtonId = (id: PanelId) => `panel-button-${id}`
+
 export function TaskWindow({ taskId }: { taskId: string }) {
-  const { workspace, status, today, error, reload } = useData()
+  const { workspace, status, today, error, reload, source } = useData()
   const content = useTaskContent(taskId)
   const [openPanels, setOpenPanels] = useState<PanelId[]>(["comments"])
   const close = useCloseTask()
@@ -85,13 +100,25 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   const project = workspace.projects.find(p => p.id === task?.projectId)
   const byId = new Map(workspace.tasks.map(t => [t.id, t]))
 
-  const toggle = (id: PanelId) => {
+  /**
+   * Opens or closes a side panel. The panels come before the toolbar in the DOM, so focus follows the
+   * change: into the panel just opened (Tab then walks its content), and back to the panel's toolbar
+   * button when it is closed from inside, where its own close button no longer exists.
+   * React has drawn the change by the next frame (a click's update is flushed at once).
+   */
+  const toggle = (id: PanelId, from: "toolbar" | "panel") => {
     const opening = !openPanels.includes(id)
     setOpenPanels(open => (open.includes(id) ? open.filter(p => p !== id) : [...open, id]))
-    // Below md the panels sit under the description, often out of view: scroll to the one just opened.
-    if (opening && window.matchMedia(NARROW).matches) {
-      requestAnimationFrame(() => document.getElementById(`panel-${id}`)?.scrollIntoView({ block: "start" }))
-    }
+    requestAnimationFrame(() => {
+      if (opening) {
+        const panel = document.getElementById(panelId(id))
+        // Below md the panels sit under the description, often out of view: scroll to the one just opened.
+        if (window.matchMedia(NARROW).matches) panel?.scrollIntoView({ block: "start" })
+        panel?.focus({ preventScroll: window.matchMedia(NARROW).matches })
+      } else if (from === "panel") {
+        document.getElementById(panelButtonId(id))?.focus()
+      }
+    })
   }
 
   const closeButton = (
@@ -163,6 +190,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
 
   const parent = task.parentId ? byId.get(task.parentId) : undefined
   const subtasks = workspace.tasks.filter(t => t.parentId === task.id)
+  // Docs belong to projects (Documents › Project), not to tasks: the panel lists the project's docs.
+  const projectDocs = projectDocsOf(workspace.docs, task.projectId)
 
   return (
     <div className="flex h-full min-h-0 w-full">
@@ -181,7 +210,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                 {parent && (
                   <>
                     {" / "}
-                    <TaskLink taskId={parent.id} replace className="hover:underline">
+                    <TaskLink taskId={parent.id} className="hover:underline">
                       {parent.name}
                     </TaskLink>
                   </>
@@ -195,6 +224,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
             <div className="flex shrink-0 items-center gap-1">
               {/* key: opening another task (e.g. a subtask) starts with a fresh button, no old "Copied". */}
               <CopyLinkButton key={task.id} name={task.name} notionId={task.id} demoHref={taskHref(task.id)} />
+              {/* The demo has no Notion pages to open. */}
+              {source === "notion" && <OpenInNotion name={task.name} notionId={task.id} />}
               {closeButton}
             </div>
           </header>
@@ -245,16 +276,18 @@ export function TaskWindow({ taskId }: { taskId: string }) {
             {PANELS.filter(p => openPanels.includes(p.id)).map(p => (
               <section
                 key={p.id}
-                id={`panel-${p.id}`}
+                id={panelId(p.id)}
                 aria-label={p.label}
-                className="rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
+                // Focusable from code only: opening the panel moves focus here (see toggle).
+                tabIndex={-1}
+                className="scroll-mt-3 rounded-lg border border-neutral-200 bg-white outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-900"
               >
                 <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
                   <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">{p.label}</h3>
                   <button
                     type="button"
-                    onClick={() => toggle(p.id)}
-                    className="rounded p-0.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    onClick={() => toggle(p.id, "panel")}
+                    className="rounded p-0.5 text-neutral-400 outline-none hover:text-neutral-700 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-neutral-200"
                     aria-label={`Close ${p.label}`}
                   >
                     <svg
@@ -270,7 +303,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                   </button>
                 </header>
                 <div className="p-3 text-sm">
-                  <PanelBody id={p.id} task={task} byId={byId} content={content} />
+                  <PanelBody id={p.id} task={task} byId={byId} content={content} docs={projectDocs} />
                 </div>
               </section>
             ))}
@@ -289,10 +322,11 @@ export function TaskWindow({ taskId }: { taskId: string }) {
           return (
             <button
               key={p.id}
+              id={panelButtonId(p.id)}
               type="button"
-              onClick={() => toggle(p.id)}
+              onClick={() => toggle(p.id, "toolbar")}
               aria-pressed={active}
-              aria-controls={active ? `panel-${p.id}` : undefined}
+              aria-controls={active ? panelId(p.id) : undefined}
               title={p.label}
               className={`relative rounded-md p-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 active
@@ -311,7 +345,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                 {p.icon}
               </svg>
               <span className="sr-only">{p.label}</span>
-              <PanelCount id={p.id} task={task} content={content} />
+              <PanelCount id={p.id} task={task} content={content} docCount={projectDocs.length} />
             </button>
           )
         })}
@@ -344,50 +378,46 @@ function TaskBody({ content }: { content: ContentResult }) {
       </div>
     )
   }
-  const { description, checklist, bodyTruncated } = content.content
+  const { body, checklist, bodyTruncated } = content.content
+  const progress = checklistProgress(checklist)
   return (
     <>
       {bodyTruncated && <Truncated what="page" />}
-      {description.length > 0 ? (
-        <div className="max-w-prose space-y-3 text-sm leading-6">
-          {description.map((p, i) => (
-            <p key={i}>{p}</p>
-          ))}
+      {progress && (
+        <p className="mb-3 flex items-center gap-2 text-xs text-neutral-500">
+          {/* The chip says "Checklist" to assistive technology itself. */}
+          <span aria-hidden>Checklist</span> <ChecklistProgress progress={progress} />
+        </p>
+      )}
+      {body.length > 0 ? (
+        <div className="max-w-prose text-sm leading-6">
+          <PageBody blocks={body} />
         </div>
       ) : (
         <p className="text-sm text-neutral-400 italic">No description.</p>
-      )}
-
-      {checklist.length > 0 && (
-        <div className="mt-5">
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            Checklist <ChecklistProgress progress={checklistProgress(checklist)} />
-          </h3>
-          <ul className="mt-2 space-y-1.5">
-            {checklist.map((item, i) => (
-              <li key={i}>
-                {/* The label names the checkbox, so assistive technology reads text and state together. */}
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={item.checked} readOnly disabled className="size-4 accent-blue-600" />
-                  <span className={item.checked ? "text-neutral-500 line-through" : ""}>{item.text}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
     </>
   )
 }
 
-function PanelCount({ id, task, content }: { id: PanelId; task: Task; content: ContentResult }) {
+function PanelCount({
+  id,
+  task,
+  content,
+  docCount,
+}: {
+  id: PanelId
+  task: Task
+  content: ContentResult
+  docCount: number
+}) {
   const n =
     id === "comments"
       ? content.status === "ready"
         ? discussionComments(content.content).length
         : 0
       : id === "docs"
-        ? task.docIds.length
+        ? docCount
         : id === "dependencies"
           ? task.blockedBy.length + task.blocking.length
           : 0
@@ -404,13 +434,15 @@ function PanelBody({
   task,
   byId,
   content,
+  docs,
 }: {
   id: PanelId
   task: Task
   byId: Map<string, Task>
   content: ContentResult
+  docs: Doc[]
 }) {
-  const { workspace, today } = useData()
+  const { today, source } = useData()
 
   // Comments and the status history come from the comments, which load with the body.
   if ((id === "comments" || id === "history") && content.status !== "ready") {
@@ -435,20 +467,36 @@ function PanelBody({
                 <span className="font-medium text-neutral-700 dark:text-neutral-300">{c.author}</span> ·{" "}
                 {formatDateTime(c.created)}
               </p>
-              <p className="mt-0.5 leading-5">{c.text}</p>
+              {/* Long URLs break anywhere instead of running out of the panel. */}
+              <p className="mt-0.5 leading-5 whitespace-pre-line wrap-break-word">
+                <Rich spans={linkify(c.rich)} />
+              </p>
             </li>
           ))}
         </ol>
       )
     }
     case "docs": {
-      const docs = task.docIds.map(d => workspace.docs.find(x => x.id === d)).filter(d => d !== undefined)
-      if (docs.length === 0) return <Muted>No linked docs.</Muted>
+      const projectId = task.projectId
+      if (!projectId) return <Muted>This task has no project, so no docs.</Muted>
+      if (docs.length === 0) return <Muted>No docs for this project.</Muted>
+      const linkClass =
+        "min-w-0 truncate rounded text-blue-700 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
       return (
         <ul className="space-y-2">
           {docs.map(d => (
             <li key={d.id} className="flex items-center justify-between gap-2">
-              <span className="truncate">{d.name}</span>
+              {source === "notion" ? (
+                <a href={notionPageUrl(d.id)} target="_blank" rel="noreferrer" className={linkClass}>
+                  {d.name}
+                  <span className="sr-only"> (opens in Notion)</span>
+                </a>
+              ) : (
+                // The demo has no Notion pages: the doc's row in the project's Docs tab instead.
+                <Link href={`${projectHref(projectId, "docs")}#${docAnchor(d.id)}`} className={linkClass}>
+                  {d.name}
+                </Link>
+              )}
               <DocTypeChip type={d.type} />
             </li>
           ))}
@@ -559,12 +607,38 @@ function PanelBody({
   }
 }
 
-/** A task inside the window: opens in the same window, without a new history entry. */
+/** Opens the task's page in Notion, in a new tab (Notion build only). */
+function OpenInNotion({ name, notionId }: { name: string; notionId: string }) {
+  return (
+    <a
+      href={notionPageUrl(notionId)}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`Open ${name} in Notion`}
+      title="Open in Notion"
+      className="rounded-md p-1.5 text-neutral-500 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+    >
+      <svg
+        aria-hidden
+        viewBox="0 0 16 16"
+        className="size-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3.5a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5h3.5" />
+      </svg>
+    </a>
+  )
+}
+
+/** A task inside the window: opens on top of this one, which × and Esc show again (see TaskLink). */
 function TaskRef({ task, today, compact = false }: { task: Task; today?: string | null; compact?: boolean }) {
   return (
     <TaskLink
       taskId={task.id}
-      replace
       className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 ${compact ? "" : "px-3 py-2"}`}
     >
       <StatusPill status={task.status} />

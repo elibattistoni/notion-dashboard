@@ -8,6 +8,7 @@ import {
   groupByArea,
   highPriority,
   isOverdue,
+  linkify,
   matchesFilters,
   NO_FILTERS,
   openBlockers,
@@ -38,7 +39,6 @@ function task(t: Partial<Task> & Pick<Task, "id">): Task {
     blockingTruncated: false,
     branch: null,
     prLink: null,
-    docIds: [],
     checklistProgress: null,
     lastEdited: "2026-11-27T10:00:00",
     ...t,
@@ -160,13 +160,55 @@ describe("filters and grouping", () => {
   })
 })
 
+describe("linkify", () => {
+  it("turns bare URLs into links and leaves trailing punctuation outside", () => {
+    expect(linkify([{ text: "Notes: https://example.com/a/b. More at (http://x.test/q?y=1)." }])).toEqual([
+      { text: "Notes: " },
+      { text: "https://example.com/a/b", href: "https://example.com/a/b" },
+      { text: ". More at (" },
+      { text: "http://x.test/q?y=1", href: "http://x.test/q?y=1" },
+      { text: ")." },
+    ])
+  })
+
+  it("keeps a ) that closes a ( inside the URL, and drops the sentence's punctuation", () => {
+    expect(linkify([{ text: "See https://example.com/Guide_(software). Or (https://a.test/x_(y))!" }])).toEqual([
+      { text: "See " },
+      { text: "https://example.com/Guide_(software)", href: "https://example.com/Guide_(software)" },
+      { text: ". Or (" },
+      { text: "https://a.test/x_(y)", href: "https://a.test/x_(y)" },
+      { text: ")!" },
+    ])
+    expect(linkify([{ text: "just https:// here" }])).toEqual([{ text: "just https:// here" }])
+  })
+
+  it("pairs brackets in order and links short hosts", () => {
+    const url = "https://example.com/)/Guide_(software)"
+    expect(linkify([{ text: `${url}.` }])).toEqual([{ text: url, href: url }, { text: "." }])
+    expect(linkify([{ text: "on http://a now" }])).toEqual([
+      { text: "on " },
+      { text: "http://a", href: "http://a" },
+      { text: " now" },
+    ])
+  })
+
+  it("keeps existing links, code and text without URLs as they are", () => {
+    const spans = [
+      { text: "https://a.test", href: "https://b.test" },
+      { text: "https://c.test", code: true as const },
+      { text: "no link", bold: true as const },
+    ]
+    expect(linkify(spans)).toEqual(spans)
+  })
+})
+
 describe("task details", () => {
   it("parses status comments into a newest-first history", () => {
     const t = {
       comments: [
-        { id: "1", author: "A", created: "", text: "Status: todo → in progress · 20 Nov 2026, 09:00" },
-        { id: "2", author: "A", created: "", text: "A normal comment" },
-        { id: "3", author: "B", created: "", text: "Status: in progress → done · 21 Nov 2026, 18:10" },
+        { id: "1", author: "A", created: "", text: "Status: todo → in progress · 20 Nov 2026, 09:00", rich: [] },
+        { id: "2", author: "A", created: "", text: "A normal comment", rich: [] },
+        { id: "3", author: "B", created: "", text: "Status: in progress → done · 21 Nov 2026, 18:10", rich: [] },
       ],
     }
     expect(statusHistory(t)).toEqual([
@@ -209,15 +251,14 @@ describe("fixtures", () => {
     expect(tasks.some(t => t.checklistProgress !== null)).toBe(true)
   })
 
-  it("only reference tasks, projects and docs that exist", () => {
+  it("only reference tasks and projects that exist (docs too)", () => {
     const projectIds = new Set(projects.map(p => p.id))
-    const docIds = new Set(docs.map(d => d.id))
     for (const t of tasks) {
       expect(t.projectId !== null && projectIds.has(t.projectId)).toBe(true)
       if (t.parentId) expect(taskIds.has(t.parentId)).toBe(true)
       for (const id of [...t.blockedBy, ...t.blocking]) expect(taskIds.has(id)).toBe(true)
-      for (const id of t.docIds) expect(docIds.has(id)).toBe(true)
     }
+    for (const d of docs) expect(d.projectId !== null && projectIds.has(d.projectId)).toBe(true)
   })
 
   it("keep Blocked by and Blocking two-way, like the Notion relation", () => {

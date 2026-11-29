@@ -5,12 +5,15 @@ import {
   AREAS,
   PRIORITIES,
   type Area,
+  type BodyBlock,
   type ChecklistItem,
   type ChecklistProgress,
   type Comment,
+  type Doc,
   type Priority,
   type Project,
   type Release,
+  type RichSpan,
   type Status,
   type Tag,
   type Task,
@@ -96,6 +99,84 @@ export function statusCounts(tasks: Task[]): { status: Status; count: number }[]
 export function checklistProgress(checklist: ChecklistItem[]): ChecklistProgress | null {
   if (checklist.length === 0) return null
   return { done: checklist.filter(c => c.checked).length, total: checklist.length }
+}
+
+/** The plain text of a run of rich text. */
+export const spanText = (spans: RichSpan[]) => spans.map(s => s.text).join("")
+
+/** A bare http(s) URL in text, up to the next space; trimUrlEnd then drops the punctuation after it. */
+const BARE_URL = /https?:\/\/[^\s<>"]+/g
+
+/** True when the URL's last character is a ")" or "]" that closes a bracket opened earlier in it. */
+function endsWithMatchedCloser(url: string): boolean {
+  const pairs: Record<string, string> = { ")": "(", "]": "[" }
+  const open: string[] = []
+  let lastMatched = false
+  for (const c of url) {
+    lastMatched = false
+    if (c === "(" || c === "[") open.push(c)
+    else if (c in pairs) {
+      // Brackets pair in order; an unmatched closer (e.g. "/)/") pairs with nothing.
+      if (open.at(-1) === pairs[c]) {
+        open.pop()
+        lastMatched = true
+      }
+    }
+  }
+  return lastMatched
+}
+
+/**
+ * The URL without the sentence's punctuation at its end: ".", ",", quotes and the like, and a ")" or
+ * "]" only when it closes nothing inside the URL (so ".../Guide_(software)" keeps its ")").
+ */
+function trimUrlEnd(url: string): string {
+  while (url.length > 0) {
+    const last = url.at(-1) ?? ""
+    const strayCloser = (last === ")" || last === "]") && !endsWithMatchedCloser(url)
+    if (!".,;:!?'\"".includes(last) && !strayCloser) return url
+    url = url.slice(0, -1)
+  }
+  return url
+}
+
+/** An http(s) URL with a host, as the browser reads it. */
+function isWebUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname !== ""
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The spans with bare URLs turned into links, as Notion shows them. Migrated comments carry URLs as
+ * plain text; spans that already link somewhere, and code, stay as they are.
+ */
+export function linkify(spans: RichSpan[]): RichSpan[] {
+  return spans.flatMap(span => {
+    if (span.href || span.code) return [span]
+    const out: RichSpan[] = []
+    let last = 0
+    for (const m of span.text.matchAll(BARE_URL)) {
+      const url = trimUrlEnd(m[0])
+      if (!isWebUrl(url)) continue
+      if (m.index > last) out.push({ ...span, text: span.text.slice(last, m.index) })
+      out.push({ ...span, text: url, href: url })
+      last = m.index + url.length
+    }
+    if (out.length === 0) return [span]
+    if (last < span.text.length) out.push({ ...span, text: span.text.slice(last) })
+    return out
+  })
+}
+
+/** The body's top-level to-dos, as the checklist (nested to-dos are sub-steps of a step, not counted). */
+export function checklistOf(body: BodyBlock[]): ChecklistItem[] {
+  return body.flatMap(b =>
+    b.kind === "todo" && spanText(b.text) ? [{ text: spanText(b.text), checked: b.checked }] : [],
+  )
 }
 
 export interface ListFilters {
@@ -217,4 +298,10 @@ export function groupByArea(projects: Project[]): AreaGroup[] {
     projects: projects.filter(p => p.area === area),
   }))
   return groups.filter(g => g.projects.length > 0)
+}
+
+/** A project's docs, most recently edited first (the Docs tab and the task window's Linked docs). */
+export function projectDocsOf(docs: Doc[], projectId: string | null): Doc[] {
+  if (projectId === null) return []
+  return docs.filter(d => d.projectId === projectId).sort((a, b) => b.lastEdited.localeCompare(a.lastEdited))
 }

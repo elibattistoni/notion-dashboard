@@ -34,3 +34,9 @@ export function createPacer(
 
 /** The pace for every dataSources.query (and page-property read of a long relation) this server sends. */
 export const paceQuery: Pacer = createPacer(QUERY_INTERVAL_MS)
+
+/**
+ * The pace for the nested-block reads of an open task (lib/notion/content.ts): a page with many
+ * toggles or tables can need up to 12 of them, so they start at most about 3 per second, across tabs.
+ */
+export const paceBlockRead: Pacer = createPacer(QUERY_INTERVAL_MS)
