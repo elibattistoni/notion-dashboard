@@ -79,26 +79,28 @@ export function TaskRow({
       >
         {!hideStatus && <StatusPill status={task.status} />}
         {/* overflow-hidden: whatever doesn't fit is cut off, never drawn over the next column. */}
-        <span
-          className={`flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden ${dimmed ? "text-neutral-400" : ""}`}
-        >
-          <TypeIcon type={task.type} />
-          <span className="truncate text-sm">{task.name}</span>
-          {expanded === false && subtaskCount > 0 && (
-            <span className="shrink-0 text-xs text-neutral-400">
-              {subtaskCount} subtask{subtaskCount === 1 ? "" : "s"}
-            </span>
-          )}
-          {task.tags.map(t => (
-            <span key={t} className="hidden shrink-0 @3xl:inline">
-              <TagChip tag={t} />
-            </span>
-          ))}
-          {project && (
-            <span className="hidden max-w-40 shrink-0 truncate text-xs text-neutral-400 @3xl:inline">
-              {project.name}
-            </span>
-          )}
+        <span className={`min-w-0 flex-1 overflow-hidden ${dimmed ? "text-neutral-400" : ""}`}>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <TypeIcon type={task.type} />
+            <span className="truncate text-sm">{task.name}</span>
+            {expanded === false && subtaskCount > 0 && (
+              <span className="shrink-0 text-xs text-neutral-400">
+                {subtaskCount} subtask{subtaskCount === 1 ? "" : "s"}
+              </span>
+            )}
+            {task.tags.map(t => (
+              <span key={t} className="hidden shrink-0 @3xl:inline">
+                <TagChip tag={t} />
+              </span>
+            ))}
+            {project && (
+              <span className="hidden max-w-40 shrink-0 truncate text-xs text-neutral-400 @3xl:inline">
+                {project.name}
+              </span>
+            )}
+          </span>
+          {/* Narrow rows: the project on a second line, so the task name keeps the full width. */}
+          {project && <span className="block truncate text-xs text-neutral-400 @3xl:hidden">{project.name}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-3">
           {/* Narrow rows (phones, dashboard cards): only due date and priority, so the task name keeps

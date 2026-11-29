@@ -10,6 +10,7 @@ import {
   completeRelations,
   loadWorkspace,
   MAX_RELATION_REQUESTS,
+  type NotionRead,
   readRelation,
   localDate,
   mapDoc,
@@ -206,6 +207,10 @@ describe("relations with more than 25 entries", () => {
   const instant = <T>(call: () => Promise<T>) => call()
   const clientWith = (retrieve: jest.Mock) =>
     ({ pages: { properties: { retrieve } } }) as unknown as Parameters<typeof readRelation>[0]
+  const withClient =
+    (retrieve: jest.Mock): NotionRead =>
+    read =>
+      read(clientWith(retrieve))
   const cutOff = (...ids: number[]) => ({ ...rel(...ids), id: BLOCKED_BY_ID, has_more: true })
 
   it("reads every entry from the page-property endpoint, following the cursor", async () => {
@@ -239,10 +244,29 @@ describe("relations with more than 25 entries", () => {
     await expect(readRelation(clientWith(retrieve), ID(9), "x", instant)).rejects.toBe(unauthorized)
   })
 
+  it("after a 401, retries only that relation, within the same budget", async () => {
+    const unauthorized = Object.assign(new Error("API token is invalid."), { code: "unauthorized" })
+    const stale = jest.fn().mockRejectedValue(unauthorized)
+    const renewed = jest.fn().mockResolvedValue(list(items(5, 6), null))
+    // Like readWithNotion: on a 401, run the same read again with a renewed client.
+    const withNotion: NotionRead = async read => {
+      try {
+        return await read(clientWith(stale))
+      } catch {
+        return read(clientWith(renewed))
+      }
+    }
+    const pages = [1, 2].map(i => ({ ...taskPage({ "Blocked by": cutOff(i) }), id: ID(10 + i) }))
+    await completeRelations(withNotion, pages, instant, { left: 3 })
+    expect(stale).toHaveBeenCalledTimes(2)
+    expect(renewed).toHaveBeenCalledTimes(1) // the budget of 3 ran out: the second relation stays partial
+    expect(pages.map(p => mapTask(p).blockedByTruncated)).toEqual([false, true])
+  })
+
   it("shares one request budget across every long relation of a load", async () => {
     const pages = [1, 2, 3, 4].map(i => ({ ...taskPage({ "Blocked by": cutOff(i) }), id: ID(10 + i) }))
     const retrieve = jest.fn().mockResolvedValue(list(items(5, 6), null))
-    await completeRelations(clientWith(retrieve), pages, instant, { left: 3 })
+    await completeRelations(withClient(retrieve), pages, instant, { left: 3 })
     expect(retrieve).toHaveBeenCalledTimes(3)
     expect(pages.map(p => mapTask(p).blockedByTruncated)).toEqual([false, false, false, true])
   })
@@ -256,7 +280,7 @@ describe("relations with more than 25 entries", () => {
       return list(items(1, 5, 6), null)
     })
 
-    await completeRelations(clientWith(retrieve), [full, failing, untouched])
+    await completeRelations(withClient(retrieve), [full, failing, untouched])
     expect(retrieve).toHaveBeenCalledTimes(2) // nothing for relations Notion sent in full
 
     const a = mapTask(full)

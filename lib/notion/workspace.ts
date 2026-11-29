@@ -201,13 +201,19 @@ export async function readRelation(
   }
 }
 
+/** Runs a read with a Notion client: readWithNotion in the app (renews the token on a 401). */
+export type NotionRead = <T>(read: (notion: Client) => Promise<T>) => Promise<T>
+
 /**
  * Reads the rest of every FULL_RELATIONS relation the query cut off at 25 entries, in place, within
  * one shared budget of MAX_RELATION_REQUESTS requests. Costs nothing when no task has more than 25
  * (Work Hub today): only cut-off relations are read.
+ *
+ * Each relation goes through `withNotion` on its own, so a 401 renews the token and retries only that
+ * relation (its requests still count against the same budget), instead of reloading the workspace.
  */
 export async function completeRelations(
-  notion: Client,
+  withNotion: NotionRead,
   pages: PageLike[],
   pace: Pacer = paceQuery,
   budget: RelationBudget = { left: MAX_RELATION_REQUESTS },
@@ -220,7 +226,7 @@ export async function completeRelations(
       // The ID as the API returns it (already URL-encoded); the name as a fallback.
       const propertyId = property.id ?? encodeURIComponent(name)
       reads.push(
-        readRelation(notion, page.id, propertyId, pace, budget).then(all => {
+        withNotion(notion => readRelation(notion, page.id, propertyId, pace, budget)).then(all => {
           if (all) page.properties[name] = { ...property, relation: all, has_more: false }
         }),
       )
@@ -255,7 +261,7 @@ async function readWorkspace(): Promise<Workspace> {
     Promise.all([
       queryAll(notion, PROJECTS_DS),
       queryAll(notion, TASKS_DS).then(async pages => {
-        await completeRelations(notion, pages)
+        await completeRelations(readWithNotion, pages)
         return pages
       }),
       queryAll(notion, DOCUMENTS_DS),
