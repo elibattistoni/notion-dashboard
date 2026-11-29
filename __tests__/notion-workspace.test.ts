@@ -20,7 +20,6 @@ import { notionErrorResponse } from "@/lib/notion/api"
 import { NotionTokenError } from "@/lib/notion/token"
 import {
   completeRelations,
-  loadWorkspace,
   MAX_RELATION_REQUESTS,
   type NotionRead,
   readRelation,
@@ -29,6 +28,7 @@ import {
   mapProject,
   mapTask,
   queryAll,
+  readWorkspace,
   titleOf,
   type PageLike,
 } from "@/lib/notion/workspace"
@@ -552,25 +552,28 @@ describe("pacing data-source queries (Notion: about 3 per second per connection)
   })
 })
 
-describe("loadWorkspace", () => {
-  it("shares a load that is still running (two tabs, a quick reload)", async () => {
-    let release!: () => void
-    const gate = new Promise<void>(r => (release = r))
-    const query = jest.fn(async () => {
-      await gate
-      return { results: [], has_more: false, next_cursor: null }
-    })
+describe("readWorkspace", () => {
+  const empty = { results: [], has_more: false, next_cursor: null }
+
+  it("reads every row of the three data sources", async () => {
+    const query = jest.fn().mockResolvedValue(empty)
     mockedRead.mockImplementation(read => read({ dataSources: { query } } as never))
+    await readWorkspace()
+    expect(query).toHaveBeenCalledTimes(3)
+    for (const [args] of query.mock.calls) expect(args).not.toHaveProperty("filter")
+  })
 
-    const first = loadWorkspace()
-    const second = loadWorkspace()
-    expect(second).toBe(first)
-    release()
-    await Promise.all([first, second])
-    expect(query).toHaveBeenCalledTimes(3) // one per data source, not six
-
-    await loadWorkspace() // finished loads aren't reused
-    expect(query).toHaveBeenCalledTimes(6)
+  it("with a start time, asks each data source only for the rows edited since then", async () => {
+    const query = jest.fn().mockResolvedValue(empty)
+    mockedRead.mockImplementation(read => read({ dataSources: { query } } as never))
+    await readWorkspace("2026-11-29T19:29:00.000Z")
+    expect(query).toHaveBeenCalledTimes(3)
+    for (const [args] of query.mock.calls) {
+      expect(args.filter).toEqual({
+        timestamp: "last_edited_time",
+        last_edited_time: { on_or_after: "2026-11-29T19:29:00.000Z" },
+      })
+    }
   })
 })
 
