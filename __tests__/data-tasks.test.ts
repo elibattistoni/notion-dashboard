@@ -5,6 +5,7 @@ import {
   buildListGroups,
   checklistProgress,
   dueSoon,
+  groupByArea,
   highPriority,
   isOverdue,
   matchesFilters,
@@ -14,7 +15,7 @@ import {
   statusCounts,
   statusHistory,
 } from "@/lib/data/tasks"
-import type { Task } from "@/lib/data/types"
+import type { Project, Task } from "@/lib/data/types"
 
 const TODAY = "2026-11-28"
 
@@ -33,6 +34,8 @@ function task(t: Partial<Task> & Pick<Task, "id">): Task {
     parentId: null,
     blockedBy: [],
     blocking: [],
+    blockedByTruncated: false,
+    blockingTruncated: false,
     branch: null,
     prLink: null,
     docIds: [],
@@ -230,5 +233,28 @@ describe("fixtures", () => {
     const soon = dueSoon(tasks, TODAY)
     expect(soon.some(t => isOverdue(t, TODAY))).toBe(true)
     expect(soon.some(t => !isOverdue(t, TODAY))).toBe(true)
+  })
+})
+
+describe("groupByArea", () => {
+  const project = (id: string, area: Project["area"]): Project => ({ id, name: id, area, type: null })
+
+  it("groups by Area in the Notion order, projects without an area last", () => {
+    const groups = groupByArea([
+      project("a", null),
+      project("b", "AI & GitHub"),
+      project("c", "Portfolio"),
+      project("d", "Portfolio"),
+    ])
+    expect(groups.map(g => [g.label, g.projects.map(p => p.id)])).toEqual([
+      ["Portfolio", ["c", "d"]],
+      ["AI & GitHub", ["b"]],
+      ["No area", ["a"]],
+    ])
+  })
+
+  it("shows one list without a heading when no project has an area", () => {
+    expect(groupByArea([project("a", null)])).toEqual([{ area: null, label: null, projects: [project("a", null)] }])
+    expect(groupByArea([])).toEqual([])
   })
 })

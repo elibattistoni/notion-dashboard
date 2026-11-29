@@ -3,7 +3,16 @@
 import { openBlockers } from "@/lib/data/tasks"
 import type { Task } from "@/lib/data/types"
 import { useReadyData } from "./DataProvider"
-import { ChecklistProgress, DependencyBadge, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
+import {
+  ChecklistProgress,
+  DependencyBadge,
+  DueDate,
+  PriorityFlag,
+  ReleaseChip,
+  StatusPill,
+  TagChip,
+  TypeIcon,
+} from "./TaskBits"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { TaskLink, useTaskHref } from "./TaskLink"
 
@@ -39,7 +48,9 @@ export function TaskRow({
 
   return (
     <div
-      className="group flex items-center gap-1 rounded-lg transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-900"
+      // A container: what the row shows depends on its own width (a narrow dashboard card or a wide
+      // project page), not on the window's.
+      className="group @container flex items-center gap-1 rounded-lg transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-900"
       data-testid={`row-${task.id}`}
     >
       {expanded !== undefined && (
@@ -67,38 +78,59 @@ export function TaskRow({
         className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${tree || expanded !== undefined ? "pl-1" : "pl-2"}`}
       >
         {!hideStatus && <StatusPill status={task.status} />}
-        <span className={`flex min-w-0 flex-1 items-center gap-1.5 ${dimmed ? "text-neutral-400" : ""}`}>
-          <TypeIcon type={task.type} />
-          <span className="truncate text-sm">{task.name}</span>
-          {expanded === false && subtaskCount > 0 && (
-            <span className="shrink-0 text-xs text-neutral-400">
-              {subtaskCount} subtask{subtaskCount === 1 ? "" : "s"}
-            </span>
-          )}
-          {task.tags.map(t => (
-            <span key={t} className="hidden shrink-0 sm:inline">
-              <TagChip tag={t} />
-            </span>
-          ))}
-          {project && <span className="shrink-0 truncate text-xs text-neutral-400">{project.name}</span>}
+        {/* overflow-hidden: whatever doesn't fit is cut off, never drawn over the next column. */}
+        <span className={`min-w-0 flex-1 overflow-hidden ${dimmed ? "text-neutral-400" : ""}`}>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <TypeIcon type={task.type} />
+            <span className="truncate text-sm">{task.name}</span>
+            {expanded === false && subtaskCount > 0 && (
+              <span className="shrink-0 text-xs text-neutral-400">
+                {subtaskCount} subtask{subtaskCount === 1 ? "" : "s"}
+              </span>
+            )}
+            {task.tags.map(t => (
+              <span key={t} className="hidden shrink-0 @3xl:inline">
+                <TagChip tag={t} />
+              </span>
+            ))}
+            {project && (
+              <span className="hidden max-w-40 shrink-0 truncate text-xs text-neutral-400 @3xl:inline">
+                {project.name}
+              </span>
+            )}
+          </span>
+          {/* Narrow rows: the project on a second line, so the task name keeps the full width. */}
+          {project && <span className="block truncate text-xs text-neutral-400 @3xl:hidden">{project.name}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-3">
-          {/* Phones: only due date and priority, so the task name keeps room. The task window shows the rest. */}
-          <span className="hidden items-center gap-3 sm:flex">
-            <DependencyBadge blockedByOpen={openBlockers(task, byId).length} blockingCount={task.blocking.length} />
+          {/* Narrow rows (phones, dashboard cards): only due date and priority, so the task name keeps
+              room; from 36rem the dependencies, checklist and release; from 48rem the tags and project.
+              The task window shows everything. */}
+          <span className="hidden items-center gap-3 @xl:flex">
+            <DependencyBadge
+              blockedByOpen={openBlockers(task, byId).length}
+              blockingCount={task.blocking.length}
+              blockedByPartial={task.blockedByTruncated}
+              blockingPartial={task.blockingTruncated}
+            />
             <ChecklistProgress progress={task.checklistProgress} />
+            <ReleaseChip release={task.release} />
           </span>
-          <DueDate task={task} today={today} />
+          {/* Fixed width from 36rem, so the release column lines up whatever the due date: 108 px fits
+              the widest label, an overdue date with its year ("30 Sep 2027", 104 px). */}
+          <span className="flex justify-end @xl:w-27">
+            <DueDate task={task} today={today} />
+          </span>
           <PriorityFlag priority={task.priority} />
         </span>
       </TaskLink>
-      {/* Next to the link, not inside it: shown on hover and keyboard focus; not on phones, where the
+      {/* Next to the link, not inside it: shown on hover and keyboard focus; not in rows under 24rem (phones), where the
           row has no room (the task window has the button). */}
       <CopyLinkButton
         name={task.name}
         notionId={task.id}
         demoHref={taskHref(task.id)}
-        className="hidden opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 sm:inline-flex"
+        className="hidden opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100 @sm:inline-flex"
       />
     </div>
   )

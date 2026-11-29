@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
+import { DependencyBadge } from "@/components/dashboard/TaskBits"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { AppShell } from "@/components/dashboard/Shell"
 import { previousEntryIsPageWithoutTask } from "@/components/dashboard/TaskLink"
@@ -57,6 +58,7 @@ describe("TaskList", () => {
     expect(within(calendar).getByText("3/5")).toBeInTheDocument()
     expect(within(calendar).getByText("Blocking 1")).toBeInTheDocument()
     expect(within(screen.getByTestId("row-g4")).getByText("Blocked")).toBeInTheDocument()
+    expect(within(calendar).getByTitle("Release R0.1")).toHaveTextContent("Release R0.1")
   })
 
   it("links each row to the task modal on the current page", async () => {
@@ -92,7 +94,7 @@ describe("TaskList", () => {
   })
 
   it("shows an empty state for a project without tasks", async () => {
-    const empty = { projects: [{ id: "garden", name: "Garden Planner", type: null }], tasks: [], docs: [] }
+    const empty = { projects: [{ id: "garden", name: "Garden Planner", area: null, type: null }], tasks: [], docs: [] }
     renderWithData(<TaskList projectId="garden" />, fixedSource(empty))
     expect(await screen.findByText("No tasks in this project yet")).toBeInTheDocument()
   })
@@ -194,6 +196,20 @@ describe("App shell", () => {
     expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toBeInTheDocument()
   })
 
+  it("groups the projects in the sidebar by Area", async () => {
+    renderWithData(<AppShell>page</AppShell>)
+    const portfolio = await screen.findByRole("group", { name: "Portfolio" })
+    expect(
+      within(portfolio)
+        .getAllByRole("link")
+        .map(l => l.textContent),
+    ).toEqual([expect.stringContaining("Garden Planner"), expect.stringContaining("Recipe Box")])
+    expect(within(screen.getByRole("group", { name: "Freelance" })).getByRole("link")).toHaveTextContent(
+      "Bakery website",
+    )
+    expect(within(screen.getByRole("group", { name: "AI & GitHub" })).getByRole("link")).toHaveTextContent("Home lab")
+  })
+
   it("says Loading from Notion for the Notion source", () => {
     renderWithData(<AppShell>page</AppShell>, { ...fixedSource(null), kind: "notion" })
     expect(screen.getByText("Loading from Notion…")).toBeInTheDocument()
@@ -201,7 +217,49 @@ describe("App shell", () => {
   })
 })
 
+describe("Dependency badge", () => {
+  it("shows Blocked? and N+ when Notion returned only part of a list", () => {
+    const { rerender } = render(
+      <DependencyBadge blockedByOpen={0} blockingCount={25} blockedByPartial blockingPartial />,
+    )
+    expect(screen.getByText("Blocked?")).toBeInTheDocument()
+    expect(screen.getByText("Blocking 25+")).toBeInTheDocument()
+    rerender(<DependencyBadge blockedByOpen={1} blockingCount={0} blockedByPartial />)
+    expect(screen.getByText("Blocked")).toBeInTheDocument()
+    expect(screen.queryByText("Blocked?")).not.toBeInTheDocument()
+  })
+})
+
 describe("Task window", () => {
+  /** The demo data, with g4's blockers (g1, g3) done and its Blocked by list partial. */
+  const partialBlockers = (): DataSource => {
+    const demo = createDemoSource()
+    return {
+      ...demo,
+      loadWorkspace: async () => {
+        const w = await demo.loadWorkspace()
+        const tasks = w.tasks.map(t =>
+          t.id === "g4"
+            ? { ...t, blockedByTruncated: true }
+            : t.id === "g1" || t.id === "g3"
+              ? { ...t, status: "done" as const }
+              : t,
+        )
+        return { ...w, tasks }
+      },
+    }
+  }
+
+  it("says when the dependencies are only partly known, and doesn't claim the blockers are done", async () => {
+    renderWithData(<TaskWindow taskId="g4" />, partialBlockers())
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    fireEvent.click(within(rail).getByRole("button", { name: /Dependencies/ }))
+    const panel = screen.getByRole("region", { name: "Dependencies" })
+    expect(within(panel).getByRole("note")).toHaveTextContent("only part of this task's dependencies")
+    expect(within(panel).getByText("(status unknown)")).toBeInTheDocument()
+    expect(within(panel).queryByText("(all done)")).not.toBeInTheDocument()
+  })
+
   it("toggles side panels from the icons on its right edge", async () => {
     renderWithData(<TaskWindow taskId="g1" />)
     expect(await screen.findByRole("region", { name: "Comments" })).toBeInTheDocument()

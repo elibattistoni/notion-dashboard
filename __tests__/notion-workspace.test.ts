@@ -7,7 +7,11 @@ import { createPacer, QUERY_INTERVAL_MS, type Pacer } from "@/lib/notion/pacing"
 import { notionErrorResponse } from "@/lib/notion/api"
 import { NotionTokenError } from "@/lib/notion/token"
 import {
+  completeRelations,
   loadWorkspace,
+  MAX_RELATION_REQUESTS,
+  type NotionRead,
+  readRelation,
   localDate,
   mapDoc,
   mapProject,
@@ -103,6 +107,8 @@ describe("mapTask", () => {
       parentId: compactId(ID(3)),
       blockedBy: [compactId(ID(4)), compactId(ID(5))],
       blocking: [compactId(ID(6))],
+      blockedByTruncated: false,
+      blockingTruncated: false,
       branch: "feat/tomatoes",
       prLink: "https://github.com/example/garden/pull/1",
       docIds: [],
@@ -156,8 +162,11 @@ describe("projects and docs", () => {
     expect(mapProject(page({ Name: { type: "title", title: text("Garden") }, Type: select("Client") }))).toEqual({
       id: compactId(ID(9)),
       name: "Garden",
+      area: null,
       type: "Client",
     })
+    expect(mapProject(page({ Area: select("Freelance") })).area).toBe("Freelance")
+    expect(mapProject(page({ Area: select("Hobby") })).area).toBeNull() // an option the app doesn't know yet
     expect(
       mapDoc(page({ Name: { type: "title", title: text("Brief") }, Type: select("Memo"), Project: rel(2) })),
     ).toEqual({
@@ -182,6 +191,108 @@ describe("queryAll", () => {
     const pages = await queryAll(notion, "ds")
     expect(pages.map(p => p.id)).toEqual([ID(1), ID(2), ID(3)]) // the partial page is skipped
     expect(query).toHaveBeenNthCalledWith(2, { data_source_id: "ds", page_size: 100, start_cursor: "c2" })
+  })
+})
+
+describe("relations with more than 25 entries", () => {
+  const BLOCKED_BY_ID = "a%3Fb"
+  const items = (...ids: number[]) =>
+    ids.map(i => ({ object: "property_item", type: "relation", relation: { id: ID(i) } }))
+  const list = (results: unknown[], next: string | null) => ({
+    object: "list",
+    results,
+    has_more: next !== null,
+    next_cursor: next,
+  })
+  const instant = <T>(call: () => Promise<T>) => call()
+  const clientWith = (retrieve: jest.Mock) =>
+    ({ pages: { properties: { retrieve } } }) as unknown as Parameters<typeof readRelation>[0]
+  const withClient =
+    (retrieve: jest.Mock): NotionRead =>
+    read =>
+      read(clientWith(retrieve))
+  const cutOff = (...ids: number[]) => ({ ...rel(...ids), id: BLOCKED_BY_ID, has_more: true })
+
+  it("reads every entry from the page-property endpoint, following the cursor", async () => {
+    const retrieve = jest
+      .fn()
+      .mockResolvedValueOnce(list(items(1, 2), "c2"))
+      .mockResolvedValueOnce(list(items(3), null))
+    expect(await readRelation(clientWith(retrieve), ID(9), BLOCKED_BY_ID)).toEqual([
+      { id: ID(1) },
+      { id: ID(2) },
+      { id: ID(3) },
+    ])
+    expect(retrieve).toHaveBeenNthCalledWith(2, {
+      page_id: ID(9),
+      property_id: BLOCKED_BY_ID,
+      page_size: 100,
+      start_cursor: "c2",
+    })
+  })
+
+  it("gives up (null) on an error or after MAX_RELATION_REQUESTS requests", async () => {
+    expect(await readRelation(clientWith(jest.fn().mockRejectedValue(new Error("timeout"))), ID(9), "x")).toBeNull()
+    const endless = jest.fn().mockResolvedValue(list(items(1), "more"))
+    expect(await readRelation(clientWith(endless), ID(9), "x")).toBeNull()
+    expect(endless).toHaveBeenCalledTimes(MAX_RELATION_REQUESTS)
+  })
+
+  it("throws a 401, so readWithNotion can renew the token", async () => {
+    const unauthorized = Object.assign(new Error("API token is invalid."), { code: "unauthorized" })
+    const retrieve = jest.fn().mockRejectedValue(unauthorized)
+    await expect(readRelation(clientWith(retrieve), ID(9), "x", instant)).rejects.toBe(unauthorized)
+  })
+
+  it("after a 401, retries only that relation, within the same budget", async () => {
+    const unauthorized = Object.assign(new Error("API token is invalid."), { code: "unauthorized" })
+    const stale = jest.fn().mockRejectedValue(unauthorized)
+    const renewed = jest.fn().mockResolvedValue(list(items(5, 6), null))
+    // Like readWithNotion: on a 401, run the same read again with a renewed client.
+    const withNotion: NotionRead = async read => {
+      try {
+        return await read(clientWith(stale))
+      } catch {
+        return read(clientWith(renewed))
+      }
+    }
+    const pages = [1, 2].map(i => ({ ...taskPage({ "Blocked by": cutOff(i) }), id: ID(10 + i) }))
+    await completeRelations(withNotion, pages, instant, { left: 3 })
+    expect(stale).toHaveBeenCalledTimes(2)
+    expect(renewed).toHaveBeenCalledTimes(1) // the budget of 3 ran out: the second relation stays partial
+    expect(pages.map(p => mapTask(p).blockedByTruncated)).toEqual([false, true])
+  })
+
+  it("shares one request budget across every long relation of a load", async () => {
+    const pages = [1, 2, 3, 4].map(i => ({ ...taskPage({ "Blocked by": cutOff(i) }), id: ID(10 + i) }))
+    const retrieve = jest.fn().mockResolvedValue(list(items(5, 6), null))
+    await completeRelations(withClient(retrieve), pages, instant, { left: 3 })
+    expect(retrieve).toHaveBeenCalledTimes(3)
+    expect(pages.map(p => mapTask(p).blockedByTruncated)).toEqual([false, false, false, true])
+  })
+
+  it("completes only cut-off relations, and marks the task when the rest can't be read", async () => {
+    const full = taskPage({ "Blocked by": cutOff(1), Blocking: rel(2) })
+    const failing = { ...taskPage({ Blocking: { ...cutOff(3), id: "fails" } }), id: ID(8) }
+    const untouched = { ...taskPage({ "Blocked by": rel(4) }), id: ID(7) }
+    const retrieve = jest.fn(async ({ property_id }: { property_id: string }) => {
+      if (property_id === "fails") throw new Error("rate_limited")
+      return list(items(1, 5, 6), null)
+    })
+
+    await completeRelations(withClient(retrieve), [full, failing, untouched])
+    expect(retrieve).toHaveBeenCalledTimes(2) // nothing for relations Notion sent in full
+
+    const a = mapTask(full)
+    expect(a.blockedBy).toEqual([1, 5, 6].map(i => compactId(ID(i))))
+    expect(a.blocking).toEqual([compactId(ID(2))])
+    expect(a.blockedByTruncated).toBe(false)
+
+    const b = mapTask(failing)
+    expect(b.blocking).toEqual([compactId(ID(3))]) // the first entries stay
+    expect(b.blockingTruncated).toBe(true)
+    expect(b.blockedByTruncated).toBe(false)
+    expect(mapTask(untouched).blockedByTruncated).toBe(false)
   })
 })
 

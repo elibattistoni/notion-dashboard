@@ -22,6 +22,10 @@ export type DocType = (typeof DOC_TYPES)[number]
 export const PROJECT_TYPES = ["Personal", "Client"] as const
 export type ProjectType = (typeof PROJECT_TYPES)[number]
 
+/** Work Hub › Projects › Area, in the order the sidebar shows the groups. */
+export const AREAS = ["Portfolio", "Freelance", "AI & GitHub"] as const
+export type Area = (typeof AREAS)[number]
+
 export interface ChecklistItem {
   text: string
   checked: boolean
@@ -60,6 +64,10 @@ export interface Task {
   parentId: string | null
   blockedBy: string[]
   blocking: string[]
+  /** True when a source couldn't read every Blocked by entry: blockedBy is partial. */
+  blockedByTruncated: boolean
+  /** True when a source couldn't read every Blocking entry: blocking is partial. */
+  blockingTruncated: boolean
   branch: string | null
   prLink: string | null
   docIds: string[]
@@ -90,6 +98,8 @@ export interface TaskContent {
 export interface Project {
   id: string
   name: string
+  /** null: no area set (the sidebar lists these last). */
+  area: Area | null
   type: ProjectType | null
 }
 

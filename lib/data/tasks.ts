@@ -2,11 +2,14 @@
 // No React and no I/O, so it is easy to test and works the same for every data source.
 
 import {
+  AREAS,
   PRIORITIES,
+  type Area,
   type ChecklistItem,
   type ChecklistProgress,
   type Comment,
   type Priority,
+  type Project,
   type Release,
   type Status,
   type Tag,
@@ -193,4 +196,25 @@ export function discussionComments(task: Pick<TaskContent, "comments">): Comment
 /** Open blockers: a task is blocked only while a task it depends on is still open. */
 export function openBlockers(task: Task, byId: Map<string, Task>): Task[] {
   return task.blockedBy.map(id => byId.get(id)).filter((t): t is Task => t !== undefined && isOpen(t))
+}
+
+export interface AreaGroup {
+  area: Area | null
+  /** Heading for the group; null when no project has an area (one plain list, no heading). */
+  label: string | null
+  projects: Project[]
+}
+
+/**
+ * The sidebar's groups: one per Area in AREAS order, then projects without an area ("No area").
+ * Empty groups are left out; projects keep their order (by name) inside a group.
+ */
+export function groupByArea(projects: Project[]): AreaGroup[] {
+  if (projects.every(p => p.area === null)) return projects.length ? [{ area: null, label: null, projects }] : []
+  const groups: AreaGroup[] = [...AREAS, null].map(area => ({
+    area,
+    label: area ?? "No area",
+    projects: projects.filter(p => p.area === area),
+  }))
+  return groups.filter(g => g.projects.length > 0)
 }

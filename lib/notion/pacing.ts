@@ -32,5 +32,5 @@ export function createPacer(
   }
 }
 
-/** The pace for every dataSources.query this server sends. */
+/** The pace for every dataSources.query (and page-property read of a long relation) this server sends. */
 export const paceQuery: Pacer = createPacer(QUERY_INTERVAL_MS)

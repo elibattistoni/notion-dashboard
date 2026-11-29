@@ -13,7 +13,16 @@ import type { Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
 import { Skeleton } from "./Skeleton"
-import { ChecklistProgress, DocTypeChip, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
+import {
+  ChecklistProgress,
+  DocTypeChip,
+  DueDate,
+  PriorityFlag,
+  ReleaseChip,
+  StatusPill,
+  TagChip,
+  TypeIcon,
+} from "./TaskBits"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { TaskLink, useCloseTask, useTaskHref } from "./TaskLink"
 
@@ -200,7 +209,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
             <dt className="text-neutral-500">Due</dt>
             <dd>{task.due ? <DueDate task={task} today={today} /> : <Empty />}</dd>
             <dt className="text-neutral-500">Release</dt>
-            <dd>{task.release ?? <Empty />}</dd>
+            <dd>{task.release ? <ReleaseChip release={task.release} fixedWidth={false} /> : <Empty />}</dd>
             <dt className="text-neutral-500">Start</dt>
             <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
             <dt className="text-neutral-500">Completed</dt>
@@ -499,16 +508,26 @@ function PanelBody({
     case "dependencies": {
       const blockers = task.blockedBy.map(d => byId.get(d)).filter(t => t !== undefined)
       const blocking = task.blocking.map(d => byId.get(d)).filter(t => t !== undefined)
-      if (blockers.length + blocking.length === 0) return <Muted>No dependencies.</Muted>
+      const partial = (task.blockedByTruncated || task.blockingTruncated) && (
+        <p role="note" className="text-xs text-amber-700 dark:text-amber-400">
+          Notion returned only part of this task&apos;s dependencies, so this list may be incomplete. Open the task in
+          Notion for the full list.
+        </p>
+      )
+      if (blockers.length + blocking.length === 0) return partial || <Muted>No dependencies.</Muted>
       const stillBlocked = openBlockers(task, byId).length > 0
       return (
         <div className="space-y-3">
+          {partial}
           {blockers.length > 0 && (
             <div>
               <h4 className="text-xs text-neutral-500">
                 Blocked by{" "}
                 {stillBlocked ? (
                   <span className="font-medium text-red-700 dark:text-red-400">(still blocked)</span>
+                ) : task.blockedByTruncated ? (
+                  // The known blockers are done, but one Notion didn't return may still be open.
+                  <span>(status unknown)</span>
                 ) : (
                   <span>(all done)</span>
                 )}
