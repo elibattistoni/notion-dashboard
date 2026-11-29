@@ -70,7 +70,6 @@ export interface Task {
   blockingTruncated: boolean
   branch: string | null
   prLink: string | null
-  docIds: string[]
   /** Checklist progress, when the source knows it without loading the page body; null otherwise. */
   checklistProgress: ChecklistProgress | null
   /** Local date-time, YYYY-MM-DDTHH:MM:SS */

@@ -38,7 +38,6 @@ function task(t: Partial<Task> & Pick<Task, "id">): Task {
     blockingTruncated: false,
     branch: null,
     prLink: null,
-    docIds: [],
     checklistProgress: null,
     lastEdited: "2026-11-27T10:00:00",
     ...t,
@@ -209,15 +208,14 @@ describe("fixtures", () => {
     expect(tasks.some(t => t.checklistProgress !== null)).toBe(true)
   })
 
-  it("only reference tasks, projects and docs that exist", () => {
+  it("only reference tasks and projects that exist (docs too)", () => {
     const projectIds = new Set(projects.map(p => p.id))
-    const docIds = new Set(docs.map(d => d.id))
     for (const t of tasks) {
       expect(t.projectId !== null && projectIds.has(t.projectId)).toBe(true)
       if (t.parentId) expect(taskIds.has(t.parentId)).toBe(true)
       for (const id of [...t.blockedBy, ...t.blocking]) expect(taskIds.has(id)).toBe(true)
-      for (const id of t.docIds) expect(docIds.has(id)).toBe(true)
     }
+    for (const d of docs) expect(d.projectId !== null && projectIds.has(d.projectId)).toBe(true)
   })
 
   it("keep Blocked by and Blocking two-way, like the Notion relation", () => {

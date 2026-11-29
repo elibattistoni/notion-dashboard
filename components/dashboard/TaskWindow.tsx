@@ -8,10 +8,19 @@
 import Link from "next/link"
 import { useState } from "react"
 import { formatDateTime } from "@/lib/data/format"
-import { checklistProgress, discussionComments, isOpen, openBlockers, statusHistory } from "@/lib/data/tasks"
-import type { Task } from "@/lib/data/types"
+import { notionPageUrl } from "@/lib/data/links"
+import {
+  checklistProgress,
+  discussionComments,
+  isOpen,
+  openBlockers,
+  projectDocsOf,
+  statusHistory,
+} from "@/lib/data/tasks"
+import type { Doc, Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
+import { docAnchor } from "./ProjectViews"
 import { Skeleton } from "./Skeleton"
 import {
   ChecklistProgress,
@@ -78,7 +87,7 @@ const panelId = (id: PanelId) => `panel-${id}`
 const panelButtonId = (id: PanelId) => `panel-button-${id}`
 
 export function TaskWindow({ taskId }: { taskId: string }) {
-  const { workspace, status, today, error, reload } = useData()
+  const { workspace, status, today, error, reload, source } = useData()
   const content = useTaskContent(taskId)
   const [openPanels, setOpenPanels] = useState<PanelId[]>(["comments"])
   const close = useCloseTask()
@@ -179,6 +188,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
 
   const parent = task.parentId ? byId.get(task.parentId) : undefined
   const subtasks = workspace.tasks.filter(t => t.parentId === task.id)
+  // Docs belong to projects (Documents › Project), not to tasks: the panel lists the project's docs.
+  const projectDocs = projectDocsOf(workspace.docs, task.projectId)
 
   return (
     <div className="flex h-full min-h-0 w-full">
@@ -211,6 +222,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
             <div className="flex shrink-0 items-center gap-1">
               {/* key: opening another task (e.g. a subtask) starts with a fresh button, no old "Copied". */}
               <CopyLinkButton key={task.id} name={task.name} notionId={task.id} demoHref={taskHref(task.id)} />
+              {/* The demo has no Notion pages to open. */}
+              {source === "notion" && <OpenInNotion name={task.name} notionId={task.id} />}
               {closeButton}
             </div>
           </header>
@@ -288,7 +301,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                   </button>
                 </header>
                 <div className="p-3 text-sm">
-                  <PanelBody id={p.id} task={task} byId={byId} content={content} />
+                  <PanelBody id={p.id} task={task} byId={byId} content={content} docs={projectDocs} />
                 </div>
               </section>
             ))}
@@ -330,7 +343,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                 {p.icon}
               </svg>
               <span className="sr-only">{p.label}</span>
-              <PanelCount id={p.id} task={task} content={content} />
+              <PanelCount id={p.id} task={task} content={content} docCount={projectDocs.length} />
             </button>
           )
         })}
@@ -399,14 +412,24 @@ function TaskBody({ content }: { content: ContentResult }) {
   )
 }
 
-function PanelCount({ id, task, content }: { id: PanelId; task: Task; content: ContentResult }) {
+function PanelCount({
+  id,
+  task,
+  content,
+  docCount,
+}: {
+  id: PanelId
+  task: Task
+  content: ContentResult
+  docCount: number
+}) {
   const n =
     id === "comments"
       ? content.status === "ready"
         ? discussionComments(content.content).length
         : 0
       : id === "docs"
-        ? task.docIds.length
+        ? docCount
         : id === "dependencies"
           ? task.blockedBy.length + task.blocking.length
           : 0
@@ -423,13 +446,15 @@ function PanelBody({
   task,
   byId,
   content,
+  docs,
 }: {
   id: PanelId
   task: Task
   byId: Map<string, Task>
   content: ContentResult
+  docs: Doc[]
 }) {
-  const { workspace, today } = useData()
+  const { today, source } = useData()
 
   // Comments and the status history come from the comments, which load with the body.
   if ((id === "comments" || id === "history") && content.status !== "ready") {
@@ -461,13 +486,26 @@ function PanelBody({
       )
     }
     case "docs": {
-      const docs = task.docIds.map(d => workspace.docs.find(x => x.id === d)).filter(d => d !== undefined)
-      if (docs.length === 0) return <Muted>No linked docs.</Muted>
+      const projectId = task.projectId
+      if (!projectId) return <Muted>This task has no project, so no docs.</Muted>
+      if (docs.length === 0) return <Muted>No docs for this project.</Muted>
+      const linkClass =
+        "min-w-0 truncate rounded text-blue-700 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
       return (
         <ul className="space-y-2">
           {docs.map(d => (
             <li key={d.id} className="flex items-center justify-between gap-2">
-              <span className="truncate">{d.name}</span>
+              {source === "notion" ? (
+                <a href={notionPageUrl(d.id)} target="_blank" rel="noreferrer" className={linkClass}>
+                  {d.name}
+                  <span className="sr-only"> (opens in Notion)</span>
+                </a>
+              ) : (
+                // The demo has no Notion pages: the doc's row in the project's Docs tab instead.
+                <Link href={`${projectHref(projectId, "docs")}#${docAnchor(d.id)}`} className={linkClass}>
+                  {d.name}
+                </Link>
+              )}
               <DocTypeChip type={d.type} />
             </li>
           ))}
@@ -576,6 +614,33 @@ function PanelBody({
       )
     }
   }
+}
+
+/** Opens the task's page in Notion, in a new tab (Notion build only). */
+function OpenInNotion({ name, notionId }: { name: string; notionId: string }) {
+  return (
+    <a
+      href={notionPageUrl(notionId)}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`Open ${name} in Notion`}
+      title="Open in Notion"
+      className="rounded-md p-1.5 text-neutral-500 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+    >
+      <svg
+        aria-hidden
+        viewBox="0 0 16 16"
+        className="size-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3.5a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5h3.5" />
+      </svg>
+    </a>
+  )
 }
 
 /** A task inside the window: opens in the same window, without a new history entry. */

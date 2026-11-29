@@ -47,7 +47,6 @@ export function buildFixtures(today: string): Fixtures {
     description: [],
     checklist: [],
     comments: [],
-    docIds: [],
     lastEdited: at(-3, "10:00"),
     ...t,
   })
@@ -124,7 +123,6 @@ export function buildFixtures(today: string): Fixtures {
         comment(-3, "17:45", "Month grid works; bars overlap when two windows share a week. Stacking them for now."),
         comment(-1, "11:20", "Opened the PR. Print styles can move to a follow-up if needed.", "Notion Dashboard"),
       ],
-      docIds: ["d-garden-spec", "d-garden-log"],
       blocking: ["g4"],
       lastEdited: at(-1, "11:20"),
     }),
@@ -279,7 +277,6 @@ export function buildFixtures(today: string): Fixtures {
         { text: "Import report", checked: false },
       ],
       comments: [statusComment(-5, "14:00", "todo", "in progress")],
-      docIds: ["d-recipes-notes"],
       blocking: ["r2"],
     }),
     task({
@@ -331,7 +328,6 @@ export function buildFixtures(today: string): Fixtures {
       release: "R1.0",
       due: day(4),
       blockedBy: ["b2", "b3"],
-      docIds: ["d-bakery-plan"],
     }),
     task({
       id: "b2",

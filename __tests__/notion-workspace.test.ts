@@ -111,7 +111,6 @@ describe("mapTask", () => {
       blockingTruncated: false,
       branch: "feat/tomatoes",
       prLink: "https://github.com/example/garden/pull/1",
-      docIds: [],
       checklistProgress: null,
       lastEdited: toLocalISO(new Date("2026-11-28T10:04:00.000Z")),
     })

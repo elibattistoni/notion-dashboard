@@ -276,6 +276,37 @@ describe("Task window", () => {
     expect(screen.queryByRole("region", { name: "Comments" })).not.toBeInTheDocument()
   })
 
+  it("lists the project's docs under Linked docs, each linked to its row in the Docs tab in the demo", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    fireEvent.click(within(rail).getByRole("button", { name: /Linked docs/ }))
+    const panel = screen.getByRole("region", { name: "Linked docs" })
+    const links = within(panel).getAllByRole("link")
+    expect(links).toHaveLength(4)
+    expect(within(panel).getByRole("link", { name: "Planting calendar spec" })).toHaveAttribute(
+      "href",
+      "/project/docs?id=garden#doc-d-garden-spec",
+    )
+    // The demo has no Notion pages to open.
+    expect(screen.queryByRole("link", { name: /in Notion/ })).not.toBeInTheDocument()
+  })
+
+  it("links the task and its project's docs to Notion in the Notion build", async () => {
+    renderWithData(<TaskWindow taskId="g1" />, { ...createDemoSource(), kind: "notion" })
+    expect(await screen.findByRole("link", { name: "Open Planting calendar view in Notion" })).toHaveAttribute(
+      "href",
+      "https://app.notion.com/p/g1",
+    )
+    fireEvent.click(
+      within(screen.getByRole("toolbar", { name: "Side panels" })).getByRole("button", { name: /Linked docs/ }),
+    )
+    const doc = within(screen.getByRole("region", { name: "Linked docs" })).getByRole("link", {
+      name: "Planting calendar spec (opens in Notion)",
+    })
+    expect(doc).toHaveAttribute("href", "https://app.notion.com/p/dgardenspec") // dashes dropped, as in Notion URLs
+    expect(doc).toHaveAttribute("target", "_blank")
+  })
+
   it("moves focus into a panel just opened, and back to its toolbar button when closed from inside", async () => {
     renderWithData(<TaskWindow taskId="g1" />)
     const rail = await screen.findByRole("toolbar", { name: "Side panels" })

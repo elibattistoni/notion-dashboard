@@ -111,7 +111,6 @@ export function mapTask(page: PageLike): Task {
     branch: plainText(p.Branch?.rich_text) || null,
     prLink: p["PR link"]?.url || null,
     // Tasks have no Documents relation in Work Hub; linked docs come with the task detail work.
-    docIds: [],
     // Needs the page body (one request per task); left to the list work.
     checklistProgress: null,
     lastEdited: toLocalISO(new Date(page.last_edited_time)),

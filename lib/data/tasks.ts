@@ -8,6 +8,7 @@ import {
   type ChecklistItem,
   type ChecklistProgress,
   type Comment,
+  type Doc,
   type Priority,
   type Project,
   type Release,
@@ -217,4 +218,10 @@ export function groupByArea(projects: Project[]): AreaGroup[] {
     projects: projects.filter(p => p.area === area),
   }))
   return groups.filter(g => g.projects.length > 0)
+}
+
+/** A project's docs, most recently edited first (the Docs tab and the task window's Linked docs). */
+export function projectDocsOf(docs: Doc[], projectId: string | null): Doc[] {
+  if (projectId === null) return []
+  return docs.filter(d => d.projectId === projectId).sort((a, b) => b.lastEdited.localeCompare(a.lastEdited))
 }
