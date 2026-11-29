@@ -5,6 +5,7 @@ import { checklistOf, spanText } from "@/lib/data/tasks"
 import type { BodyBlock, Comment, RichSpan, TaskContent, TextBlockKind } from "@/lib/data/types"
 import { readWithNotion } from "./client"
 import { paceBlockRead, type Pacer } from "./pacing"
+import { withReadSignal } from "./read-signal"
 import { compactId, TASKS_DS } from "./ids"
 import { plainText } from "./workspace"
 
@@ -21,6 +22,13 @@ export const MAX_CHILD_LISTS = 12
 
 /** How deep nested blocks are read: 3 levels below the page's own blocks, then bodyTruncated. */
 export const MAX_DEPTH = 3
+
+/**
+ * Time for all nested reads of one load. The page, its blocks and its comments are already read and
+ * wait in the same response, so a slow Notion can't hold the whole window for minutes: past this,
+ * what was read shows and the body is marked incomplete.
+ */
+export const NESTED_BUDGET_MS = 8_000
 
 /** The parts of a rich text item this module reads. */
 export interface RichTextLike {
@@ -145,6 +153,16 @@ export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]
 
 type ChildList = (blockId: string) => Promise<Page<BlockLike>>
 
+/** `promise`, or a rejection as soon as `signal` aborts (a read that ignores the signal can't hold the loop). */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+  })
+}
+
 /**
  * The nested blocks of `top`, level by level, one read after the other at the pace of `pace`: at most
  * MAX_CHILD_LISTS reads and MAX_DEPTH levels, one page (100 blocks) per block. A read that fails (a
@@ -169,7 +187,9 @@ export async function loadChildren(
       if (requests >= MAX_CHILD_LISTS || signal?.aborted) return { children, truncated: true }
       requests++
       try {
-        const page = await pace(() => (signal?.aborted ? Promise.reject(signal.reason) : list(block.id)))
+        const page = await pace(() =>
+          signal?.aborted ? Promise.reject(signal.reason) : untilAborted(list(block.id), signal),
+        )
         children.set(block.id, page.results)
         if (page.has_more) truncated = true
         next.push(...page.results.filter(readsChildren))
@@ -247,14 +267,25 @@ export async function loadTaskContent(pageId: string, signal?: AbortSignal): Pro
   if (!page || !blocks || !comments) return null
   const top = blocks.items as BlockLike[]
   // loadChildren keeps what it could read, so an error there (even a 401) leaves the body partial.
-  const nested = await readWithNotion(notion =>
-    loadChildren(
-      top,
-      blockId =>
-        notion.blocks.children.list({ block_id: blockId, page_size: 100 }) as unknown as Promise<Page<BlockLike>>,
-      { signal },
-    ),
-  )
+  // The nested reads stop when the window closes (`signal`) or their time is up, in flight too.
+  const budget = new AbortController()
+  const timer = setTimeout(() => budget.abort(new Error("Nested reads took too long.")), NESTED_BUDGET_MS)
+  const stop = signal ? AbortSignal.any([signal, budget.signal]) : budget.signal
+  let nested: Awaited<ReturnType<typeof loadChildren>>
+  try {
+    nested = await readWithNotion(notion =>
+      withReadSignal(stop, () =>
+        loadChildren(
+          top,
+          blockId =>
+            notion.blocks.children.list({ block_id: blockId, page_size: 100 }) as unknown as Promise<Page<BlockLike>>,
+          { signal: stop },
+        ),
+      ),
+    )
+  } finally {
+    clearTimeout(timer)
+  }
   const body = mapBlocks(top, nested.children)
   return {
     body,

@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { Client } from "@notionhq/client"
 import { fetchWithDeadline, readWithNotion, resetNotion } from "@/lib/notion/client"
+import { withReadSignal } from "@/lib/notion/read-signal"
 import { statusOf } from "@/lib/notion/workspace"
 import { TASK_STATUS_PROPERTY_ID } from "@/lib/notion/ids"
 import { readNotionToken, resetTokenCache } from "@/lib/notion/token"
@@ -89,6 +90,19 @@ describe("fetchWithDeadline", () => {
     const started = Date.now()
     const response = await fetchWithDeadline(300)(url)
     await expect(response.text()).rejects.toThrow()
+    expect(Date.now() - started).toBeLessThan(2_000)
+  })
+
+  it("stops a request when the read signal aborts, and sends none once it has", async () => {
+    const controller = new AbortController()
+    const started = Date.now()
+    await withReadSignal(controller.signal, async () => {
+      const response = await fetchWithDeadline(10_000)(url)
+      setTimeout(() => controller.abort(), 100)
+      await expect(response.text()).rejects.toThrow()
+      // A later attempt in the same scope (e.g. the SDK's retry) fails before reaching the server.
+      await expect(fetchWithDeadline(10_000)(url)).rejects.toThrow()
+    })
     expect(Date.now() - started).toBeLessThan(2_000)
   })
 })

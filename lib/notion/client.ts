@@ -1,6 +1,7 @@
 import "server-only"
 import { Client } from "@notionhq/client"
 import { isUnauthorized } from "./errors"
+import { currentReadSignal } from "./read-signal"
 import { readNotionToken, resetTokenCache } from "./token"
 
 // Pinned API version: the R0.0 API test ran against it.
@@ -16,13 +17,13 @@ export const CLIENT_OPTIONS = {
 
 /**
  * A fetch whose deadline also covers reading the response body. (The SDK's timeoutMs only covers
- * waiting for the response headers; the body is read afterwards without a limit.)
+ * waiting for the response headers; the body is read afterwards without a limit.) Inside
+ * withReadSignal (read-signal.ts) the request also stops when that signal aborts.
  */
 export function fetchWithDeadline(ms: number): typeof fetch {
   return (input, init) => {
-    const deadline = AbortSignal.timeout(ms)
-    const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline
-    return fetch(input, { ...init, signal })
+    const signals = [AbortSignal.timeout(ms), init?.signal, currentReadSignal()].filter(s => s != null)
+    return fetch(input, { ...init, signal: AbortSignal.any(signals) })
   }
 }
 

@@ -10,6 +10,7 @@ import {
   MAX_CHILD_LISTS,
   MAX_DEPTH,
   MAX_PAGES,
+  NESTED_BUDGET_MS,
   safeHref,
   type BlockLike,
 } from "@/lib/notion/content"
@@ -38,6 +39,7 @@ jest.mock("@/lib/notion/client", () => ({ readWithNotion: jest.fn() }))
 jest.mock("@/lib/notion/pacing", () => ({
   ...jest.requireActual("@/lib/notion/pacing"),
   paceQuery: (call: () => Promise<unknown>) => call(),
+  paceBlockRead: (call: () => Promise<unknown>) => call(),
 }))
 const mockedRead = jest.mocked(readWithNotion) as unknown as jest.Mock<
   Promise<unknown>,
@@ -632,6 +634,34 @@ describe("loadTaskContent", () => {
     expect(content?.body[0]).toMatchObject({ kind: "todo", children: [{ kind: "todo", checked: true }] })
     expect(content?.checklist).toEqual([{ text: "Step", checked: false }])
     expect(content?.bodyTruncated).toBe(false)
+  })
+
+  it("returns what it read once the nested reads run out of time, comments included", async () => {
+    jest.useFakeTimers()
+    try {
+      const page = (results: unknown[]) => ({ results, has_more: false, next_cursor: null })
+      const blocks = jest.fn(
+        ({ block_id }: { block_id: string }) =>
+          block_id === compactId(ID(1))
+            ? Promise.resolve(
+                page([{ id: "t", type: "toggle", has_children: true, toggle: { rich_text: text("Slow") } }]),
+              )
+            : new Promise(() => {}), // Notion never answers
+      )
+      const notion = notionWith({ type: "data_source_id", data_source_id: TASKS_DS }, blocks)
+      notion.comments.list.mockResolvedValue(
+        page([{ id: ID(9), created_time: "2026-11-27T10:00:00.000Z", rich_text: text("Hi") }]),
+      )
+      mockedRead.mockImplementation(read => read(notion as never))
+      const loading = loadTaskContent(compactId(ID(1)))
+      await jest.advanceTimersByTimeAsync(NESTED_BUDGET_MS)
+      const content = await loading
+      expect(content?.bodyTruncated).toBe(true)
+      expect(content?.body).toMatchObject([{ kind: "toggle", children: [] }])
+      expect(content?.comments).toHaveLength(1)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it("answers null for a page that isn't a task, even when its other reads fail", async () => {
