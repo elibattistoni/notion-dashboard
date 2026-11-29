@@ -107,19 +107,47 @@ export const spanText = (spans: RichSpan[]) => spans.map(s => s.text).join("")
 /** A bare http(s) URL in text, up to the next space; trimUrlEnd then drops the punctuation after it. */
 const BARE_URL = /https?:\/\/[^\s<>"]+/g
 
+/** True when the URL's last character is a ")" or "]" that closes a bracket opened earlier in it. */
+function endsWithMatchedCloser(url: string): boolean {
+  const pairs: Record<string, string> = { ")": "(", "]": "[" }
+  const open: string[] = []
+  let lastMatched = false
+  for (const c of url) {
+    lastMatched = false
+    if (c === "(" || c === "[") open.push(c)
+    else if (c in pairs) {
+      // Brackets pair in order; an unmatched closer (e.g. "/)/") pairs with nothing.
+      if (open.at(-1) === pairs[c]) {
+        open.pop()
+        lastMatched = true
+      }
+    }
+  }
+  return lastMatched
+}
+
 /**
  * The URL without the sentence's punctuation at its end: ".", ",", quotes and the like, and a ")" or
  * "]" only when it closes nothing inside the URL (so ".../Guide_(software)" keeps its ")").
  */
 function trimUrlEnd(url: string): string {
-  const count = (c: string) => url.split(c).length - 1
   while (url.length > 0) {
     const last = url.at(-1) ?? ""
-    const unmatched = (last === ")" && count(")") > count("(")) || (last === "]" && count("]") > count("["))
-    if (!".,;:!?'\"".includes(last) && !unmatched) return url
+    const strayCloser = (last === ")" || last === "]") && !endsWithMatchedCloser(url)
+    if (!".,;:!?'\"".includes(last) && !strayCloser) return url
     url = url.slice(0, -1)
   }
   return url
+}
+
+/** An http(s) URL with a host, as the browser reads it. */
+function isWebUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname !== ""
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -133,7 +161,7 @@ export function linkify(spans: RichSpan[]): RichSpan[] {
     let last = 0
     for (const m of span.text.matchAll(BARE_URL)) {
       const url = trimUrlEnd(m[0])
-      if (url.length <= "https://".length) continue
+      if (!isWebUrl(url)) continue
       if (m.index > last) out.push({ ...span, text: span.text.slice(last, m.index) })
       out.push({ ...span, text: url, href: url })
       last = m.index + url.length

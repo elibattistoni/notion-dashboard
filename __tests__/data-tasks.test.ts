@@ -182,6 +182,16 @@ describe("linkify", () => {
     expect(linkify([{ text: "just https:// here" }])).toEqual([{ text: "just https:// here" }])
   })
 
+  it("pairs brackets in order and links short hosts", () => {
+    const url = "https://example.com/)/Guide_(software)"
+    expect(linkify([{ text: `${url}.` }])).toEqual([{ text: url, href: url }, { text: "." }])
+    expect(linkify([{ text: "on http://a now" }])).toEqual([
+      { text: "on " },
+      { text: "http://a", href: "http://a" },
+      { text: " now" },
+    ])
+  })
+
   it("keeps existing links, code and text without URLs as they are", () => {
     const spans = [
       { text: "https://a.test", href: "https://b.test" },
