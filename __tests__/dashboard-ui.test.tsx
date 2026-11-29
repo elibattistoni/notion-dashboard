@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { DependencyBadge } from "@/components/dashboard/TaskBits"
@@ -274,6 +274,27 @@ describe("Task window", () => {
 
     fireEvent.click(within(rail).getByRole("button", { name: /Comments/ }))
     expect(screen.queryByRole("region", { name: "Comments" })).not.toBeInTheDocument()
+  })
+
+  it("moves focus into a panel just opened, and back to its toolbar button when closed from inside", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    const button = within(rail).getByRole("button", { name: /GitHub/ })
+    button.focus()
+    fireEvent.click(button)
+    const panel = screen.getByRole("region", { name: "GitHub" })
+    await waitFor(() => expect(panel).toHaveFocus())
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Close GitHub" }))
+    await waitFor(() => expect(button).toHaveFocus())
+    expect(screen.queryByRole("region", { name: "GitHub" })).not.toBeInTheDocument()
+
+    // Closed from the toolbar: focus stays on the button.
+    const comments = within(rail).getByRole("button", { name: /Comments/ })
+    comments.focus()
+    fireEvent.click(comments)
+    await act(() => new Promise(r => requestAnimationFrame(r)))
+    expect(comments).toHaveFocus()
   })
 
   it("keeps the close button while loading; closing a task opened by URL replaces the URL", () => {

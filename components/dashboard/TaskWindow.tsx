@@ -73,6 +73,10 @@ const PANELS: { id: PanelId; label: string; icon: React.ReactNode }[] = [
 /** Below Tailwind's md breakpoint (48rem) the side panels stack under the description. */
 const NARROW = "(width < 48rem)"
 
+/** The ids of a side panel and of its toolbar button (one window is open at a time). */
+const panelId = (id: PanelId) => `panel-${id}`
+const panelButtonId = (id: PanelId) => `panel-button-${id}`
+
 export function TaskWindow({ taskId }: { taskId: string }) {
   const { workspace, status, today, error, reload } = useData()
   const content = useTaskContent(taskId)
@@ -85,13 +89,25 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   const project = workspace.projects.find(p => p.id === task?.projectId)
   const byId = new Map(workspace.tasks.map(t => [t.id, t]))
 
-  const toggle = (id: PanelId) => {
+  /**
+   * Opens or closes a side panel. The panels come before the toolbar in the DOM, so focus follows the
+   * change: into the panel just opened (Tab then walks its content), and back to the panel's toolbar
+   * button when it is closed from inside, where its own close button no longer exists.
+   * React has drawn the change by the next frame (a click's update is flushed at once).
+   */
+  const toggle = (id: PanelId, from: "toolbar" | "panel") => {
     const opening = !openPanels.includes(id)
     setOpenPanels(open => (open.includes(id) ? open.filter(p => p !== id) : [...open, id]))
-    // Below md the panels sit under the description, often out of view: scroll to the one just opened.
-    if (opening && window.matchMedia(NARROW).matches) {
-      requestAnimationFrame(() => document.getElementById(`panel-${id}`)?.scrollIntoView({ block: "start" }))
-    }
+    requestAnimationFrame(() => {
+      if (opening) {
+        const panel = document.getElementById(panelId(id))
+        // Below md the panels sit under the description, often out of view: scroll to the one just opened.
+        if (window.matchMedia(NARROW).matches) panel?.scrollIntoView({ block: "start" })
+        panel?.focus({ preventScroll: window.matchMedia(NARROW).matches })
+      } else if (from === "panel") {
+        document.getElementById(panelButtonId(id))?.focus()
+      }
+    })
   }
 
   const closeButton = (
@@ -245,16 +261,18 @@ export function TaskWindow({ taskId }: { taskId: string }) {
             {PANELS.filter(p => openPanels.includes(p.id)).map(p => (
               <section
                 key={p.id}
-                id={`panel-${p.id}`}
+                id={panelId(p.id)}
                 aria-label={p.label}
-                className="rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-900"
+                // Focusable from code only: opening the panel moves focus here (see toggle).
+                tabIndex={-1}
+                className="scroll-mt-3 rounded-lg border border-neutral-200 bg-white outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-900"
               >
                 <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
                   <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">{p.label}</h3>
                   <button
                     type="button"
-                    onClick={() => toggle(p.id)}
-                    className="rounded p-0.5 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    onClick={() => toggle(p.id, "panel")}
+                    className="rounded p-0.5 text-neutral-400 outline-none hover:text-neutral-700 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-neutral-200"
                     aria-label={`Close ${p.label}`}
                   >
                     <svg
@@ -289,10 +307,11 @@ export function TaskWindow({ taskId }: { taskId: string }) {
           return (
             <button
               key={p.id}
+              id={panelButtonId(p.id)}
               type="button"
-              onClick={() => toggle(p.id)}
+              onClick={() => toggle(p.id, "toolbar")}
               aria-pressed={active}
-              aria-controls={active ? `panel-${p.id}` : undefined}
+              aria-controls={active ? panelId(p.id) : undefined}
               title={p.label}
               className={`relative rounded-md p-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 active
