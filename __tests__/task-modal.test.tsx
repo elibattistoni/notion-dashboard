@@ -58,6 +58,13 @@ describe("links in the task window", () => {
 })
 
 describe("closing in a browser without the Navigation API (e.g. Safari before 26.2)", () => {
+  // The fallback's count lives in the module. The mocked router's back() fires no popstate, so two
+  // popstates start each test as a fresh tab: the first ends a close's pending Back, the second resets.
+  beforeEach(() => {
+    window.dispatchEvent(new PopStateEvent("popstate"))
+    window.dispatchEvent(new PopStateEvent("popstate"))
+  })
+
   const open = () =>
     render(
       <>
@@ -87,6 +94,28 @@ describe("closing in a browser without the Navigation API (e.g. Safari before 26
     expect(navigation.back).toHaveBeenCalledTimes(2)
     fireEvent.keyDown(document.body, { key: "Escape" })
     expect(navigation.replace).toHaveBeenCalledTimes(1)
+  })
+
+  it("replaces after the browser's own Back, which it can't follow, so Esc never leaves the dashboard", () => {
+    navigation.search = "task=t"
+    open()
+    fireEvent.click(screen.getByRole("link", { name: "Open" })) // a subtask on top
+    window.dispatchEvent(new PopStateEvent("popstate")) // the browser's Back
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(navigation.back).not.toHaveBeenCalled()
+    expect(navigation.replace).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the count across its own Back (the popstate a close causes)", () => {
+    navigation.search = "task=t"
+    open()
+    fireEvent.click(screen.getByRole("link", { name: "Open" }))
+    fireEvent.click(screen.getByRole("link", { name: "Open" }))
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    window.dispatchEvent(new PopStateEvent("popstate")) // caused by that close
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(navigation.back).toHaveBeenCalledTimes(2)
+    expect(navigation.replace).not.toHaveBeenCalled()
   })
 
   it("replaces after a shared link or a reload (no link was clicked)", () => {

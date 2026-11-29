@@ -31,11 +31,22 @@ const navigationApi = () => (typeof window === "undefined" ? undefined : window.
 
 /**
  * Fallback for browsers without the Navigation API (Safari before 26.2, older Firefox): how many task
- * links navigated this tab since the page was last shown without a task. onNavigate doesn't run for a
- * Cmd-click that opens a new tab. It can't see Back and Forward, so there a close after Forward
- * replaces the URL (the one case it gets wrong).
+ * links navigated this tab, each one entry on top of the last. onNavigate doesn't run for a Cmd-click
+ * that opens a new tab. The browser's own Back and Forward move through history without telling it
+ * where they landed, so they reset the count (see below): a close after them replaces the URL, which
+ * never leaves the dashboard, at the cost of closing stacked tasks all at once there.
  */
 let openedByLinkInThisTab = 0
+
+/** Set while our own close goes back, so the popstate that follows doesn't reset the count. */
+let closingBack = false
+
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    if (closingBack) closingBack = false
+    else openedByLinkInThisTab = 0
+  })
+}
 
 /**
  * True when the history entry before this one is the same page, with or without a task open: a link
@@ -65,8 +76,10 @@ export function useCloseTask(): () => void {
   return useCallback(() => {
     const goBack = navigationApi() ? previousEntryIsSamePage() : openedByLinkInThisTab > 0
     openedByLinkInThisTab = goBack ? Math.max(0, openedByLinkInThisTab - 1) : 0
-    if (goBack) router.back()
-    else router.replace(withTask(pathname, params, null), { scroll: false })
+    if (goBack) {
+      closingBack = !navigationApi()
+      router.back()
+    } else router.replace(withTask(pathname, params, null), { scroll: false })
   }, [router, pathname, params])
 }
 
