@@ -76,19 +76,48 @@ export interface Task {
   lastEdited: string
 }
 
+/** A run of text with one set of marks, as Notion splits rich text. */
+export interface RichSpan {
+  text: string
+  bold?: true
+  italic?: true
+  strikethrough?: true
+  underline?: true
+  code?: true
+  /** Only http(s) and mailto links; any other scheme is dropped and the text stays plain. */
+  href?: string
+}
+
+/** Blocks that hold text and may hold nested blocks (a list item's sub-items, a toggle's content). */
+export type TextBlockKind = "paragraph" | "quote" | "callout" | "bulleted" | "numbered" | "toggle"
+
+/**
+ * One block of a page body, in a shape both sources can produce. Nested blocks are read up to a fixed
+ * depth and request budget (see lib/notion/content.ts); what is past it sets bodyTruncated.
+ */
+export type BodyBlock =
+  | { kind: TextBlockKind; text: RichSpan[]; children: BodyBlock[] }
+  | { kind: "heading"; level: 1 | 2 | 3; text: RichSpan[]; children: BodyBlock[] }
+  | { kind: "todo"; text: RichSpan[]; checked: boolean; children: BodyBlock[] }
+  | { kind: "code"; code: string; language: string | null }
+  | { kind: "table"; columnHeader: boolean; rowHeader: boolean; rows: RichSpan[][][] }
+  | { kind: "divider" }
+  /** A block the dashboard doesn't draw (image, file, embed, sub-page…): a hint to open Notion. */
+  | { kind: "unsupported"; type: string }
+
 /**
  * What an open task window loads on its own: the page body and the page-level comments.
  * Separate from Task because Notion serves them in other requests, and because comments don't change
  * the page's Last edited, so the open window polls them by itself.
  */
 export interface TaskContent {
-  /** Text blocks of the page body, in order (paragraphs, headings, list items). */
-  description: string[]
-  /** The page's to-do blocks. */
+  /** The page body, in order, to-dos included. */
+  body: BodyBlock[]
+  /** The page's top-level to-do blocks (checklistOf(body)), for the checklist progress. */
   checklist: ChecklistItem[]
   /** Page-level comments, oldest first. "Status: a → b · …" comments feed the status history. */
   comments: Comment[]
-  /** True when the page has more blocks than a source reads (description and checklist are partial). */
+  /** True when the page has more blocks than a source reads (body and checklist are partial). */
   bodyTruncated: boolean
   /** True when the page has more comments than a source reads (comments and status history are partial). */
   commentsTruncated: boolean

@@ -34,7 +34,7 @@ describe("Notion source (browser side)", () => {
   })
   const answer = (status: number, body: unknown) =>
     jest.fn().mockResolvedValue({ ok: status < 400, status, json: () => Promise.resolve(body) })
-  const CONTENT = { description: [], checklist: [], comments: [], bodyTruncated: false, commentsTruncated: false }
+  const CONTENT = { body: [], checklist: [], comments: [], bodyTruncated: false, commentsTruncated: false }
 
   it("treats a successful answer it can't read, or of the wrong shape, as a failed load", async () => {
     // E.g. the response was cut off after the 200 headers.

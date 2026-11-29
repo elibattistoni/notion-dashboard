@@ -21,6 +21,7 @@ import type { Doc, Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
 import { docAnchor } from "./ProjectViews"
+import { PageBody } from "./PageBody"
 import { Skeleton } from "./Skeleton"
 import {
   ChecklistProgress,
@@ -376,37 +377,23 @@ function TaskBody({ content }: { content: ContentResult }) {
       </div>
     )
   }
-  const { description, checklist, bodyTruncated } = content.content
+  const { body, checklist, bodyTruncated } = content.content
+  const progress = checklistProgress(checklist)
   return (
     <>
       {bodyTruncated && <Truncated what="page" />}
-      {description.length > 0 ? (
-        <div className="max-w-prose space-y-3 text-sm leading-6">
-          {description.map((p, i) => (
-            <p key={i}>{p}</p>
-          ))}
+      {progress && (
+        <p className="mb-3 flex items-center gap-2 text-xs text-neutral-500">
+          {/* The chip says "Checklist" to assistive technology itself. */}
+          <span aria-hidden>Checklist</span> <ChecklistProgress progress={progress} />
+        </p>
+      )}
+      {body.length > 0 ? (
+        <div className="max-w-prose text-sm leading-6">
+          <PageBody blocks={body} />
         </div>
       ) : (
         <p className="text-sm text-neutral-400 italic">No description.</p>
-      )}
-
-      {checklist.length > 0 && (
-        <div className="mt-5">
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            Checklist <ChecklistProgress progress={checklistProgress(checklist)} />
-          </h3>
-          <ul className="mt-2 space-y-1.5">
-            {checklist.map((item, i) => (
-              <li key={i}>
-                {/* The label names the checkbox, so assistive technology reads text and state together. */}
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={item.checked} readOnly disabled className="size-4 accent-blue-600" />
-                  <span className={item.checked ? "text-neutral-500 line-through" : ""}>{item.text}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
     </>
   )

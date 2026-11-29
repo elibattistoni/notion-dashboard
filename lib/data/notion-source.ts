@@ -21,7 +21,7 @@ export function isWorkspace(v: unknown): v is Workspace {
 
 export function isTaskContent(v: unknown): v is TaskContent {
   return (
-    arrays(v, ["description", "checklist", "comments"]) &&
+    arrays(v, ["body", "checklist", "comments"]) &&
     typeof v.bodyTruncated === "boolean" &&
     typeof v.commentsTruncated === "boolean"
   )

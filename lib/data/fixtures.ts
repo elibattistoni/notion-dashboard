@@ -2,11 +2,18 @@
 // fixtures). Dates are relative to "today", so the overdue and due-soon lists always have rows.
 
 import { statusCommentText } from "./format"
-import { addDays, checklistProgress } from "./tasks"
-import type { Comment, Doc, Project, Task, TaskContent, Workspace } from "./types"
+import { addDays, checklistOf, checklistProgress } from "./tasks"
+import type { BodyBlock, ChecklistItem, Comment, Doc, Project, RichSpan, Task, TaskContent, Workspace } from "./types"
 
-/** A task as written below: properties and content together, split by buildFixtures. */
-type FixtureTask = Omit<Task, "checklistProgress"> & Omit<TaskContent, "bodyTruncated" | "commentsTruncated">
+/**
+ * A task as written below: properties and content together, split by buildFixtures. Most tasks give
+ * their body as plain paragraphs and a checklist (drawn in that order); a task can give a full `body`.
+ */
+type FixtureTask = Omit<Task, "checklistProgress"> &
+  Pick<TaskContent, "comments"> & { description: string[]; checklist: ChecklistItem[]; body?: BodyBlock[] }
+
+/** Plain text as rich text. */
+const plain = (text: string): RichSpan[] => [{ text }]
 
 export interface Fixtures {
   workspace: Workspace
@@ -107,16 +114,45 @@ export function buildFixtures(today: string): Fixtures {
       start: at(-4, "09:10"),
       branch: "feat/planting-calendar",
       prLink: "https://github.com/example/garden-planner/pull/14",
-      description: [
-        "Show each plant's sowing and harvest windows on a month grid, so the next two weeks of work are visible at a glance.",
-        "Data comes from the plant catalogue; frost dates come from the user's settings.",
-      ],
-      checklist: [
-        { text: "Month grid layout", checked: true },
-        { text: "Sowing and harvest bars", checked: true },
-        { text: "Frost date markers", checked: true },
-        { text: "Empty state for a new garden", checked: false },
-        { text: "Print styles", checked: false },
+      // A full body, so the demo shows every kind of block the task window draws.
+      body: [
+        {
+          kind: "paragraph",
+          text: [
+            { text: "Show each plant's " },
+            { text: "sowing and harvest windows", bold: true },
+            { text: " on a month grid, so the next two weeks of work are visible at a glance." },
+          ],
+          children: [],
+        },
+        { kind: "heading", level: 2, text: plain("Data"), children: [] },
+        {
+          kind: "bulleted",
+          text: [{ text: "Plants from the " }, { text: "plant catalogue", href: "https://example.com/catalogue" }],
+          children: [{ kind: "bulleted", text: plain("Sowing and harvest months per variety"), children: [] }],
+        },
+        {
+          kind: "bulleted",
+          text: [{ text: "Frost dates from " }, { text: "settings.frost", code: true }],
+          children: [],
+        },
+        {
+          kind: "table",
+          columnHeader: true,
+          rowHeader: false,
+          rows: [
+            [plain("Window"), plain("Colour")],
+            [plain("Sowing"), plain("Green")],
+            [plain("Harvest"), plain("Amber")],
+          ],
+        },
+        { kind: "heading", level: 2, text: plain("Steps"), children: [] },
+        { kind: "todo", text: plain("Month grid layout"), checked: true, children: [] },
+        { kind: "todo", text: plain("Sowing and harvest bars"), checked: true, children: [] },
+        { kind: "todo", text: plain("Frost date markers"), checked: true, children: [] },
+        { kind: "todo", text: plain("Empty state for a new garden"), checked: false, children: [] },
+        { kind: "todo", text: plain("Print styles"), checked: false, children: [] },
+        { kind: "code", code: "const weeks = monthGrid(year, month)", language: "typescript" },
       ],
       comments: [
         statusComment(-4, "09:10", "todo", "in progress"),
@@ -426,8 +462,13 @@ export function buildFixtures(today: string): Fixtures {
   ]
 
   const contents: Record<string, TaskContent> = {}
-  const rows = tasks.map(({ description, checklist, comments, ...props }): Task => {
-    contents[props.id] = { description, checklist, comments, bodyTruncated: false, commentsTruncated: false }
+  const rows = tasks.map(({ description, checklist: items, body: fullBody, comments, ...props }): Task => {
+    const body: BodyBlock[] = fullBody ?? [
+      ...description.map((p): BodyBlock => ({ kind: "paragraph", text: plain(p), children: [] })),
+      ...items.map((c): BodyBlock => ({ kind: "todo", text: plain(c.text), checked: c.checked, children: [] })),
+    ]
+    const checklist = checklistOf(body)
+    contents[props.id] = { body, checklist, comments, bodyTruncated: false, commentsTruncated: false }
     return { ...props, checklistProgress: checklistProgress(checklist) }
   })
   return { workspace: { projects, tasks: rows, docs }, contents }

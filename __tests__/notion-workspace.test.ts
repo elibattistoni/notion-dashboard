@@ -1,7 +1,18 @@
 /** @jest-environment node */
 import { APIErrorCode, APIResponseError } from "@notionhq/client"
 import { readWithNotion } from "@/lib/notion/client"
-import { isTaskPage, loadTaskContent, mapBlocks, mapComments, MAX_PAGES } from "@/lib/notion/content"
+import {
+  isTaskPage,
+  loadChildren,
+  loadTaskContent,
+  mapBlocks,
+  mapComments,
+  MAX_CHILD_LISTS,
+  MAX_DEPTH,
+  MAX_PAGES,
+  safeHref,
+  type BlockLike,
+} from "@/lib/notion/content"
 import { compactId, DOCUMENTS_DS, isCompactId, TASK_STATUS_PROPERTY_ID, TASKS_DS } from "@/lib/notion/ids"
 import { createPacer, QUERY_INTERVAL_MS, type Pacer } from "@/lib/notion/pacing"
 import { notionErrorResponse } from "@/lib/notion/api"
@@ -296,23 +307,103 @@ describe("relations with more than 25 entries", () => {
 })
 
 describe("task content", () => {
-  it("takes text blocks as the description and to-dos as the checklist", () => {
+  it("maps each block kind, leaving out empty paragraphs", () => {
     expect(
       mapBlocks([
-        { type: "paragraph", paragraph: { rich_text: text("Water at dawn.") } },
-        { type: "heading_2", heading_2: { rich_text: text("Steps") } },
-        { type: "to_do", to_do: { rich_text: text("Buy a hose"), checked: true } },
-        { type: "to_do", to_do: { rich_text: text("Fix the tap"), checked: false } },
-        { type: "paragraph", paragraph: { rich_text: [] } },
-        { type: "image", image: {} },
+        { id: "1", type: "paragraph", paragraph: { rich_text: text("Water at dawn.") } },
+        { id: "2", type: "heading_2", heading_2: { rich_text: text("Steps") } },
+        { id: "3", type: "to_do", to_do: { rich_text: text("Buy a hose"), checked: true } },
+        { id: "4", type: "numbered_list_item", numbered_list_item: { rich_text: text("First") } },
+        { id: "5", type: "paragraph", paragraph: { rich_text: [] } },
+        { id: "6", type: "code", code: { rich_text: text("npm test"), language: "shell" } },
+        { id: "7", type: "divider", divider: {} },
+        { id: "8", type: "image", image: {} },
       ]),
-    ).toEqual({
-      description: ["Water at dawn.", "Steps"],
-      checklist: [
-        { text: "Buy a hose", checked: true },
-        { text: "Fix the tap", checked: false },
+    ).toEqual([
+      { kind: "paragraph", text: [{ text: "Water at dawn." }], children: [] },
+      { kind: "heading", level: 2, text: [{ text: "Steps" }], children: [] },
+      { kind: "todo", text: [{ text: "Buy a hose" }], checked: true, children: [] },
+      { kind: "numbered", text: [{ text: "First" }], children: [] },
+      { kind: "code", code: "npm test", language: "shell" },
+      { kind: "divider" },
+      { kind: "unsupported", type: "image" },
+    ])
+  })
+
+  it("keeps marks and safe links on rich text", () => {
+    const [block] = mapBlocks([
+      {
+        id: "1",
+        type: "paragraph",
+        paragraph: {
+          rich_text: [
+            { plain_text: "bold", annotations: { bold: true, italic: false } },
+            { plain_text: "link", href: "https://example.com/a" },
+            { plain_text: "page", href: "/0123456789abcdef0123456789abcdef" },
+            { plain_text: "evil", href: "javascript:alert(1)" },
+          ],
+        },
+      },
+    ])
+    expect(block).toEqual({
+      kind: "paragraph",
+      text: [
+        { text: "bold", bold: true },
+        { text: "link", href: "https://example.com/a" },
+        { text: "page", href: "https://app.notion.com/0123456789abcdef0123456789abcdef" },
+        { text: "evil" },
       ],
+      children: [],
     })
+  })
+
+  it("allows only http(s) and mailto links", () => {
+    expect(safeHref("mailto:someone@example.com")).toBe("mailto:someone@example.com")
+    expect(safeHref("data:text/html,<p>x</p>")).toBeUndefined()
+    expect(safeHref(" JavaScript:alert(1)")).toBeUndefined()
+    expect(safeHref(null)).toBeUndefined()
+  })
+
+  it("nests children under their block and reads table rows as cells", () => {
+    const children = new Map<string, BlockLike[]>([
+      ["list", [{ id: "sub", type: "bulleted_list_item", bulleted_list_item: { rich_text: text("Sub") } }]],
+      [
+        "table",
+        [
+          { id: "r1", type: "table_row", table_row: { cells: [text("Name"), text("Size")] } },
+          { id: "r2", type: "table_row", table_row: { cells: [text("Bed A"), []] } },
+        ],
+      ],
+    ])
+    expect(
+      mapBlocks(
+        [
+          {
+            id: "list",
+            type: "bulleted_list_item",
+            has_children: true,
+            bulleted_list_item: { rich_text: text("Top") },
+          },
+          { id: "table", type: "table", has_children: true, table: { has_column_header: true, has_row_header: false } },
+        ],
+        children,
+      ),
+    ).toEqual([
+      {
+        kind: "bulleted",
+        text: [{ text: "Top" }],
+        children: [{ kind: "bulleted", text: [{ text: "Sub" }], children: [] }],
+      },
+      {
+        kind: "table",
+        columnHeader: true,
+        rowHeader: false,
+        rows: [
+          [[{ text: "Name" }], [{ text: "Size" }]],
+          [[{ text: "Bed A" }], []],
+        ],
+      },
+    ])
   })
 
   it("orders comments oldest first, with the author's display name", () => {
@@ -480,7 +571,7 @@ describe("loadTaskContent", () => {
       read(notionWith({ type: "data_source_id", data_source_id: TASKS_DS }) as never),
     )
     expect(await loadTaskContent(compactId(ID(1)))).toEqual({
-      description: [],
+      body: [],
       checklist: [],
       comments: [],
       bodyTruncated: false,
@@ -499,7 +590,7 @@ describe("loadTaskContent", () => {
 
   it("stops after 5 pages of blocks and says the body is incomplete", async () => {
     const blocks = jest.fn().mockResolvedValue({
-      results: [{ type: "paragraph", paragraph: { rich_text: text("More") } }],
+      results: [{ id: "p", type: "paragraph", paragraph: { rich_text: text("More") } }],
       has_more: true,
       next_cursor: "next",
     })
@@ -509,7 +600,24 @@ describe("loadTaskContent", () => {
     const content = await loadTaskContent(compactId(ID(1)))
     expect(blocks).toHaveBeenCalledTimes(MAX_PAGES)
     expect(content).toMatchObject({ bodyTruncated: true, commentsTruncated: false })
-    expect(content?.description).toHaveLength(MAX_PAGES)
+    expect(content?.body).toHaveLength(MAX_PAGES)
+  })
+
+  it("reads nested blocks and counts the nested to-dos out of the checklist", async () => {
+    const page = (results: unknown[]) => ({ results, has_more: false, next_cursor: null })
+    const blocks = jest.fn(async ({ block_id }: { block_id: string }) =>
+      block_id === compactId(ID(1))
+        ? page([{ id: "todo", type: "to_do", has_children: true, to_do: { rich_text: text("Step"), checked: false } }])
+        : page([{ id: "sub", type: "to_do", to_do: { rich_text: text("Sub-step"), checked: true } }]),
+    )
+    mockedRead.mockImplementation(read =>
+      read(notionWith({ type: "data_source_id", data_source_id: TASKS_DS }, blocks) as never),
+    )
+    const content = await loadTaskContent(compactId(ID(1)))
+    expect(blocks).toHaveBeenCalledTimes(2)
+    expect(content?.body[0]).toMatchObject({ kind: "todo", children: [{ kind: "todo", checked: true }] })
+    expect(content?.checklist).toEqual([{ text: "Step", checked: false }])
+    expect(content?.bodyTruncated).toBe(false)
   })
 
   it("answers null for a page that isn't a task, even when its other reads fail", async () => {
@@ -531,5 +639,43 @@ describe("loadTaskContent", () => {
   it("isTaskPage accepts the data source ID with or without dashes", () => {
     expect(isTaskPage({ parent: { type: "data_source_id", data_source_id: compactId(TASKS_DS) } })).toBe(true)
     expect(isTaskPage({})).toBe(false)
+  })
+})
+
+describe("loadChildren", () => {
+  const parent = (id: string): BlockLike => ({
+    id,
+    type: "toggle",
+    has_children: true,
+    toggle: { rich_text: text(id) },
+  })
+
+  it("stops at MAX_CHILD_LISTS requests and says the body is incomplete", async () => {
+    const list = jest.fn(async () => ({ results: [], has_more: false, next_cursor: null }))
+    const top = Array.from({ length: MAX_CHILD_LISTS + 2 }, (_, i) => parent(`b${i}`))
+    const { children, truncated } = await loadChildren(top, list)
+    expect(list).toHaveBeenCalledTimes(MAX_CHILD_LISTS)
+    expect(children.size).toBe(MAX_CHILD_LISTS)
+    expect(truncated).toBe(true)
+  })
+
+  it("reads MAX_DEPTH levels below the page, then says the body is incomplete", async () => {
+    let n = 0
+    const list = jest.fn(async () => ({ results: [parent(`c${++n}`)], has_more: false, next_cursor: null }))
+    const { truncated } = await loadChildren([parent("top")], list)
+    expect(list).toHaveBeenCalledTimes(MAX_DEPTH)
+    expect(truncated).toBe(true)
+  })
+
+  it("reads nothing for blocks without children, and flags a list with more than one page", async () => {
+    const list = jest.fn(async () => ({ results: [], has_more: true, next_cursor: "x" }))
+    expect(await loadChildren([{ id: "p", type: "paragraph", paragraph: {} }], list)).toEqual({
+      children: new Map(),
+      truncated: false,
+    })
+    expect((await loadChildren([parent("t")], list)).truncated).toBe(true)
+    // Sub-pages and columns aren't drawn, so their children aren't read.
+    await loadChildren([{ id: "c", type: "child_page", has_children: true, child_page: {} }], list)
+    expect(list).toHaveBeenCalledTimes(1)
   })
 })

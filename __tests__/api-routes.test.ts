@@ -25,7 +25,13 @@ describe("GET /api/tasks/[taskId]/content", () => {
   })
 
   it("returns a task's content, never cached", async () => {
-    const content = { description: ["a"], checklist: [], comments: [], bodyTruncated: false, commentsTruncated: false }
+    const content = {
+      body: [{ kind: "divider" as const }],
+      checklist: [],
+      comments: [],
+      bodyTruncated: false,
+      commentsTruncated: false,
+    }
     mockContent.mockResolvedValue(content)
     const res = await call("00000000000040008000000000000001")
     expect(res.status).toBe(200)

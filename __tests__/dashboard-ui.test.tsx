@@ -342,6 +342,40 @@ describe("Task window", () => {
     expect(screen.getByRole("checkbox", { name: "Print styles" })).not.toBeChecked()
   })
 
+  it("draws the page body: headings, nested lists, a table, code and links", async () => {
+    renderWithData(<TaskWindow taskId="g1" />)
+    const body = within(await screen.findByRole("region", { name: "Description" }))
+    // A Notion heading 2 is an h4: the window's title is the h2, the page's headings start at h3.
+    expect(await body.findByRole("heading", { level: 4, name: "Data" })).toBeInTheDocument()
+    expect(body.getByText("sowing and harvest windows").tagName).toBe("STRONG")
+    // The sub-item sits in a list inside the first item.
+    const items = body.getAllByRole("listitem")
+    const sub = body.getByText("Sowing and harvest months per variety")
+    expect(items[0]).toContainElement(sub)
+    expect(body.getByRole("columnheader", { name: "Window" })).toBeInTheDocument()
+    expect(body.getByRole("cell", { name: "Amber" })).toBeInTheDocument()
+    expect(body.getByText("const weeks = monthGrid(year, month)").tagName).toBe("CODE")
+    const link = body.getByRole("link", { name: "plant catalogue" })
+    expect(link).toHaveAttribute("href", "https://example.com/catalogue")
+    expect(link).toHaveAttribute("rel", "noreferrer")
+    expect(body.getByText("3/5")).toBeInTheDocument()
+  })
+
+  it("names a block it doesn't draw and says the body is incomplete when Notion had more", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        body: [{ kind: "unsupported", type: "image" }],
+        bodyTruncated: true,
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByText(/An image isn't shown here/)).toBeInTheDocument()
+    expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
+  })
+
   it("still shows the properties when the body fails to load", async () => {
     const source: DataSource = {
       ...createDemoSource(),

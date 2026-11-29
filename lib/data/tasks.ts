@@ -5,6 +5,7 @@ import {
   AREAS,
   PRIORITIES,
   type Area,
+  type BodyBlock,
   type ChecklistItem,
   type ChecklistProgress,
   type Comment,
@@ -12,6 +13,7 @@ import {
   type Priority,
   type Project,
   type Release,
+  type RichSpan,
   type Status,
   type Tag,
   type Task,
@@ -97,6 +99,16 @@ export function statusCounts(tasks: Task[]): { status: Status; count: number }[]
 export function checklistProgress(checklist: ChecklistItem[]): ChecklistProgress | null {
   if (checklist.length === 0) return null
   return { done: checklist.filter(c => c.checked).length, total: checklist.length }
+}
+
+/** The plain text of a run of rich text. */
+export const spanText = (spans: RichSpan[]) => spans.map(s => s.text).join("")
+
+/** The body's top-level to-dos, as the checklist (nested to-dos are sub-steps of a step, not counted). */
+export function checklistOf(body: BodyBlock[]): ChecklistItem[] {
+  return body.flatMap(b =>
+    b.kind === "todo" && spanText(b.text) ? [{ text: spanText(b.text), checked: b.checked }] : [],
+  )
 }
 
 export interface ListFilters {

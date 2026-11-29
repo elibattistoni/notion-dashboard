@@ -1,23 +1,42 @@
 import "server-only"
 import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
-import type { ChecklistItem, Comment, TaskContent } from "@/lib/data/types"
+import { checklistOf, spanText } from "@/lib/data/tasks"
+import type { BodyBlock, Comment, RichSpan, TaskContent, TextBlockKind } from "@/lib/data/types"
 import { readWithNotion } from "./client"
 import { compactId, TASKS_DS } from "./ids"
 import { plainText } from "./workspace"
 
-// A task's page body and page-level comments: 3 requests for a typical task (page, blocks, comments).
-// Only top-level text blocks are read; nested blocks, rich formatting and block comments are left to
-// the task detail work (block comments need one request per block, see the R0.0 API findings).
+// A task's page body and page-level comments: 3 requests for a typical task (page, blocks, comments),
+// plus one per block with nested content (list sub-items, toggles, table rows), within a fixed budget.
+// Block comments are not read: they need one request per block (see the R0.0 API findings).
 
 /** Upper bound on requests per list (100 items each), so a huge page can't make one window load run for long. */
 export const MAX_PAGES = 5
 
+/** Upper bound on the requests for nested blocks per window load (one per block with children). */
+export const MAX_CHILD_LISTS = 12
+
+/** How deep nested blocks are read: 3 levels below the page's own blocks, then bodyTruncated. */
+export const MAX_DEPTH = 3
+
+/** Nested lists read at the same time, so a page with many tables doesn't burst past the rate limit. */
+const CHILD_CONCURRENCY = 3
+
 type RichText = { plain_text: string }[]
+
+/** The parts of a rich text item this module reads. */
+export interface RichTextLike {
+  plain_text: string
+  href?: string | null
+  annotations?: Partial<Record<"bold" | "italic" | "strikethrough" | "underline" | "code", boolean>>
+}
 
 /** The parts of a block this module reads. */
 export interface BlockLike {
+  id: string
   type: string
+  has_children?: boolean
   [type: string]: unknown
 }
 
@@ -29,31 +48,133 @@ export interface CommentLike {
   display_name?: { resolved_name: string | null }
 }
 
-const TEXT_BLOCKS = new Set([
-  "paragraph",
-  "heading_1",
-  "heading_2",
-  "heading_3",
-  "bulleted_list_item",
-  "numbered_list_item",
-  "quote",
-  "callout",
-  "toggle",
-])
+const TEXT_KINDS: Record<string, TextBlockKind> = {
+  paragraph: "paragraph",
+  quote: "quote",
+  callout: "callout",
+  bulleted_list_item: "bulleted",
+  numbered_list_item: "numbered",
+  toggle: "toggle",
+}
+const HEADINGS: Record<string, 1 | 2 | 3> = { heading_1: 1, heading_2: 2, heading_3: 3 }
 
-export function mapBlocks(blocks: BlockLike[]): Pick<TaskContent, "description" | "checklist"> {
-  const description: string[] = []
-  const checklist: ChecklistItem[] = []
-  for (const block of blocks) {
-    const value = block[block.type] as { rich_text?: RichText; checked?: boolean } | undefined
-    const text = plainText(value?.rich_text)
-    if (block.type === "to_do") {
-      if (text) checklist.push({ text, checked: value?.checked === true })
-    } else if (TEXT_BLOCKS.has(block.type) && text) {
-      description.push(text)
-    }
+/** Blocks whose nested blocks the body shows, so their children are read. */
+export function readsChildren(block: BlockLike): boolean {
+  if (!block.has_children) return false
+  return block.type in TEXT_KINDS || block.type in HEADINGS || block.type === "to_do" || block.type === "table"
+}
+
+/** Base for the relative links Notion puts on mentions of other pages. */
+const NOTION_ORIGIN = "https://app.notion.com"
+
+/** An http(s) or mailto URL, or undefined: no javascript:, data: or other schemes reach an href. */
+export function safeHref(href: string | null | undefined): string | undefined {
+  if (!href) return undefined
+  try {
+    const url = new URL(href, NOTION_ORIGIN)
+    return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : undefined
+  } catch {
+    return undefined
   }
-  return { description, checklist }
+}
+
+export function mapRichText(items: RichTextLike[] | undefined): RichSpan[] {
+  return (items ?? []).flatMap((item): RichSpan[] => {
+    if (!item.plain_text) return []
+    const span: RichSpan = { text: item.plain_text }
+    const a = item.annotations ?? {}
+    if (a.bold) span.bold = true
+    if (a.italic) span.italic = true
+    if (a.strikethrough) span.strikethrough = true
+    if (a.underline) span.underline = true
+    if (a.code) span.code = true
+    const href = safeHref(item.href)
+    if (href) span.href = href
+    return [span]
+  })
+}
+
+/**
+ * The page body from its blocks; `children` holds the nested blocks read for a block id (see
+ * readsChildren). Empty paragraphs are left out, as Notion's blank lines carry nothing.
+ */
+export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]> = new Map()): BodyBlock[] {
+  return blocks.flatMap((block): BodyBlock[] => {
+    const value = (block[block.type] ?? {}) as {
+      rich_text?: RichTextLike[]
+      checked?: boolean
+      language?: string
+      has_column_header?: boolean
+      has_row_header?: boolean
+    }
+    const nested = () => mapBlocks(children.get(block.id) ?? [], children)
+    const text = mapRichText(value.rich_text)
+    if (block.type in TEXT_KINDS) {
+      const kids = nested()
+      if (text.length === 0 && kids.length === 0) return []
+      return [{ kind: TEXT_KINDS[block.type], text, children: kids }]
+    }
+    if (block.type in HEADINGS) return [{ kind: "heading", level: HEADINGS[block.type], text, children: nested() }]
+    switch (block.type) {
+      case "to_do":
+        return [{ kind: "todo", text, checked: value.checked === true, children: nested() }]
+      case "code":
+        return [{ kind: "code", code: spanText(text), language: value.language || null }]
+      case "divider":
+        return [{ kind: "divider" }]
+      case "table": {
+        const rows = (children.get(block.id) ?? []).flatMap(row => {
+          const cells = (row.table_row as { cells?: RichTextLike[][] } | undefined)?.cells
+          return row.type === "table_row" && cells ? [cells.map(mapRichText)] : []
+        })
+        return [
+          {
+            kind: "table",
+            columnHeader: value.has_column_header === true,
+            rowHeader: value.has_row_header === true,
+            rows,
+          },
+        ]
+      }
+      default:
+        return [{ kind: "unsupported", type: block.type }]
+    }
+  })
+}
+
+type ChildList = (blockId: string) => Promise<Page<BlockLike>>
+
+/**
+ * The nested blocks of `top`, level by level, at most MAX_CHILD_LISTS requests and MAX_DEPTH levels,
+ * one page (100 blocks) per block. `truncated` says something was left unread.
+ */
+export async function loadChildren(
+  top: BlockLike[],
+  list: ChildList,
+): Promise<{ children: Map<string, BlockLike[]>; truncated: boolean }> {
+  const children = new Map<string, BlockLike[]>()
+  let truncated = false
+  let requests = 0
+  let level = top.filter(readsChildren)
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth >= MAX_DEPTH) return { children, truncated: true }
+    const next: BlockLike[] = []
+    for (let i = 0; i < level.length; i += CHILD_CONCURRENCY) {
+      const wanted = level.slice(i, i + CHILD_CONCURRENCY)
+      const batch = wanted.slice(0, MAX_CHILD_LISTS - requests)
+      if (batch.length < wanted.length) truncated = true
+      if (batch.length === 0) return { children, truncated }
+      requests += batch.length
+      const pages = await Promise.all(batch.map(b => list(b.id)))
+      pages.forEach((page, j) => {
+        children.set(batch[j].id, page.results)
+        if (page.has_more) truncated = true
+        next.push(...page.results.filter(readsChildren))
+      })
+    }
+    level = next
+  }
+  return { children, truncated }
 }
 
 export function mapComments(comments: CommentLike[]): Comment[] {
@@ -118,10 +239,20 @@ export async function loadTaskContent(pageId: string): Promise<TaskContent | nul
     return [page, await reads[0], await reads[1]] as const
   })
   if (!page || !blocks || !comments) return null
+  const top = blocks.items as BlockLike[]
+  const nested = await readWithNotion(notion =>
+    loadChildren(
+      top,
+      blockId =>
+        notion.blocks.children.list({ block_id: blockId, page_size: 100 }) as unknown as Promise<Page<BlockLike>>,
+    ),
+  )
+  const body = mapBlocks(top, nested.children)
   return {
-    ...mapBlocks(blocks.items as BlockLike[]),
+    body,
+    checklist: checklistOf(body),
     comments: mapComments(comments.items as CommentLike[]),
-    bodyTruncated: blocks.truncated,
+    bodyTruncated: blocks.truncated || nested.truncated,
     commentsTruncated: comments.truncated,
   }
 }

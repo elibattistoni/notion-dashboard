@@ -87,6 +87,10 @@ CI runs the same checks on every pull request (the smoke check right after the b
 - `lib/data/`: the data model, the data-source interface, the demo source and the pure task logic; `lib/notion/`: server-only Notion reads.
 - `spikes/`, `scripts/`: standalone Node scripts (R0.0 API test, one-time data migration), each with its own `package.json`. They are not part of the app's checks. The migration (`scripts/history-to-comments`) ran once on 27 Nov 2026; its `apply` command is disabled, so it can't run again.
 
+## Reading a task's page
+
+The task window loads the page body and comments on its own (`lib/notion/content.ts`): 3 requests for a typical task (page check, blocks, comments), plus one per block with nested content (list sub-items, toggles, table rows). Nested blocks are read at most 3 levels deep and with at most 12 extra requests per load, 3 at a time. Past either limit, or past 5 pages of top-level blocks, the window says the page is incomplete and points to Notion. Images, files, embeds, sub-pages and columns aren't drawn: a line says what's missing. Links keep only `http(s)` and `mailto` URLs; Notion's relative page links become `app.notion.com` URLs.
+
 ## Known limitations (R0.0)
 
 - The dashboard UI is a prototype with made-up data; only the home page reads Notion (the latest edited task).
