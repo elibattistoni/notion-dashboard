@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
-import { Dashboard, pieSlices } from "@/components/dashboard/Dashboard"
+import { arcPath, Dashboard, pieSlices } from "@/components/dashboard/Dashboard"
 import { DocsList, ProjectHeader } from "@/components/dashboard/ProjectViews"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
@@ -203,6 +203,15 @@ describe("Status chart", () => {
     expect(screen.getByTestId("ring-merged")).toBeInTheDocument()
     fireEvent.click(slice)
     expect(screen.queryByTestId("ring-merged")).not.toBeInTheDocument()
+  })
+
+  it("draws each slice as its own open arc, the last one ending where the first starts", () => {
+    // A quarter from the top (0) and the last slice ending on the full turn (1): no closing join.
+    expect(arcPath(60, 0, 0.25)).toBe("M 140.000 80.000 A 60 60 0 0 1 80.000 140.000")
+    expect(arcPath(60, 0.98, 1)).toMatch(/^M [\d. ]+ A 60 60 0 0 1 140\.000 80\.000$/)
+    expect(arcPath(60, 0, 0.75)).toContain(" 0 1 1 ") // more than half a turn: the large arc
+    // A single status fills the whole ring: two half arcs.
+    expect(arcPath(60, 0, 1)).toBe("M 140.000 80.000 A 60 60 0 1 1 20.000 80.000 A 60 60 0 1 1 140.000 80.000")
   })
 
   it("uses the theme's retired colour for the slice", async () => {

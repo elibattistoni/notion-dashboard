@@ -291,7 +291,26 @@ export function pieSlices<S extends string>(
 }
 
 /**
- * Donut chart drawn with stroke-dasharray (no chart library). Clicking a slice selects its status.
+ * An arc of the circle of radius `r` around the chart's centre, from `start` to `end` (fractions of a
+ * turn, 0 at 3 o'clock, clockwise; the chart's group turns it so 0 is at 12 o'clock). A full turn is
+ * two half arcs: one SVG arc can't start and end at the same point.
+ * Each slice is its own open path: a dash on one shared circle that reaches the circle's start
+ * (12 o'clock) gets the corner of the circle's closing join drawn on it (a pointed notch in Chrome).
+ */
+export function arcPath(r: number, start: number, end: number): string {
+  const point = (t: number) => {
+    const a = 2 * Math.PI * t
+    return `${(80 + r * Math.cos(a)).toFixed(3)} ${(80 + r * Math.sin(a)).toFixed(3)}`
+  }
+  if (end - start >= 1 - 1e-9) {
+    return `M ${point(start)} A ${r} ${r} 0 1 1 ${point(start + 0.5)} A ${r} ${r} 0 1 1 ${point(start)}`
+  }
+  const large = end - start > 0.5 ? 1 : 0
+  return `M ${point(start)} A ${r} ${r} 0 ${large} 1 ${point(end)}`
+}
+
+/**
+ * Donut chart drawn as one SVG arc per status (no chart library). Clicking a slice selects its status.
  * The legend next to it is the keyboard-accessible control.
  */
 export function StatusPie({
@@ -306,8 +325,8 @@ export function StatusPie({
   const total = counts.reduce((n, c) => n + c.count, 0)
   const slices = pieSlices(counts, CIRCUMFERENCE, MIN_SLICE)
   const ring = slices.find(s => s.status === selected)
-  // The ring's circle is longer than the donut's: scale the arc so it spans the same angle.
-  const ringScale = RING_RADIUS / RADIUS
+  const turn = (s: { offset: number; length: number }) =>
+    [s.offset / CIRCUMFERENCE, (s.offset + s.length) / CIRCUMFERENCE] as const
 
   return (
     <svg viewBox="0 0 160 160" className="size-60 shrink-0" role="img" aria-label={`${total} tasks by status`}>
@@ -315,17 +334,13 @@ export function StatusPie({
         {slices.map(s => {
           const isSelected = selected === s.status
           return (
-            <circle
+            <path
               key={s.status}
               data-testid={`slice-${s.status}`}
-              cx="80"
-              cy="80"
-              r={RADIUS}
+              d={arcPath(RADIUS, ...turn(s))}
               fill="none"
               stroke={STATUS_STYLE[s.status].chart}
               strokeWidth={STROKE}
-              strokeDasharray={`${s.length} ${CIRCUMFERENCE - s.length}`}
-              strokeDashoffset={-s.offset}
               opacity={selected && !isSelected ? 0.35 : 1}
               className="cursor-pointer transition-opacity"
               style={{ pointerEvents: "stroke" }}
@@ -333,22 +348,18 @@ export function StatusPie({
             >
               {/* One string: several text children in <title> break hydration. */}
               <title>{`${s.status}: ${s.count}`}</title>
-            </circle>
+            </path>
           )
         })}
         {ring && (
-          <circle
+          <path
             data-testid={`ring-${ring.status}`}
             aria-hidden
-            cx="80"
-            cy="80"
-            r={RING_RADIUS}
+            d={arcPath(RING_RADIUS, ...turn(ring))}
             fill="none"
             stroke={STATUS_STYLE[ring.status].chart}
             strokeWidth={2.5}
             strokeLinecap="round"
-            strokeDasharray={`${ring.length * ringScale} ${CIRCUMFERENCE * ringScale - ring.length * ringScale}`}
-            strokeDashoffset={-ring.offset * ringScale}
             style={{ pointerEvents: "none" }}
           />
         )}
