@@ -161,10 +161,11 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
 function Table({ block }: { block: Extract<BodyBlock, { kind: "table" }> }) {
   const [head, ...rest] = block.rows
   const body = block.columnHeader ? rest : block.rows
-  const cell = "border border-neutral-200 px-2 py-1 text-left align-top dark:border-neutral-700"
+  // The outer border and its rounded corners are on the wrapper; cells draw only the inner lines.
+  const cell = "border-r border-b border-neutral-200 px-2 py-1 text-left align-top dark:border-neutral-700"
   return (
-    <div className="overflow-x-auto">
-      <table className="border-collapse text-sm">
+    <div className="w-fit max-w-full overflow-x-auto rounded-md border border-neutral-200 dark:border-neutral-700">
+      <table className="border-collapse text-sm [&_tbody_tr:last-child>*]:border-b-0 [&_tr>*:last-child]:border-r-0">
         {block.columnHeader && head && (
           <thead className="bg-neutral-50 dark:bg-neutral-800/60">
             <tr>
@@ -202,7 +203,8 @@ function Table({ block }: { block: Extract<BodyBlock, { kind: "table" }> }) {
 export function Rich({ spans }: { spans: RichSpan[] }) {
   return spans.map((s, i) => {
     let node: React.ReactNode = s.text
-    if (s.code) node = <code className="rounded bg-neutral-100 px-1 text-[0.85em] dark:bg-neutral-800">{node}</code>
+    if (s.code)
+      node = <code className="rounded bg-neutral-100 px-1.5 py-0.5 text-[0.85em] dark:bg-neutral-800">{node}</code>
     if (s.bold) node = <strong className="font-semibold">{node}</strong>
     if (s.italic) node = <em>{node}</em>
     if (s.strikethrough) node = <s>{node}</s>
