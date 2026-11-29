@@ -104,8 +104,23 @@ export function checklistProgress(checklist: ChecklistItem[]): ChecklistProgress
 /** The plain text of a run of rich text. */
 export const spanText = (spans: RichSpan[]) => spans.map(s => s.text).join("")
 
-/** A bare http(s) URL in text; trailing punctuation (".", ",", ")") stays outside the link. */
-const BARE_URL = /https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'"]/g
+/** A bare http(s) URL in text, up to the next space; trimUrlEnd then drops the punctuation after it. */
+const BARE_URL = /https?:\/\/[^\s<>"]+/g
+
+/**
+ * The URL without the sentence's punctuation at its end: ".", ",", quotes and the like, and a ")" or
+ * "]" only when it closes nothing inside the URL (so ".../Guide_(software)" keeps its ")").
+ */
+function trimUrlEnd(url: string): string {
+  const count = (c: string) => url.split(c).length - 1
+  while (url.length > 0) {
+    const last = url.at(-1) ?? ""
+    const unmatched = (last === ")" && count(")") > count("(")) || (last === "]" && count("]") > count("["))
+    if (!".,;:!?'\"".includes(last) && !unmatched) return url
+    url = url.slice(0, -1)
+  }
+  return url
+}
 
 /**
  * The spans with bare URLs turned into links, as Notion shows them. Migrated comments carry URLs as
@@ -117,9 +132,11 @@ export function linkify(spans: RichSpan[]): RichSpan[] {
     const out: RichSpan[] = []
     let last = 0
     for (const m of span.text.matchAll(BARE_URL)) {
+      const url = trimUrlEnd(m[0])
+      if (url.length <= "https://".length) continue
       if (m.index > last) out.push({ ...span, text: span.text.slice(last, m.index) })
-      out.push({ ...span, text: m[0], href: m[0] })
-      last = m.index + m[0].length
+      out.push({ ...span, text: url, href: url })
+      last = m.index + url.length
     }
     if (out.length === 0) return [span]
     if (last < span.text.length) out.push({ ...span, text: span.text.slice(last) })

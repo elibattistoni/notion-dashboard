@@ -361,6 +361,31 @@ describe("Task window", () => {
     expect(body.getByText("3/5")).toBeInTheDocument()
   })
 
+  it("draws a toggle heading folded, its content opening under it", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        body: [
+          {
+            kind: "heading",
+            level: 1,
+            text: [{ text: "Implementation notes" }],
+            toggleable: true,
+            children: [{ kind: "paragraph", text: [{ text: "Hidden at first" }], children: [] }],
+          },
+        ],
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    const heading = await screen.findByRole("heading", { level: 3, name: "Implementation notes" })
+    const details = heading.closest("details")
+    expect(details).not.toBeNull()
+    expect(details).not.toHaveAttribute("open")
+    expect(details).toContainElement(screen.getByText("Hidden at first"))
+  })
+
   it("names a block it doesn't draw and says the body is incomplete when Notion had more", async () => {
     const demo = createDemoSource()
     const source: DataSource = {

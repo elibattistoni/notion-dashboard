@@ -330,6 +330,18 @@ describe("task content", () => {
     ])
   })
 
+  it("marks Notion toggle headings, so they draw folded", () => {
+    expect(
+      mapBlocks([
+        { id: "1", type: "heading_3", heading_3: { rich_text: text("Notes"), is_toggleable: true } },
+        { id: "2", type: "heading_3", heading_3: { rich_text: text("Plain"), is_toggleable: false } },
+      ]),
+    ).toEqual([
+      { kind: "heading", level: 3, text: [{ text: "Notes" }], children: [], toggleable: true },
+      { kind: "heading", level: 3, text: [{ text: "Plain" }], children: [] },
+    ])
+  })
+
   it("keeps marks and safe links on rich text", () => {
     const [block] = mapBlocks([
       {

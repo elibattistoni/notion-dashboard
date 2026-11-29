@@ -103,6 +103,7 @@ export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]
       language?: string
       has_column_header?: boolean
       has_row_header?: boolean
+      is_toggleable?: boolean
     }
     const nested = () => mapBlocks(children.get(block.id) ?? [], children)
     const text = mapRichText(value.rich_text)
@@ -111,7 +112,10 @@ export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]
       if (text.length === 0 && kids.length === 0) return []
       return [{ kind: TEXT_KINDS[block.type], text, children: kids }]
     }
-    if (block.type in HEADINGS) return [{ kind: "heading", level: HEADINGS[block.type], text, children: nested() }]
+    if (block.type in HEADINGS) {
+      const heading: BodyBlock = { kind: "heading", level: HEADINGS[block.type], text, children: nested() }
+      return [value.is_toggleable ? { ...heading, toggleable: true } : heading]
+    }
     switch (block.type) {
       case "to_do":
         return [{ kind: "todo", text, checked: value.checked === true, children: nested() }]

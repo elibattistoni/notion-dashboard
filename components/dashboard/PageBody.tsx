@@ -94,6 +94,19 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
     case "heading": {
       // The window's title is the h2, so the page's own headings start at h3.
       const H = (["h3", "h4", "h5"] as const)[block.level - 1]
+      if (block.toggleable) {
+        // Folded like in Notion: the heading is the summary, its children open under it.
+        return (
+          <details>
+            <summary className="cursor-pointer rounded pt-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+              <H className={`inline ${HEADING_CLASS[block.level]}`}>
+                <Rich spans={block.text} />
+              </H>
+            </summary>
+            <Nested blocks={block.children} />
+          </details>
+        )
+      }
       return (
         <>
           <H className={`pt-2 ${HEADING_CLASS[block.level]}`}>

@@ -171,6 +171,17 @@ describe("linkify", () => {
     ])
   })
 
+  it("keeps a ) that closes a ( inside the URL, and drops the sentence's punctuation", () => {
+    expect(linkify([{ text: "See https://example.com/Guide_(software). Or (https://a.test/x_(y))!" }])).toEqual([
+      { text: "See " },
+      { text: "https://example.com/Guide_(software)", href: "https://example.com/Guide_(software)" },
+      { text: ". Or (" },
+      { text: "https://a.test/x_(y)", href: "https://a.test/x_(y)" },
+      { text: ")!" },
+    ])
+    expect(linkify([{ text: "just https:// here" }])).toEqual([{ text: "just https:// here" }])
+  })
+
   it("keeps existing links, code and text without URLs as they are", () => {
     const spans = [
       { text: "https://a.test", href: "https://b.test" },

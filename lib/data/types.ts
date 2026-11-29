@@ -100,7 +100,8 @@ export type TextBlockKind = "paragraph" | "quote" | "callout" | "bulleted" | "nu
  */
 export type BodyBlock =
   | { kind: TextBlockKind; text: RichSpan[]; children: BodyBlock[] }
-  | { kind: "heading"; level: 1 | 2 | 3; text: RichSpan[]; children: BodyBlock[] }
+  /** toggleable: a Notion toggle heading, folded with its children under it. */
+  | { kind: "heading"; level: 1 | 2 | 3; text: RichSpan[]; children: BodyBlock[]; toggleable?: true }
   | { kind: "todo"; text: RichSpan[]; checked: boolean; children: BodyBlock[] }
   | { kind: "code"; code: string; language: string | null }
   | { kind: "table"; columnHeader: boolean; rowHeader: boolean; rows: RichSpan[][][] }
