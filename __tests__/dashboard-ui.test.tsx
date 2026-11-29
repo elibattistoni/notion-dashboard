@@ -4,7 +4,7 @@ import { Modal } from "@/components/dashboard/Modal"
 import { DependencyBadge } from "@/components/dashboard/TaskBits"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { AppShell } from "@/components/dashboard/Shell"
-import { previousEntryIsPageWithoutTask } from "@/components/dashboard/TaskLink"
+import { previousEntryIsSamePage } from "@/components/dashboard/TaskLink"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { createDemoSource } from "@/lib/data/demo-source"
@@ -529,30 +529,35 @@ describe("Modal", () => {
 })
 
 describe("closing the task modal: back or replace", () => {
-  it("goes back only to the same page without a task", () => {
+  it("goes back to the same page without a task", () => {
     stubHistory("/", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    expect(previousEntryIsSamePage()).toBe(true)
     // Parameter order doesn't matter.
     stubHistory("/project?id=a&x=1", "/project?x=1&task=t&id=a")
-    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    expect(previousEntryIsSamePage()).toBe(true)
   })
 
-  it("replaces after a shared link, from another page, or after another task", () => {
+  it("goes back to the task that opened this one (a subtask or dependency on top)", () => {
+    stubHistory("/project?id=a", "/project?id=a&task=s", "/project?id=a&task=t")
+    expect(previousEntryIsSamePage()).toBe(true)
+  })
+
+  it("replaces after a shared link or when another page is before", () => {
     stubHistory("/?task=t") // first entry of the tab
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    expect(previousEntryIsSamePage()).toBe(false)
     stubHistory("/project?id=a", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
-    stubHistory("/?task=s", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    expect(previousEntryIsSamePage()).toBe(false)
+    stubHistory("/project?id=a&task=s", "/?task=t")
+    expect(previousEntryIsSamePage()).toBe(false)
   })
 
   it("stays right after closing and pressing Forward (the entry before is still the page)", () => {
     // Open by link: [/, /?task=t]. Close goes back to /. Forward returns to /?task=t: same entries.
     stubHistory("/", "/?task=t")
-    expect(previousEntryIsPageWithoutTask()).toBe(true)
+    expect(previousEntryIsSamePage()).toBe(true)
   })
 
   it("replaces when the browser has no Navigation API", () => {
-    expect(previousEntryIsPageWithoutTask()).toBe(false)
+    expect(previousEntryIsSamePage()).toBe(false)
   })
 })

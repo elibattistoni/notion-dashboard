@@ -209,7 +209,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                 {parent && (
                   <>
                     {" / "}
-                    <TaskLink taskId={parent.id} replace className="hover:underline">
+                    <TaskLink taskId={parent.id} className="hover:underline">
                       {parent.name}
                     </TaskLink>
                   </>
@@ -630,12 +630,11 @@ function OpenInNotion({ name, notionId }: { name: string; notionId: string }) {
   )
 }
 
-/** A task inside the window: opens in the same window, without a new history entry. */
+/** A task inside the window: opens on top of this one, which × and Esc show again (see TaskLink). */
 function TaskRef({ task, today, compact = false }: { task: Task; today?: string | null; compact?: boolean }) {
   return (
     <TaskLink
       taskId={task.id}
-      replace
       className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 ${compact ? "" : "px-3 py-2"}`}
     >
       <StatusPill status={task.status} />

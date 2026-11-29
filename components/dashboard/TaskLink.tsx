@@ -30,52 +30,57 @@ function pageOf(href: string): URL {
 const navigationApi = () => (typeof window === "undefined" ? undefined : window.navigation)
 
 /**
- * Fallback for browsers without the Navigation API (Safari before 26.2, older Firefox): set when a
- * task link navigated this tab. onNavigate doesn't run for a Cmd-click that opens a new tab. It can't
- * see Back and Forward, so there a close after Forward replaces the URL (the one case it gets wrong).
+ * Fallback for browsers without the Navigation API (Safari before 26.2, older Firefox): how many task
+ * links navigated this tab since the page was last shown without a task. onNavigate doesn't run for a
+ * Cmd-click that opens a new tab. It can't see Back and Forward, so there a close after Forward
+ * replaces the URL (the one case it gets wrong).
  */
-let openedByLinkInThisTab = false
+let openedByLinkInThisTab = 0
 
 /**
- * True when the history entry before this one is the same page without a task open, i.e. a link in
- * this tab opened the modal. Read from the browser's history (Navigation API), not remembered, so it
- * stays right after Back, Forward and reloads, and a Cmd-click that opened a new tab changes nothing.
- * False without the Navigation API (useCloseTask then uses the fallback above).
+ * True when the history entry before this one is the same page, with or without a task open: a link
+ * in this tab opened this task, from the page or from the task before it (a subtask, a dependency).
+ * Closing then goes back to it, so tasks opened from inside the window close one at a time, like
+ * windows stacked on each other. Read from the browser's history (Navigation API), not remembered, so
+ * it stays right after Back, Forward and reloads, and a Cmd-click that opened a new tab changes
+ * nothing. False without the Navigation API (useCloseTask then uses the fallback above).
  */
-export function previousEntryIsPageWithoutTask(): boolean {
+export function previousEntryIsSamePage(): boolean {
   const nav = navigationApi()
   const current = nav?.currentEntry
   if (!nav || !current?.url || current.index < 1) return false
   const previous = nav.entries()[current.index - 1]
-  if (!previous?.url || new URL(previous.url).searchParams.has(TASK_PARAM)) return false
+  if (!previous?.url) return false
   return pageOf(previous.url).href === pageOf(current.url).href
 }
 
-/** Closes the modal: back to the page that opened it, or the same page without ?task. */
+/**
+ * Closes the open task: back to the task or page that opened it, or the same page without ?task when
+ * nothing in this tab did (a shared link, a reload).
+ */
 export function useCloseTask(): () => void {
   const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
   return useCallback(() => {
-    const goBack = navigationApi() ? previousEntryIsPageWithoutTask() : openedByLinkInThisTab
-    openedByLinkInThisTab = false
+    const goBack = navigationApi() ? previousEntryIsSamePage() : openedByLinkInThisTab > 0
+    openedByLinkInThisTab = goBack ? Math.max(0, openedByLinkInThisTab - 1) : 0
     if (goBack) router.back()
     else router.replace(withTask(pathname, params, null), { scroll: false })
   }, [router, pathname, params])
 }
 
 /**
- * A link that opens a task in the modal. `replace` (used inside the modal) swaps the open task without
- * a new history entry, so ×, Esc and the backdrop always return to the page that opened the modal.
+ * A link that opens a task in the modal, as a new history entry. From inside the window (a subtask, a
+ * dependency, the parent) the new task goes on top: ×, Esc and the backdrop close it and show the task
+ * that opened it again (see useCloseTask).
  */
 export function TaskLink({
   taskId,
-  replace = false,
   className,
   children,
 }: {
   taskId: string
-  replace?: boolean
   className?: string
   children: React.ReactNode
 }) {
@@ -83,11 +88,10 @@ export function TaskLink({
   return (
     <Link
       href={href}
-      replace={replace}
       scroll={false}
       className={className}
       onNavigate={() => {
-        if (!replace) openedByLinkInThisTab = true
+        openedByLinkInThisTab++
       }}
     >
       {children}

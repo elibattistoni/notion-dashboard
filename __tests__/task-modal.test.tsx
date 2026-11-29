@@ -41,13 +41,13 @@ jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data")
 beforeEach(() => navigation.reset())
 
 describe("links in the task window", () => {
-  it("open a task in the same window and replace the history entry, so closing returns to the opener", async () => {
+  it("open a task on top with a new history entry, so closing it shows the task that opened it", async () => {
     navigation.pathname = "/project"
     navigation.search = "id=garden&task=g1"
     renderWithData(<TaskWindow taskId="g1" />)
     const link = await screen.findByRole("link", { name: /Month grid component/ })
     expect(link).toHaveAttribute("href", "/project?id=garden&task=g1a")
-    expect(link).toHaveAttribute("data-replace", "true")
+    expect(link).toHaveAttribute("data-replace", "false")
   })
 
   it("link the project to its page, which closes the modal", async () => {
@@ -75,6 +75,18 @@ describe("closing in a browser without the Navigation API (e.g. Safari before 26
     fireEvent.keyDown(document.body, { key: "Escape" })
     expect(navigation.back).toHaveBeenCalledTimes(1)
     expect(navigation.replace).not.toHaveBeenCalled()
+  })
+
+  it("goes back once per task link, then replaces (two tasks stacked, closed one at a time)", () => {
+    navigation.search = "task=t"
+    open()
+    fireEvent.click(screen.getByRole("link", { name: "Open" }))
+    fireEvent.click(screen.getByRole("link", { name: "Open" }))
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(navigation.back).toHaveBeenCalledTimes(2)
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(navigation.replace).toHaveBeenCalledTimes(1)
   })
 
   it("replaces after a shared link or a reload (no link was clicked)", () => {
