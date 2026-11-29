@@ -1,0 +1,125 @@
+import { act, screen } from "@testing-library/react"
+import { useData } from "@/components/dashboard/DataProvider"
+import { UpdatedIndicator } from "@/components/dashboard/Shell"
+import { POLL_MS } from "@/lib/data/polling"
+import { DataSourceError, type DataSource } from "@/lib/data/source"
+import type { Workspace } from "@/lib/data/types"
+import { renderWithData } from "@/test/render-with-data"
+
+jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
+
+beforeEach(() => jest.useFakeTimers())
+afterEach(() => jest.useRealTimers())
+
+// Made-up rows (AGENTS.md: no real Notion content in tests).
+const workspace = (status: "todo" | "in progress"): Workspace => ({
+  projects: [{ id: "p1", name: "Garden", area: null, type: null }],
+  tasks: [
+    {
+      id: "t1",
+      name: "Sow tomatoes",
+      projectId: "p1",
+      status,
+      priority: null,
+      type: "task",
+      release: null,
+      tags: [],
+      due: null,
+      start: null,
+      completed: null,
+      parentId: null,
+      blockedBy: [],
+      blocking: [],
+      blockedByTruncated: false,
+      blockingTruncated: false,
+      branch: null,
+      prLink: null,
+      checklistProgress: null,
+      lastEdited: "2026-11-29T20:00:00",
+    },
+  ],
+  docs: [],
+})
+
+const source = (loadWorkspace: jest.Mock): DataSource => ({ kind: "notion", loadWorkspace, loadTaskContent: jest.fn() })
+
+/** What the views read, plus every workspace object they were handed. */
+const seen: Workspace[] = []
+function Probe() {
+  const { status, workspace } = useData()
+  if (!seen.includes(workspace)) seen.push(workspace)
+  return (
+    <p data-testid="probe">
+      {status}: {workspace.tasks.map(t => t.status).join(",")}
+    </p>
+  )
+}
+
+const tick = () => act(() => jest.advanceTimersByTimeAsync(POLL_MS))
+
+describe("live updates", () => {
+  beforeEach(() => (seen.length = 0))
+
+  it("brings a change made in Notion into the open view, without showing a loading state", async () => {
+    const load = jest.fn().mockResolvedValueOnce(workspace("todo")).mockResolvedValue(workspace("in progress"))
+    renderWithData(<Probe />, source(load))
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
+
+    await tick()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
+    expect(screen.getByTestId("probe")).not.toHaveTextContent("loading")
+  })
+
+  it("keeps the same workspace object when a check brings nothing new", async () => {
+    const load = jest.fn().mockImplementation(async () => workspace("todo"))
+    renderWithData(<Probe />, source(load))
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    await tick()
+    await tick()
+    expect(load).toHaveBeenCalledTimes(3)
+    // The empty placeholder before the first load, then one workspace for all three checks.
+    expect(seen).toHaveLength(2)
+  })
+
+  it("keeps the data when a later check fails, says so, and recovers by itself", async () => {
+    const load = jest
+      .fn()
+      .mockResolvedValueOnce(workspace("todo"))
+      .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
+      .mockResolvedValue(workspace("in progress"))
+    renderWithData(
+      <>
+        <UpdatedIndicator />
+        <Probe />
+      </>,
+      source(load),
+    )
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole("status")).toHaveTextContent("Updated just now")
+
+    await tick()
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Updated just now · Couldn't update: Notion returned an error (rate_limited).",
+    )
+
+    // After a failure the next check waits twice as long.
+    await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 2))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
+    expect(screen.getByRole("status")).not.toHaveTextContent("Couldn't update")
+  })
+
+  it("recovers from a failed first load without a click", async () => {
+    const load = jest
+      .fn()
+      .mockRejectedValueOnce(new DataSourceError("Couldn't reach the local server. Is it still running?"))
+      .mockResolvedValue(workspace("todo"))
+    renderWithData(<Probe />, source(load))
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(screen.getByTestId("probe")).toHaveTextContent("error")
+    await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 2))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
+  })
+})

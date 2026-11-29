@@ -180,8 +180,12 @@ export function Sidebar() {
   )
 }
 
+/**
+ * When the data was last checked. Green right after a check; amber with the reason when the latest
+ * check failed, while the older data stays on screen and the next check is already scheduled.
+ */
 export function UpdatedIndicator() {
-  const { lastSync, status, source } = useData()
+  const { lastSync, status, source, refreshError } = useData()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 15_000)
@@ -199,10 +203,16 @@ export function UpdatedIndicator() {
   }
   // A load newer than the last tick reads as "just now" right away.
   const label = relativeTime(lastSync, Math.max(now, lastSync))
+  const dot = refreshError ? "bg-amber-500" : label === "just now" ? "bg-green-500" : "bg-neutral-300"
   return (
-    <p className="flex items-center gap-2 text-xs text-neutral-500" role="status" aria-live="polite">
-      <span aria-hidden className={`size-2 rounded-full ${label === "just now" ? "bg-green-500" : "bg-neutral-300"}`} />
-      Updated {label}
+    <p className="flex items-start gap-2 text-xs text-neutral-500" role="status" aria-live="polite">
+      <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full ${dot}`} />
+      <span>
+        Updated {label}
+        {refreshError && (
+          <span className="text-amber-700 dark:text-amber-400"> · Couldn&apos;t update: {refreshError}</span>
+        )}
+      </span>
     </p>
   )
 }
