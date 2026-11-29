@@ -7,7 +7,8 @@ import type { BodyBlock, RichSpan } from "@/lib/data/types"
 
 export function PageBody({ blocks }: { blocks: BodyBlock[] }) {
   return (
-    <div className="space-y-3">
+    // Long URLs break anywhere instead of running out of the window.
+    <div className="space-y-3 wrap-break-word">
       {groupLists(blocks).map((g, i) => (
         <Group key={i} group={g} />
       ))}

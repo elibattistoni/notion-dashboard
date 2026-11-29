@@ -466,7 +466,8 @@ function PanelBody({
                 <span className="font-medium text-neutral-700 dark:text-neutral-300">{c.author}</span> ·{" "}
                 {formatDateTime(c.created)}
               </p>
-              <p className="mt-0.5 leading-5">{c.text}</p>
+              {/* Long URLs break anywhere instead of running out of the panel. */}
+              <p className="mt-0.5 leading-5 whitespace-pre-line wrap-break-word">{c.text}</p>
             </li>
           ))}
         </ol>
