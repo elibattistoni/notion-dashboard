@@ -508,7 +508,7 @@ function PanelBody({
     case "dependencies": {
       const blockers = task.blockedBy.map(d => byId.get(d)).filter(t => t !== undefined)
       const blocking = task.blocking.map(d => byId.get(d)).filter(t => t !== undefined)
-      const partial = task.dependenciesTruncated && (
+      const partial = (task.blockedByTruncated || task.blockingTruncated) && (
         <p role="note" className="text-xs text-amber-700 dark:text-amber-400">
           Notion returned only part of this task&apos;s dependencies, so this list may be incomplete. Open the task in
           Notion for the full list.
@@ -525,6 +525,9 @@ function PanelBody({
                 Blocked by{" "}
                 {stillBlocked ? (
                   <span className="font-medium text-red-700 dark:text-red-400">(still blocked)</span>
+                ) : task.blockedByTruncated ? (
+                  // The known blockers are done, but one Notion didn't return may still be open.
+                  <span>(status unknown)</span>
                 ) : (
                   <span>(all done)</span>
                 )}

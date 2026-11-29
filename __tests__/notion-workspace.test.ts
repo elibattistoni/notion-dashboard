@@ -9,7 +9,7 @@ import { NotionTokenError } from "@/lib/notion/token"
 import {
   completeRelations,
   loadWorkspace,
-  MAX_RELATION_PAGES,
+  MAX_RELATION_REQUESTS,
   readRelation,
   localDate,
   mapDoc,
@@ -106,7 +106,8 @@ describe("mapTask", () => {
       parentId: compactId(ID(3)),
       blockedBy: [compactId(ID(4)), compactId(ID(5))],
       blocking: [compactId(ID(6))],
-      dependenciesTruncated: false,
+      blockedByTruncated: false,
+      blockingTruncated: false,
       branch: "feat/tomatoes",
       prLink: "https://github.com/example/garden/pull/1",
       docIds: [],
@@ -202,6 +203,7 @@ describe("relations with more than 25 entries", () => {
     has_more: next !== null,
     next_cursor: next,
   })
+  const instant = <T>(call: () => Promise<T>) => call()
   const clientWith = (retrieve: jest.Mock) =>
     ({ pages: { properties: { retrieve } } }) as unknown as Parameters<typeof readRelation>[0]
   const cutOff = (...ids: number[]) => ({ ...rel(...ids), id: BLOCKED_BY_ID, has_more: true })
@@ -224,11 +226,25 @@ describe("relations with more than 25 entries", () => {
     })
   })
 
-  it("gives up (null) on an error or after MAX_RELATION_PAGES requests", async () => {
+  it("gives up (null) on an error or after MAX_RELATION_REQUESTS requests", async () => {
     expect(await readRelation(clientWith(jest.fn().mockRejectedValue(new Error("timeout"))), ID(9), "x")).toBeNull()
     const endless = jest.fn().mockResolvedValue(list(items(1), "more"))
     expect(await readRelation(clientWith(endless), ID(9), "x")).toBeNull()
-    expect(endless).toHaveBeenCalledTimes(MAX_RELATION_PAGES)
+    expect(endless).toHaveBeenCalledTimes(MAX_RELATION_REQUESTS)
+  })
+
+  it("throws a 401, so readWithNotion can renew the token", async () => {
+    const unauthorized = Object.assign(new Error("API token is invalid."), { code: "unauthorized" })
+    const retrieve = jest.fn().mockRejectedValue(unauthorized)
+    await expect(readRelation(clientWith(retrieve), ID(9), "x", instant)).rejects.toBe(unauthorized)
+  })
+
+  it("shares one request budget across every long relation of a load", async () => {
+    const pages = [1, 2, 3, 4].map(i => ({ ...taskPage({ "Blocked by": cutOff(i) }), id: ID(10 + i) }))
+    const retrieve = jest.fn().mockResolvedValue(list(items(5, 6), null))
+    await completeRelations(clientWith(retrieve), pages, instant, { left: 3 })
+    expect(retrieve).toHaveBeenCalledTimes(3)
+    expect(pages.map(p => mapTask(p).blockedByTruncated)).toEqual([false, false, false, true])
   })
 
   it("completes only cut-off relations, and marks the task when the rest can't be read", async () => {
@@ -246,12 +262,13 @@ describe("relations with more than 25 entries", () => {
     const a = mapTask(full)
     expect(a.blockedBy).toEqual([1, 5, 6].map(i => compactId(ID(i))))
     expect(a.blocking).toEqual([compactId(ID(2))])
-    expect(a.dependenciesTruncated).toBe(false)
+    expect(a.blockedByTruncated).toBe(false)
 
     const b = mapTask(failing)
     expect(b.blocking).toEqual([compactId(ID(3))]) // the first entries stay
-    expect(b.dependenciesTruncated).toBe(true)
-    expect(mapTask(untouched).dependenciesTruncated).toBe(false)
+    expect(b.blockingTruncated).toBe(true)
+    expect(b.blockedByTruncated).toBe(false)
+    expect(mapTask(untouched).blockedByTruncated).toBe(false)
   })
 })
 

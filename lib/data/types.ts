@@ -64,8 +64,10 @@ export interface Task {
   parentId: string | null
   blockedBy: string[]
   blocking: string[]
-  /** True when a source couldn't read every Blocked by / Blocking entry (blockedBy and blocking are partial). */
-  dependenciesTruncated: boolean
+  /** True when a source couldn't read every Blocked by entry: blockedBy is partial. */
+  blockedByTruncated: boolean
+  /** True when a source couldn't read every Blocking entry: blocking is partial. */
+  blockingTruncated: boolean
   branch: string | null
   prLink: string | null
   docIds: string[]

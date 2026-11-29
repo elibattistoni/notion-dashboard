@@ -118,10 +118,32 @@ export function ChecklistProgress({ progress }: { progress: Progress | null }) {
   )
 }
 
-/** Red "blocked" when an open task it depends on is still open; grey "blocking N" otherwise. */
-export function DependencyBadge({ blockedByOpen, blockingCount }: { blockedByOpen: number; blockingCount: number }) {
+/**
+ * Red "blocked" when a task it depends on is still open; grey "Blocked?" when none of the known
+ * blockers is open but Notion returned only part of the list; amber "blocking N" (N+ when partial).
+ */
+export function DependencyBadge({
+  blockedByOpen,
+  blockingCount,
+  blockedByPartial = false,
+  blockingPartial = false,
+}: {
+  blockedByOpen: number
+  blockingCount: number
+  blockedByPartial?: boolean
+  blockingPartial?: boolean
+}) {
+  const blockingLabel = `${blockingCount}${blockingPartial ? "+" : ""}`
   return (
     <>
+      {blockedByOpen === 0 && blockedByPartial && (
+        <span
+          className="inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+          title="Notion returned only part of the blockers: this task may still be blocked"
+        >
+          Blocked?
+        </span>
+      )}
       {blockedByOpen > 0 && (
         <span
           className="inline-flex items-center gap-1 rounded bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-950 dark:text-red-300"
@@ -144,7 +166,7 @@ export function DependencyBadge({ blockedByOpen, blockingCount }: { blockedByOpe
       {blockingCount > 0 && (
         <span
           className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400"
-          title={`Blocking ${blockingCount} task${blockingCount === 1 ? "" : "s"}`}
+          title={`Blocking ${blockingLabel} task${blockingCount === 1 && !blockingPartial ? "" : "s"}`}
         >
           <svg
             aria-hidden
@@ -156,7 +178,7 @@ export function DependencyBadge({ blockedByOpen, blockingCount }: { blockedByOpe
           >
             <path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 14h10" />
           </svg>
-          Blocking {blockingCount}
+          Blocking {blockingLabel}
         </span>
       )}
     </>

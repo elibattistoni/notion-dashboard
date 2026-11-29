@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
+import { DependencyBadge } from "@/components/dashboard/TaskBits"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { AppShell } from "@/components/dashboard/Shell"
 import { previousEntryIsPageWithoutTask } from "@/components/dashboard/TaskLink"
@@ -216,22 +217,47 @@ describe("App shell", () => {
   })
 })
 
+describe("Dependency badge", () => {
+  it("shows Blocked? and N+ when Notion returned only part of a list", () => {
+    const { rerender } = render(
+      <DependencyBadge blockedByOpen={0} blockingCount={25} blockedByPartial blockingPartial />,
+    )
+    expect(screen.getByText("Blocked?")).toBeInTheDocument()
+    expect(screen.getByText("Blocking 25+")).toBeInTheDocument()
+    rerender(<DependencyBadge blockedByOpen={1} blockingCount={0} blockedByPartial />)
+    expect(screen.getByText("Blocked")).toBeInTheDocument()
+    expect(screen.queryByText("Blocked?")).not.toBeInTheDocument()
+  })
+})
+
 describe("Task window", () => {
-  it("says when the dependencies are only partly known", async () => {
+  /** The demo data, with g4's blockers (g1, g3) done and its Blocked by list partial. */
+  const partialBlockers = (): DataSource => {
     const demo = createDemoSource()
-    const source: DataSource = {
+    return {
       ...demo,
       loadWorkspace: async () => {
         const w = await demo.loadWorkspace()
-        return { ...w, tasks: w.tasks.map(t => (t.id === "g1" ? { ...t, dependenciesTruncated: true } : t)) }
+        const tasks = w.tasks.map(t =>
+          t.id === "g4"
+            ? { ...t, blockedByTruncated: true }
+            : t.id === "g1" || t.id === "g3"
+              ? { ...t, status: "done" as const }
+              : t,
+        )
+        return { ...w, tasks }
       },
     }
-    renderWithData(<TaskWindow taskId="g1" />, source)
+  }
+
+  it("says when the dependencies are only partly known, and doesn't claim the blockers are done", async () => {
+    renderWithData(<TaskWindow taskId="g4" />, partialBlockers())
     const rail = await screen.findByRole("toolbar", { name: "Side panels" })
     fireEvent.click(within(rail).getByRole("button", { name: /Dependencies/ }))
-    expect(within(screen.getByRole("region", { name: "Dependencies" })).getByRole("note")).toHaveTextContent(
-      "only part of this task's dependencies",
-    )
+    const panel = screen.getByRole("region", { name: "Dependencies" })
+    expect(within(panel).getByRole("note")).toHaveTextContent("only part of this task's dependencies")
+    expect(within(panel).getByText("(status unknown)")).toBeInTheDocument()
+    expect(within(panel).queryByText("(all done)")).not.toBeInTheDocument()
   })
 
   it("toggles side panels from the icons on its right edge", async () => {

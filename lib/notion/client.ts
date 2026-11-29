@@ -1,5 +1,6 @@
 import "server-only"
 import { Client } from "@notionhq/client"
+import { isUnauthorized } from "./errors"
 import { readNotionToken, resetTokenCache } from "./token"
 
 // Pinned API version: the R0.0 API test ran against it.
@@ -51,9 +52,6 @@ export function resetNotion() {
   current = undefined
   resetTokenCache()
 }
-
-const isUnauthorized = (e: unknown) =>
-  typeof e === "object" && e !== null && (e as { code?: unknown }).code === "unauthorized"
 
 /**
  * Runs a READ against Notion. If Notion answers 401 (e.g. the token was replaced in the Keychain),
