@@ -163,12 +163,15 @@ export function DependencyBadge({ blockedByOpen, blockingCount }: { blockedByOpe
   )
 }
 
-/** The task's release (e.g. R0.1), fixed width so the columns line up; nothing when it has none. */
-export function ReleaseChip({ release }: { release: Release | null }) {
-  if (!release) return <span aria-hidden className="inline-block w-11" />
+/**
+ * The task's release (e.g. R0.1) with a thin border. In list rows it has a fixed width so the
+ * columns line up, and an empty slot of the same width when the task has no release.
+ */
+export function ReleaseChip({ release, fixedWidth = true }: { release: Release | null; fixedWidth?: boolean }) {
+  if (!release) return fixedWidth ? <span aria-hidden className="inline-block w-11" /> : null
   return (
     <span
-      className="inline-block w-11 rounded border border-neutral-200 py-0.5 text-center text-[11px] text-neutral-600 tabular-nums dark:border-neutral-700 dark:text-neutral-300"
+      className={`inline-block rounded border border-neutral-200 py-0.5 text-center text-[11px] text-neutral-600 tabular-nums dark:border-neutral-700 dark:text-neutral-300 ${fixedWidth ? "w-11" : "px-1.5"}`}
       title={`Release ${release}`}
     >
       <span className="sr-only">Release </span>

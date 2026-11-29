@@ -13,7 +13,16 @@ import type { Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
 import { Skeleton } from "./Skeleton"
-import { ChecklistProgress, DocTypeChip, DueDate, PriorityFlag, StatusPill, TagChip, TypeIcon } from "./TaskBits"
+import {
+  ChecklistProgress,
+  DocTypeChip,
+  DueDate,
+  PriorityFlag,
+  ReleaseChip,
+  StatusPill,
+  TagChip,
+  TypeIcon,
+} from "./TaskBits"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { TaskLink, useCloseTask, useTaskHref } from "./TaskLink"
 
@@ -200,7 +209,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
             <dt className="text-neutral-500">Due</dt>
             <dd>{task.due ? <DueDate task={task} today={today} /> : <Empty />}</dd>
             <dt className="text-neutral-500">Release</dt>
-            <dd>{task.release ?? <Empty />}</dd>
+            <dd>{task.release ? <ReleaseChip release={task.release} fixedWidth={false} /> : <Empty />}</dd>
             <dt className="text-neutral-500">Start</dt>
             <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
             <dt className="text-neutral-500">Completed</dt>

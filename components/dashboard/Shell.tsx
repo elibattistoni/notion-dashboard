@@ -48,7 +48,7 @@ export function ShellPlaceholder() {
     <div className="flex min-h-screen flex-col md:flex-row" aria-busy="true">
       <aside className="shrink-0 border-b border-neutral-200 bg-neutral-50 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-neutral-800 dark:bg-neutral-900/60">
         <div className="flex flex-col gap-6 p-3">
-          <p className="px-2.5 pt-1 text-sm font-semibold">Notion Dashboard</p>
+          <p className="px-2.5 pt-1 text-xs font-medium text-neutral-500">Notion Dashboard</p>
           <div aria-hidden className="space-y-2 px-2.5">
             {[0, 1, 2].map(i => (
               <Skeleton key={i} className="h-4 w-3/4" />
@@ -102,6 +102,9 @@ function LoadError() {
   )
 }
 
+/** Small-caps label above a group of sidebar links (an Area, or "Projects" while loading). */
+const SECTION_LABEL = "px-2.5 pb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase"
+
 export function Sidebar() {
   const pathname = usePathname()
   const openProject = useSearchParams().get("id")
@@ -117,7 +120,7 @@ export function Sidebar() {
   return (
     <nav aria-label="Projects" className="flex h-full flex-col gap-6 p-3">
       <div className="px-2.5 pt-1">
-        <p className="text-sm font-semibold">Notion Dashboard</p>
+        <p className="text-xs font-medium text-neutral-500">Notion Dashboard</p>
         {source === "demo" && (
           <p className="mt-0.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
             Demo · made-up data
@@ -128,26 +131,23 @@ export function Sidebar() {
         Dashboard
       </Link>
       <div>
-        <p className="px-2.5 pb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase">Projects</p>
         {status === "loading" ? (
-          <div aria-hidden className="space-y-2 px-2.5 pt-1">
-            {[0, 1, 2].map(i => (
-              <Skeleton key={i} className="h-4 w-3/4" />
-            ))}
-          </div>
+          <>
+            <p className={SECTION_LABEL}>Projects</p>
+            <div aria-hidden className="space-y-2 px-2.5 pt-1">
+              {[0, 1, 2].map(i => (
+                <Skeleton key={i} className="h-4 w-3/4" />
+              ))}
+            </div>
+          </>
         ) : (
-          <div className="space-y-3">
+          // One section per Area; the area names replace the "Projects" label (no area at all: "Projects").
+          <div className="space-y-5">
             {groupByArea(workspace.projects).map((group, i) => (
-              <div
-                key={group.area ?? "none"}
-                role={group.label ? "group" : undefined}
-                aria-labelledby={group.label ? `area-${i}` : undefined}
-              >
-                {group.label && (
-                  <p id={`area-${i}`} className="px-2.5 pb-0.5 text-[11px] font-medium text-neutral-500">
-                    {group.label}
-                  </p>
-                )}
+              <div key={group.area ?? "none"} role="group" aria-labelledby={`area-${i}`}>
+                <p id={`area-${i}`} className={SECTION_LABEL}>
+                  {group.label ?? "Projects"}
+                </p>
                 <ul className="space-y-0.5">
                   {group.projects.map(p => {
                     const active = pathname.startsWith(PROJECT_LIST) && openProject === p.id
