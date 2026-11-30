@@ -61,6 +61,32 @@ const tick = () => act(() => jest.advanceTimersByTimeAsync(POLL_MS))
 describe("live updates", () => {
   beforeEach(() => (seen.length = 0))
 
+  it("ignores a check that answers after it was cancelled, even from a source that ignores the signal", async () => {
+    let late!: (w: Workspace) => void
+    const load = jest
+      .fn()
+      .mockReturnValueOnce(new Promise<Workspace>(r => (late = r))) // never looks at its signal
+      .mockResolvedValue(workspace("in progress"))
+    function Reload() {
+      const { reload } = useData()
+      return <button onClick={reload}>Try again</button>
+    }
+    renderWithData(
+      <>
+        <Probe />
+        <Reload />
+      </>,
+      source(load),
+    )
+    // Try again while the first check still runs: it is cancelled and a new one starts.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
+
+    await act(async () => late(workspace("todo")))
+    expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
+  })
+
   it("brings a change made in Notion into the open view, without showing a loading state", async () => {
     const load = jest.fn().mockResolvedValueOnce(workspace("todo")).mockResolvedValue(workspace("in progress"))
     renderWithData(<Probe />, source(load))

@@ -84,6 +84,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       startPolling(async signal => {
         try {
           const workspace = await source.loadWorkspace(signal)
+          // Stopped meanwhile (another source, Try again, unmount): a source that ignores the signal
+          // must not replace what the newer polling shows.
+          if (signal.aborted) return
           const json = JSON.stringify(workspace)
           const same = json === lastJson.current
           lastJson.current = json
