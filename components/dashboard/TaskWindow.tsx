@@ -6,7 +6,7 @@
 // and comments load on their own when the window opens (useTaskContent).
 
 import Link from "next/link"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { formatDateTime } from "@/lib/data/format"
 import { notionPageUrl } from "@/lib/data/links"
 import {
@@ -87,6 +87,31 @@ const NARROW = "(width < 48rem)"
 /** The ids of a side panel and of its toolbar button (one window is open at a time). */
 const panelId = (id: PanelId) => `panel-${id}`
 const panelButtonId = (id: PanelId) => `panel-button-${id}`
+
+/**
+ * In place of a task that is gone, e.g. trashed in Notion while its window is open (live updates).
+ * The element that had focus may have gone with the task: focus then moves to the dialog (as when it
+ * opens, Modal.tsx), so it doesn't fall back to the page, which is inert behind the modal.
+ */
+function TaskNotFound({ titleId, closeButton }: { titleId: string; closeButton: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const dialog = ref.current?.closest<HTMLElement>("[role=dialog]")
+    if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
+  }, [])
+  return (
+    // w-full like the other states: without it the box is as wide as the text and the x sits next to it.
+    <div ref={ref} className="flex w-full items-start justify-between gap-4 p-6">
+      <div>
+        <h2 id={titleId} className="text-lg font-semibold">
+          Task not found
+        </h2>
+        <p className="mt-1 text-sm text-neutral-500">It may have been deleted or moved in Notion.</p>
+      </div>
+      {closeButton}
+    </div>
+  )
+}
 
 export function TaskWindow({ taskId }: { taskId: string }) {
   const { workspace, status, today, error, reload, source } = useData()
@@ -174,19 +199,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
     )
   }
 
-  if (!task) {
-    return (
-      <div className="flex items-start justify-between gap-4 p-6">
-        <div>
-          <h2 id={titleId} className="text-lg font-semibold">
-            Task not found
-          </h2>
-          <p className="mt-1 text-sm text-neutral-500">It may have been deleted or moved in Notion.</p>
-        </div>
-        {closeButton}
-      </div>
-    )
-  }
+  if (!task) return <TaskNotFound titleId={titleId} closeButton={closeButton} />
 
   const parent = task.parentId ? byId.get(task.parentId) : undefined
   const subtasks = workspace.tasks.filter(t => t.parentId === task.id)

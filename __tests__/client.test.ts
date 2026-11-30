@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { Client } from "@notionhq/client"
-import { CLIENT_OPTIONS, getNotion, readWithNotion, resetNotion } from "@/lib/notion/client"
+import { CLIENT_OPTIONS, getNotion, notionTokenGeneration, readWithNotion, resetNotion } from "@/lib/notion/client"
 import { readNotionToken, resetTokenCache } from "@/lib/notion/token"
 
 jest.mock("@notionhq/client", () => ({ Client: jest.fn().mockImplementation(opts => ({ opts })) }))
@@ -27,6 +27,7 @@ describe("Notion client", () => {
 
   it("after a 401, reads the Keychain again and retries the read once", async () => {
     const tokens: string[] = []
+    const generation = notionTokenGeneration()
     const result = await readWithNotion(async n => {
       const { auth } = (n as unknown as { opts: { auth: string } }).opts
       tokens.push(auth)
@@ -36,6 +37,8 @@ describe("Notion client", () => {
     expect(result).toBe("ok")
     expect(tokens).toEqual(["ntn_old", "ntn_new"])
     expect(resetTokenCache).toHaveBeenCalledTimes(1)
+    // The live workspace reads everything after a renewal (live-workspace.ts).
+    expect(notionTokenGeneration()).toBe(generation + 1)
   })
 
   it("retries only once, and not on other errors", async () => {

@@ -51,3 +51,9 @@ export function toLocalISO(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0")
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
+
+/** "18:06" when `ms` is on the same local day as `nowMs`, otherwise "29 Nov 2026, 18:06". */
+export function timeOrDateTime(ms: number, nowMs: number): string {
+  const at = toLocalISO(new Date(ms))
+  return at.slice(0, 10) === toLocalISO(new Date(nowMs)).slice(0, 10) ? at.slice(11, 16) : formatDateTime(at)
+}

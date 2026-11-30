@@ -1,10 +1,21 @@
 "use client"
 
-// Loads the workspace from this build's data source (Notion or demo) after the page has loaded, and
+// Loads the workspace from this build's data source (Notion or demo) after the page has loaded, keeps
+// it current (checks again every POLL_MS while the window is visible, see lib/data/polling.ts), and
 // keeps "today". Every view reads through useData() / useReadyData(), never from a source directly.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { useDataSource } from "@/components/sources/SourceContext"
+import { startPolling } from "@/lib/data/polling"
 import { errorMessage, type SourceKind } from "@/lib/data/source"
 import { currentDay, subscribeToDayChanges } from "@/lib/data/today"
 import type { TaskContent, Workspace } from "@/lib/data/types"
@@ -13,16 +24,18 @@ export type LoadStatus = "loading" | "ready" | "error"
 
 export interface DataState {
   source: SourceKind
-  /** "ready" once the workspace is loaded and today is known. */
+  /** "ready" once the workspace is loaded and today is known. It stays "ready" when a later check fails. */
   status: LoadStatus
-  /** Safe to show; set when status is "error". */
+  /** Safe to show; set when status is "error" (no load has worked yet). */
   error: string | null
   /** Empty until the first load succeeds. */
   workspace: Workspace
   /** Local date (YYYY-MM-DD); null before hydration. */
   today: string | null
-  /** ms since epoch of the last successful load. */
+  /** ms since epoch of the last successful check: the data is as of then. */
   lastSync: number | null
+  /** Safe to show; set when the latest check failed after an earlier one worked (the data shown is older). */
+  refreshError: string | null
   /** Number of manual retries (Try again). Loads that failed before retry with it, task content included. */
   retries: number
   reload: () => void
@@ -46,6 +59,7 @@ interface Loaded {
   workspace: Workspace
   error: string | null
   lastSync: number | null
+  refreshError: string | null
 }
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
@@ -56,20 +70,46 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     workspace: EMPTY_WORKSPACE,
     error: null,
     lastSync: null,
+    refreshError: null,
   })
   const [attempt, setAttempt] = useState(0)
+  /** The last workspace received, serialized: a check that brings nothing new keeps the same object. */
+  const lastJson = useRef<string | null>(null)
 
   // Runs only in the browser, after hydration: the demo builds its data here, Notion is fetched here.
-  useEffect(() => {
-    const controller = new AbortController()
-    source.loadWorkspace(controller.signal).then(
-      workspace => setLoaded({ status: "ready", workspace, error: null, lastSync: Date.now() }),
-      e => {
-        if (!controller.signal.aborted) setLoaded(l => ({ ...l, status: "error", error: errorMessage(e) }))
-      },
-    )
-    return () => controller.abort()
-  }, [source, attempt])
+  // A failed first load shows the error and keeps retrying (with a growing wait); a failed later check
+  // keeps the data on screen and says it is older.
+  useEffect(
+    () =>
+      startPolling(async signal => {
+        try {
+          const workspace = await source.loadWorkspace(signal)
+          // Stopped meanwhile (another source, Try again, unmount): a source that ignores the signal
+          // must not replace what the newer polling shows.
+          if (signal.aborted) return
+          const json = JSON.stringify(workspace)
+          const same = json === lastJson.current
+          lastJson.current = json
+          setLoaded(l => ({
+            status: "ready",
+            // Unchanged data keeps its identity, so nothing that depends on it is worked out again.
+            workspace: same && l.lastSync !== null ? l.workspace : workspace,
+            error: null,
+            lastSync: Date.now(),
+            refreshError: null,
+          }))
+        } catch (e) {
+          if (!signal.aborted) {
+            const message = errorMessage(e)
+            setLoaded(l =>
+              l.lastSync === null ? { ...l, status: "error", error: message } : { ...l, refreshError: message },
+            )
+          }
+          throw e
+        }
+      }),
+    [source, attempt],
+  )
 
   const reload = useCallback(() => {
     setLoaded(l => ({ ...l, status: "loading", error: null }))
@@ -84,6 +124,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       workspace: loaded.workspace,
       today,
       lastSync: loaded.lastSync,
+      refreshError: loaded.refreshError,
       retries: attempt,
       reload,
     }),

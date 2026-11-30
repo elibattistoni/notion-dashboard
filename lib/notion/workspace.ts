@@ -136,13 +136,35 @@ export function mapDoc(page: PageLike): Doc {
   }
 }
 
-/** Every row of a data source, 100 per request (the API's maximum), each request paced (see pacing.ts). */
-export async function queryAll(notion: Client, dataSourceId: string, pace: Pacer = paceQuery): Promise<PageLike[]> {
+/** A query filter, as dataSources.query takes it. */
+export type QueryFilter = NonNullable<Parameters<Client["dataSources"]["query"]>[0]["filter"]>
+
+/** Rows whose Last edited is at or after `sinceISO` (a UTC ISO date-time). */
+export const editedSince = (sinceISO: string): QueryFilter => ({
+  timestamp: "last_edited_time",
+  last_edited_time: { on_or_after: sinceISO },
+})
+
+/**
+ * Every row of a data source (or only the rows matching `filter`), 100 per request (the API's
+ * maximum), each request paced (see pacing.ts).
+ */
+export async function queryAll(
+  notion: Client,
+  dataSourceId: string,
+  pace: Pacer = paceQuery,
+  filter?: QueryFilter,
+): Promise<PageLike[]> {
   const pages: PageLike[] = []
   let cursor: string | undefined
   do {
     const res = await pace(() =>
-      notion.dataSources.query({ data_source_id: dataSourceId, page_size: 100, start_cursor: cursor }),
+      notion.dataSources.query({
+        data_source_id: dataSourceId,
+        page_size: 100,
+        start_cursor: cursor,
+        ...(filter && { filter }),
+      }),
     )
     for (const r of res.results) if (isFullPage(r)) pages.push(r as unknown as PageLike)
     cursor = res.has_more ? (res.next_cursor ?? undefined) : undefined
@@ -234,36 +256,24 @@ export async function completeRelations(
   await Promise.all(reads)
 }
 
-let inFlight: Promise<Workspace> | undefined
-
 /**
  * Projects, tasks and docs: one query per data source and 100 rows (4 requests for Work Hub today,
  * about 1.1 s with the pacing), plus one request per 100 entries of a dependency relation longer than
- * 25 (at most MAX_RELATION_REQUESTS per load). Requests that arrive while a load runs (another tab, a
- * quick reload) share it instead of sending their own queries.
+ * 25 (at most MAX_RELATION_REQUESTS per load).
+ *
+ * With `sinceISO`, only the rows edited at or after it (live updates, see live-workspace.ts): one
+ * query per data source, usually returning a handful of rows. Rows in the trash never come back.
  */
-export function loadWorkspace(): Promise<Workspace> {
-  if (!inFlight) {
-    const load = readWorkspace()
-    inFlight = load
-    void load
-      .finally(() => {
-        if (inFlight === load) inFlight = undefined
-      })
-      .catch(() => {}) // the callers handle the error; this chain only clears the shared load
-  }
-  return inFlight
-}
-
-async function readWorkspace(): Promise<Workspace> {
+export async function readWorkspace(sinceISO?: string): Promise<Workspace> {
+  const filter = sinceISO ? editedSince(sinceISO) : undefined
   const [projects, tasks, docs] = await readWithNotion(notion =>
     Promise.all([
-      queryAll(notion, PROJECTS_DS),
-      queryAll(notion, TASKS_DS).then(async pages => {
+      queryAll(notion, PROJECTS_DS, paceQuery, filter),
+      queryAll(notion, TASKS_DS, paceQuery, filter).then(async pages => {
         await completeRelations(readWithNotion, pages)
         return pages
       }),
-      queryAll(notion, DOCUMENTS_DS),
+      queryAll(notion, DOCUMENTS_DS, paceQuery, filter),
     ]),
   )
   return {
