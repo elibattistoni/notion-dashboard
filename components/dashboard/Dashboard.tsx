@@ -14,8 +14,11 @@ import { TaskRow } from "./TaskRow"
 
 export function Dashboard() {
   const { workspace, status, today } = useData()
-  const [projectId, setProjectId] = useState<string>("all")
+  const [chosenProjectId, setProjectId] = useState<string>("all")
   const [selected, setSelected] = useState<Status | null>(null)
+  // A project that is gone (trashed in Notion while the page is open) falls back to all projects, in
+  // the menu and in the lists alike: otherwise the menu shows "All projects" while the lists stay empty.
+  const projectId = workspace.projects.some(p => p.id === chosenProjectId) ? chosenProjectId : "all"
 
   const tasks = projectId === "all" ? workspace.tasks : workspace.tasks.filter(t => t.projectId === projectId)
   const counts = statusCounts(tasks)

@@ -1,9 +1,10 @@
-import { act, screen } from "@testing-library/react"
+import { act, fireEvent, screen } from "@testing-library/react"
+import { Dashboard } from "@/components/dashboard/Dashboard"
 import { useData } from "@/components/dashboard/DataProvider"
 import { UpdatedIndicator } from "@/components/dashboard/Shell"
 import { POLL_MS } from "@/lib/data/polling"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
-import type { Workspace } from "@/lib/data/types"
+import type { Task, Workspace } from "@/lib/data/types"
 import { renderWithData } from "@/test/render-with-data"
 
 jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
@@ -146,5 +147,39 @@ describe("live updates", () => {
     expect(screen.getByTestId("probe")).toHaveTextContent("error")
     await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 2))
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
+  })
+})
+
+describe("live updates in the dashboard", () => {
+  it("falls back to all projects when the chosen one is trashed in Notion", async () => {
+    const base = workspace("todo").tasks[0]
+    const t = (id: string, name: string, projectId: string): Task => ({
+      ...base,
+      id,
+      name,
+      projectId,
+      priority: "high",
+    })
+    const both: Workspace = {
+      projects: [
+        { id: "p1", name: "Garden", area: null, type: null },
+        { id: "p2", name: "Kitchen", area: null, type: null },
+      ],
+      tasks: [t("t1", "Sow tomatoes", "p1"), t("t2", "Bake bread", "p2")],
+      docs: [],
+    }
+    const withoutKitchen: Workspace = { ...both, projects: [both.projects[0]], tasks: [both.tasks[0]] }
+    const load = jest.fn().mockResolvedValueOnce(both).mockResolvedValue(withoutKitchen)
+    renderWithData(<Dashboard />, source(load))
+    await act(() => jest.advanceTimersByTimeAsync(0))
+
+    const menu = screen.getByRole("combobox", { name: "Project" })
+    fireEvent.change(menu, { target: { value: "p2" } })
+    expect(screen.getByText("Bake bread")).toBeInTheDocument()
+    expect(screen.queryByText("Sow tomatoes")).not.toBeInTheDocument()
+
+    await tick() // Kitchen is gone
+    expect(menu).toHaveValue("all")
+    expect(screen.getByText("Sow tomatoes")).toBeInTheDocument()
   })
 })
