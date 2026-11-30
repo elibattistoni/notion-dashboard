@@ -1,5 +1,6 @@
 import "server-only"
 import type { Doc, Project, Task, Workspace } from "@/lib/data/types"
+import { rateLimitWaitMs } from "./errors"
 import { readWorkspace } from "./workspace"
 
 // Live updates, server side. The server keeps the last workspace it read (the only cache: Notion stays
@@ -12,6 +13,8 @@ import { readWorkspace } from "./workspace"
 //   timestamp).
 // - "Changed since" can't see rows that left: a page moved to the trash is no longer returned. A full
 //   read every FULL_READ_MS drops them, and also picks up any change Notion didn't stamp on the row.
+// - A 429 from Notion starts a cooldown as long as its Retry-After (errors.ts): until it ends, every
+//   tab gets the same error without a request. (The SDK's own retry waits at most 5 s, client.ts.)
 
 /** A check younger than this is served from the snapshot without asking Notion (many tabs, focus events). */
 export const MIN_CHECK_GAP_MS = 5_000
@@ -59,7 +62,8 @@ export interface LiveWorkspaceOptions {
 export function createLiveWorkspace({ read = readWorkspace, now = Date.now }: LiveWorkspaceOptions = {}) {
   let snapshot: Snapshot | undefined
   let inFlight: Promise<Workspace> | undefined
-  let last: { at: number; ok: true } | { at: number; ok: false; error: unknown } | undefined
+  /** The last check: its start, and for a failure the error and the end of its wait (a 429's Retry-After, else the gap). */
+  let last: { at: number; ok: true } | { at: number; ok: false; error: unknown; waitMs: number } | undefined
 
   async function check(startedAt: number): Promise<Workspace> {
     const current = snapshot
@@ -84,22 +88,20 @@ export function createLiveWorkspace({ read = readWorkspace, now = Date.now }: Li
     /**
      * The current workspace. Asks Notion at most once per MIN_CHECK_GAP_MS, however many tabs poll:
      * a request in the gap gets the last answer (the snapshot, or the same error), and a request while
-     * a check runs shares it.
+     * a check runs shares it. After a 429 the same error comes back until Notion's Retry-After is over.
      */
     load(): Promise<Workspace> {
       if (inFlight) return inFlight
       const startedAt = now()
-      if (last && startedAt - last.at < MIN_CHECK_GAP_MS) {
-        if (!last.ok) return Promise.reject(last.error)
-        if (snapshot) return Promise.resolve(snapshot.view)
-      }
+      if (last && !last.ok && startedAt - last.at < last.waitMs) return Promise.reject(last.error)
+      if (last && startedAt - last.at < MIN_CHECK_GAP_MS && snapshot) return Promise.resolve(snapshot.view)
       const run = check(startedAt).then(
         view => {
           last = { at: startedAt, ok: true }
           return view
         },
         (error: unknown) => {
-          last = { at: startedAt, ok: false, error }
+          last = { at: startedAt, ok: false, error, waitMs: Math.max(MIN_CHECK_GAP_MS, rateLimitWaitMs(error) ?? 0) }
           throw error
         },
       )

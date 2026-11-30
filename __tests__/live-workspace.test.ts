@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import type { Task, Workspace } from "@/lib/data/types"
+import { DEFAULT_RATE_LIMIT_WAIT_MS, rateLimitWaitMs } from "@/lib/notion/errors"
 import {
   createLiveWorkspace,
   FULL_READ_MS,
@@ -52,6 +53,25 @@ describe("sinceOf", () => {
     expect(SINCE_OVERLAP_MS).toBe(60_000)
     expect(sinceOf(T0)).toBe("2026-11-29T19:29:00.000Z")
     expect(sinceOf(Date.UTC(2026, 10, 29, 19, 30, 0))).toBe("2026-11-29T19:29:00.000Z")
+  })
+})
+
+describe("rateLimitWaitMs", () => {
+  const limited = (headers: unknown) => ({ code: "rate_limited", headers })
+  it("reads Retry-After in seconds from a 429, as Headers or a plain object", () => {
+    expect(rateLimitWaitMs(limited(new Headers({ "Retry-After": "30" })))).toBe(30_000)
+    expect(rateLimitWaitMs(limited({ "retry-after": "2" }))).toBe(2_000)
+  })
+  it("falls back to DEFAULT_RATE_LIMIT_WAIT_MS without a usable Retry-After", () => {
+    expect(rateLimitWaitMs(limited(new Headers()))).toBe(DEFAULT_RATE_LIMIT_WAIT_MS)
+    expect(rateLimitWaitMs(limited({ "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" }))).toBe(
+      DEFAULT_RATE_LIMIT_WAIT_MS,
+    )
+    expect(rateLimitWaitMs(limited(undefined))).toBe(DEFAULT_RATE_LIMIT_WAIT_MS)
+  })
+  it("is null for any other error", () => {
+    expect(rateLimitWaitMs({ code: "service_unavailable" })).toBeNull()
+    expect(rateLimitWaitMs(new Error("network"))).toBeNull()
   })
 })
 
@@ -142,6 +162,29 @@ describe("live workspace", () => {
     expect((await live.load()).tasks[0].status).toBe("done")
     // The failed check moved nothing: "changed since" still counts from the first one.
     expect(read).toHaveBeenLastCalledWith(sinceOf(T0))
+  })
+
+  it("after a 429, waits as long as Notion's Retry-After before asking again, for every caller", async () => {
+    const { live, read, advance } = setup()
+    read.mockResolvedValueOnce(ws([task("a")]))
+    await live.load()
+
+    advance(20_000)
+    const limited = Object.assign(new Error("rate limited"), {
+      code: "rate_limited",
+      headers: new Headers({ "retry-after": "30" }),
+    })
+    read.mockRejectedValueOnce(limited)
+    await expect(live.load()).rejects.toBe(limited)
+    // Another tab, a focus event, a later poll: all inside the 30 s get the error without a request.
+    advance(29_999)
+    await expect(live.load()).rejects.toBe(limited)
+    expect(read).toHaveBeenCalledTimes(2)
+
+    advance(1)
+    read.mockResolvedValueOnce(ws([]))
+    await live.load()
+    expect(read).toHaveBeenCalledTimes(3)
   })
 
   it("keeps trying a full read until the first one works", async () => {
