@@ -1,5 +1,7 @@
 import { act, fireEvent, screen } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
+import { Modal } from "@/components/dashboard/Modal"
+import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { useData } from "@/components/dashboard/DataProvider"
 import { UpdatedIndicator } from "@/components/dashboard/Shell"
 import { POLL_MS } from "@/lib/data/polling"
@@ -207,5 +209,32 @@ describe("live updates in the dashboard", () => {
     await tick() // Kitchen is gone
     expect(menu).toHaveValue("all")
     expect(screen.getByText("Sow tomatoes")).toBeInTheDocument()
+  })
+})
+
+describe("live updates in an open task window", () => {
+  it("keeps focus in the dialog when the open task is trashed in Notion", async () => {
+    const load = jest
+      .fn()
+      .mockResolvedValueOnce(workspace("todo"))
+      .mockResolvedValue({ ...workspace("todo"), tasks: [] })
+    const src: DataSource = {
+      kind: "notion",
+      loadWorkspace: load,
+      loadTaskContent: jest.fn().mockReturnValue(new Promise(() => {})), // the body isn't needed here
+    }
+    renderWithData(
+      <Modal labelledBy="task-title-t1">
+        <TaskWindow taskId="t1" />
+      </Modal>,
+      src,
+    )
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    // Focus on a button that goes away with the task.
+    screen.getByRole("button", { name: "Copy link to Sow tomatoes" }).focus()
+
+    await tick() // the task is gone
+    expect(screen.getByRole("heading", { name: "Task not found" })).toBeInTheDocument()
+    expect(screen.getByRole("dialog")).toHaveFocus()
   })
 })
