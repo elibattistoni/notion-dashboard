@@ -1,6 +1,6 @@
 import "server-only"
 import { Client } from "@notionhq/client"
-import { isUnauthorized } from "./errors"
+import { isUnauthorized, rateLimitWaitMs } from "./errors"
 import { currentReadSignal } from "./read-signal"
 import { readNotionToken, resetTokenCache } from "./token"
 
@@ -16,14 +16,54 @@ export const CLIENT_OPTIONS = {
 } as const
 
 /**
+ * Notion's rate limit, for every request this server sends (workspace checks, task pages, relation
+ * reads, the SDK's own retries, calls already queued by the pacer): after a 429, nothing goes to Notion
+ * until its Retry-After is over. Measured on a monotonic clock.
+ */
+export function createRateLimitPause(clock: () => number = () => performance.now()) {
+  let until = -Infinity
+  return {
+    /** ms left before Notion may be asked again (0 when it may). */
+    remainingMs: () => Math.max(0, until - clock()),
+    /** Notion answered 429: wait as long as it asks (rateLimitWaitMs), counted from now. */
+    record(headers: Headers) {
+      const waitMs = rateLimitWaitMs({ code: "rate_limited", headers }) ?? 0
+      until = Math.max(until, clock() + waitMs)
+    },
+  }
+}
+
+const notionPause = createRateLimitPause()
+
+/**
+ * A 429 answered here, without asking Notion, while the pause runs: the SDK sees the same error as
+ * from Notion (code rate_limited, Retry-After with the seconds left), so its retry, the workspace
+ * cooldown (live-workspace.ts) and the error messages all work as for Notion's own 429.
+ */
+function pausedResponse(remainingMs: number): Response {
+  const body = {
+    object: "error",
+    status: 429,
+    code: "rate_limited",
+    message: "Paused: Notion asked to wait before the next request.",
+  }
+  return Response.json(body, { status: 429, headers: { "retry-after": String(Math.ceil(remainingMs / 1000)) } })
+}
+
+/**
  * A fetch whose deadline also covers reading the response body. (The SDK's timeoutMs only covers
  * waiting for the response headers; the body is read afterwards without a limit.) Inside
- * withReadSignal (read-signal.ts) the request also stops when that signal aborts.
+ * withReadSignal (read-signal.ts) the request also stops when that signal aborts. After a 429 it
+ * sends nothing until Notion's Retry-After is over (createRateLimitPause).
  */
-export function fetchWithDeadline(ms: number): typeof fetch {
-  return (input, init) => {
+export function fetchWithDeadline(ms: number, pause = notionPause): typeof fetch {
+  return async (input, init) => {
+    const remaining = pause.remainingMs()
+    if (remaining > 0) return pausedResponse(remaining)
     const signals = [AbortSignal.timeout(ms), init?.signal, currentReadSignal()].filter(s => s != null)
-    return fetch(input, { ...init, signal: AbortSignal.any(signals) })
+    const response = await fetch(input, { ...init, signal: AbortSignal.any(signals) })
+    if (response.status === 429) pause.record(response.headers)
+    return response
   }
 }
 

@@ -17,8 +17,8 @@ import { readWorkspace } from "./workspace"
 //   "changed since" date sent to Notion.
 // - "Changed since" can't see rows that left: a page moved to the trash is no longer returned. A full
 //   read every FULL_READ_MS drops them, and also picks up any change Notion didn't stamp on the row.
-// - A 429 from Notion starts a cooldown as long as its Retry-After (errors.ts): until it ends, every
-//   tab gets the same error without a request. (The SDK's own retry waits at most 5 s, client.ts.)
+// - A 429 from Notion pauses every request this server sends until its Retry-After is over (client.ts),
+//   and here every tab gets the same error without even starting a check until then.
 // - After the token is renewed (a 401, client.ts), the next answer comes from a full read: a new token
 //   may see fewer pages, and rows read with the old one must not stay in the snapshot.
 
