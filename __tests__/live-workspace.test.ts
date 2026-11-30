@@ -268,6 +268,18 @@ describe("live workspace", () => {
     expect(read).toHaveBeenLastCalledWith()
   })
 
+  it("doesn't reuse rows from the old token inside the gap: a renewal elsewhere means a full read now", async () => {
+    const { live, read, advance, renewToken } = setup()
+    read.mockResolvedValueOnce(ws([task("a"), task("secret")]))
+    await live.load()
+    advance(1_000)
+    renewToken() // e.g. a task's page got a 401 and renewed the token
+    read.mockResolvedValueOnce(ws([task("a")]))
+    expect((await live.load()).tasks.map(t => t.id)).toEqual(["a"])
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenLastCalledWith()
+  })
+
   it("doesn't merge changed rows read while the token was renewed: it reads everything instead", async () => {
     const { live, read, advance, renewToken } = setup()
     read.mockResolvedValueOnce(ws([task("a"), task("secret")]))

@@ -127,7 +127,10 @@ export function createLiveWorkspace({
       if (inFlight) return inFlight
       const startedAt = elapsed()
       if (last && !last.ok && startedAt - last.at < last.waitMs) return Promise.reject(last.error)
-      if (last && startedAt - last.at < MIN_CHECK_GAP_MS && snapshot) return Promise.resolve(snapshot.view)
+      // Only rows read with the current token (a request for a task's page may have renewed it meanwhile).
+      if (last && startedAt - last.at < MIN_CHECK_GAP_MS && snapshot?.token === tokenGeneration()) {
+        return Promise.resolve(snapshot.view)
+      }
       const run = check(startedAt, now()).then(
         view => {
           last = { at: startedAt, ok: true }
