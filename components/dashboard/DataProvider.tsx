@@ -157,6 +157,12 @@ export type ContentResult = ContentState & {
   retry: () => void
 }
 
+/**
+ * A body read cut short by a failed nested read (bodyReadFailed) is tried again, with the usual wait,
+ * up to this many reads in all; then what was read is shown as it is.
+ */
+export const MAX_PARTIAL_READS = 3
+
 /** One load of a task window's content (a task, an attempt) and the live updates that follow it. */
 interface ContentSession {
   key: string
@@ -170,9 +176,13 @@ interface ContentSession {
   /** The task's Last edited when the body on screen was read (null: not known yet), and when that read started. */
   readFor: { lastEdited: string | null; startedAt: number }
   reloading: boolean
-  /** Failed body reloads in a row, and when the next may start (ms since epoch). */
+  /** Failed body reloads in a row (errors and partial reads), and when the next may start (ms since epoch). */
   failures: number
   retryAt: number
+  /** True when the body on screen is partial because a read failed: it is read again (MAX_PARTIAL_READS). */
+  partial: boolean
+  /** Body reads in a row that came back partial because a read failed. */
+  partialReads: number
 }
 
 /**
@@ -183,10 +193,13 @@ interface ContentSession {
  * Once loaded, it stays current without a loading state (README, "Live updates"):
  * - Body: read again when the task's Last edited changes in the workspace checks, and once more after
  *   LAST_EDITED_SLACK_MS (Last edited is rounded down to the minute). The old content stays on screen
- *   while it reloads and when the reload fails; a failed reload is tried again at the next workspace
- *   check after a growing wait (backoffMs). It follows the workspace checks, so a hidden tab reads nothing.
+ *   while it reloads and when the reload fails; a failed reload is tried again at a later workspace
+ *   check after a growing wait (backoffMs). A reload that a failed nested read cut short counts as
+ *   failed too: a complete body on screen stays, and a partial one is read again (MAX_PARTIAL_READS).
+ *   It follows the workspace checks and skips a hidden tab, so a hidden tab reads nothing.
  * - Comments: they don't change Last edited, so they are polled on their own every COMMENTS_POLL_MS,
- *   with the same focus, visibility and backoff rules as the workspace (startPolling).
+ *   with the same focus, visibility and backoff rules as the workspace (startPolling), and not while
+ *   the task is missing from the workspace (the window shows "Task not found").
  * An answer that brings nothing new keeps the same content object.
  */
 export function useTaskContent(taskId: string): ContentResult {
@@ -211,8 +224,8 @@ export function useTaskContent(taskId: string): ContentResult {
     let content = s.content
     if ("body" in next && seq > s.bodySeq) {
       s.bodySeq = seq
-      const { body, checklist, bodyTruncated } = next
-      content = { ...content, body, checklist, bodyTruncated }
+      const { body, checklist, bodyTruncated, bodyReadFailed } = next
+      content = { ...content, body, checklist, bodyTruncated, bodyReadFailed }
     }
     if (seq > s.commentsSeq) {
       s.commentsSeq = seq
@@ -237,12 +250,21 @@ export function useTaskContent(taskId: string): ContentResult {
       reloading: false,
       failures: 0,
       retryAt: 0,
+      partial: false,
+      partialReads: 0,
     }
     session.current = s
     source.loadTaskContent(taskId, controller.signal).then(
       content => {
         if (controller.signal.aborted) return
         s.content = content
+        // Shown as it is (better than nothing), and read again after the usual wait.
+        if (content.bodyReadFailed) {
+          s.partial = true
+          s.partialReads = 1
+          s.failures = 1
+          s.retryAt = Date.now() + backoffMs(1)
+        }
         setState({ key, value: { status: "ready", content, error: null } })
       },
       e => {
@@ -259,12 +281,15 @@ export function useTaskContent(taskId: string): ContentResult {
 
   const ready = state?.key === key && state.value.status === "ready"
 
-  // Body: read again when Last edited changed, or once more after LAST_EDITED_SLACK_MS. Runs at each
-  // workspace check (lastSync), so a failed reload is tried again there once its wait is over.
+  // Body: read again when Last edited changed, once more after LAST_EDITED_SLACK_MS, or when the body
+  // on screen is partial because a read failed. Runs at each workspace check (lastSync), so a failed
+  // reload is tried again there once its wait is over. Nothing in a hidden tab: a workspace answer can
+  // arrive after the tab was hidden, and the check when it comes back picks the reload up.
   useEffect(() => {
     const s = session.current
     // No reload for a task that left the workspace: the window shows "Task not found".
     if (!ready || !s || s.key !== key || s.reloading || lastEdited === null) return
+    if (document.visibilityState === "hidden") return
     const now = Date.now()
     if (now < s.retryAt) return
     // Opened before the workspace was loaded: the body was read at about the same time as this Last
@@ -274,7 +299,7 @@ export function useTaskContent(taskId: string): ContentResult {
     const editedAt = new Date(lastEdited).getTime()
     const changed = lastEdited !== s.readFor.lastEdited
     const followUp = s.readFor.startedAt < editedAt + LAST_EDITED_SLACK_MS && now >= editedAt + LAST_EDITED_SLACK_MS
-    if (!changed && !followUp) return
+    if (!changed && !followUp && !s.partial) return
     s.reloading = true
     const seq = ++s.seq
     const signal = s.controller.signal
@@ -283,9 +308,31 @@ export function useTaskContent(taskId: string): ContentResult {
       .then(
         content => {
           if (signal.aborted) return
+          if (content.bodyReadFailed) {
+            // Cut short by a failed nested read: counts as a failed reload, tried again after the wait.
+            s.partialReads++
+            s.failures++
+            s.retryAt = Date.now() + backoffMs(s.failures)
+            const giveUp = s.partialReads >= MAX_PARTIAL_READS
+            if (!s.partial && !giveUp) {
+              // A complete body is on screen: it stays, and only the comments (complete) are shown.
+              show(s, seq, { comments: content.comments, commentsTruncated: content.commentsTruncated })
+              return
+            }
+            // A partial body on screen is replaced by the newer one; after MAX_PARTIAL_READS it stays.
+            s.partial = !giveUp
+            if (giveUp) {
+              s.partialReads = 0
+              s.failures = 0
+              s.retryAt = 0
+            }
+          } else {
+            s.partial = false
+            s.partialReads = 0
+            s.failures = 0
+            s.retryAt = 0
+          }
           s.readFor = { lastEdited, startedAt: now }
-          s.failures = 0
-          s.retryAt = 0
           show(s, seq, content)
         },
         () => {
@@ -300,10 +347,12 @@ export function useTaskContent(taskId: string): ContentResult {
       })
   }, [source, taskId, key, ready, lastEdited, lastSync, show])
 
-  // Comments: polled on their own while the window is open and the page visible.
+  // Comments: polled on their own while the window is open, the page visible and the task in the
+  // workspace (a task that left it has no comments to show, and its route answers 404).
+  const present = lastEdited !== null
   useEffect(() => {
     const s = session.current
-    if (!ready || !s || s.key !== key) return
+    if (!ready || !present || !s || s.key !== key) return
     return startPolling(
       async signal => {
         const seq = ++s.seq
@@ -312,7 +361,7 @@ export function useTaskContent(taskId: string): ContentResult {
       },
       { intervalMs: COMMENTS_POLL_MS, immediate: false },
     )
-  }, [source, taskId, key, ready, show])
+  }, [source, taskId, key, ready, present, show])
 
   // A result for another task or an older attempt counts as loading.
   const value: ContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }

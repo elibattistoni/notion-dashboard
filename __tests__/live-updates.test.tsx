@@ -2,7 +2,7 @@ import { act, fireEvent, screen } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
-import { useData } from "@/components/dashboard/DataProvider"
+import { MAX_PARTIAL_READS, useData } from "@/components/dashboard/DataProvider"
 import { UpdatedIndicator } from "@/components/dashboard/Shell"
 import { COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, POLL_MS } from "@/lib/data/polling"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
@@ -273,7 +273,19 @@ describe("live body and comments in an open task window", () => {
     const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)))
     return { promise, resolve, reject }
   }
+  /** A body cut short by a failed nested read (a timeout, a 429). */
+  const partial = (bodyText: string, comments: Comment[] = []): TaskContent => ({
+    ...content(bodyText, comments),
+    bodyTruncated: true,
+    bodyReadFailed: true,
+  })
   const never = () => new Promise<never>(() => {})
+  const setHidden = (hidden: boolean) => {
+    if (hidden) Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" })
+    else delete (document as { visibilityState?: unknown }).visibilityState // back to jsdom's getter
+    document.dispatchEvent(new Event("visibilitychange"))
+  }
+  afterEach(() => delete (document as { visibilityState?: unknown }).visibilityState)
   const open = async (src: DataSource) => {
     renderWithData(<TaskWindow taskId="t1" />, src)
     await act(() => jest.advanceTimersByTimeAsync(0))
@@ -419,5 +431,81 @@ describe("live body and comments in an open task window", () => {
 
     await act(async () => slowComments.resolve({ comments: [comment("c1", "Seeds bought")], commentsTruncated: false }))
     expect(screen.getByText("Sown on Sunday")).toBeInTheDocument()
+  })
+
+  it("keeps a complete body when a reload is cut short by a failed nested read, and reads it again", async () => {
+    const loadTaskContent = jest
+      .fn()
+      .mockResolvedValueOnce(content("Water daily"))
+      .mockResolvedValueOnce(partial("Water", [comment("c1", "Seeds bought")]))
+      .mockResolvedValue(content("Water twice a day", [comment("c1", "Seeds bought")]))
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
+      .mockResolvedValue(edited("2026-11-30T08:59:00"))
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+
+    await tick() // Last edited moved; the reload comes back partial
+    expect(loadTaskContent).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Water daily")).toBeInTheDocument()
+    expect(screen.queryByText(/more content than the dashboard reads|incomplete/i)).not.toBeInTheDocument()
+    expect(screen.getByText("Seeds bought")).toBeInTheDocument() // its comments are complete
+
+    await tick() // still waiting (40 s after a failure)
+    expect(loadTaskContent).toHaveBeenCalledTimes(2)
+    await tick() // same Last edited, read again
+    expect(loadTaskContent).toHaveBeenCalledTimes(3)
+    expect(screen.getByText("Water twice a day")).toBeInTheDocument()
+  })
+
+  it("reads a body that came back partial again, then keeps it as it is after MAX_PARTIAL_READS", async () => {
+    const loadTaskContent = jest.fn().mockResolvedValue(partial("Water daily"))
+    const loadWorkspace = jest.fn().mockResolvedValue(edited("2026-11-29T20:00:00"))
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+    expect(screen.getByText("Water daily")).toBeInTheDocument() // better than nothing
+
+    for (let i = 0; i < 30; i++) await tick() // 10 min of workspace checks
+    expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS)
+    expect(screen.getByText("Water daily")).toBeInTheDocument()
+  })
+
+  it("doesn't read the body in a hidden tab, even when a workspace answer arrives after it was hidden", async () => {
+    const late = deferred<Workspace>()
+    const loadTaskContent = jest.fn().mockResolvedValue(content("Water daily"))
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValue(edited("2026-11-30T08:59:00"))
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+
+    await tick() // a workspace check starts while the tab is visible…
+    setHidden(true)
+    await act(async () => late.resolve(edited("2026-11-30T08:59:00"))) // …and answers once it is hidden
+    await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 3))
+    expect(loadTaskContent).toHaveBeenCalledTimes(1)
+
+    await act(async () => setHidden(false)) // back: the workspace check picks the reload up
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(loadTaskContent).toHaveBeenCalledTimes(2)
+  })
+
+  it("stops polling the comments while the task is missing from the workspace", async () => {
+    const loadTaskComments = jest.fn().mockResolvedValue({ comments: [], commentsTruncated: false })
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
+      .mockResolvedValue({ ...workspace("todo"), tasks: [] })
+    await open({
+      kind: "notion",
+      loadWorkspace,
+      loadTaskContent: () => Promise.resolve(content("Water daily")),
+      loadTaskComments,
+    })
+
+    await tick() // 20 s: the task is gone
+    expect(screen.getByRole("heading", { name: "Task not found" })).toBeInTheDocument()
+    await act(() => jest.advanceTimersByTimeAsync(COMMENTS_POLL_MS * 4))
+    expect(loadTaskComments).not.toHaveBeenCalled()
   })
 })
