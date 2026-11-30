@@ -6,7 +6,7 @@
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
-import { relativeTime } from "@/lib/data/format"
+import { relativeTime, timeOrDateTime } from "@/lib/data/format"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
 import { APP_FRAME_ID } from "@/lib/dom"
 import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
@@ -181,8 +181,9 @@ export function Sidebar() {
 }
 
 /**
- * When the data was last checked. Green right after a check; amber with the reason when the latest
- * check failed, while the older data stays on screen and the next check is already scheduled.
+ * When the data was last checked. Green right after a check; amber with the reason and the time of
+ * the data on screen when the latest check failed (the next check is already scheduled): "Updated
+ * just now" next to a failure would read as if the data were fresh.
  */
 export function UpdatedIndicator() {
   const { lastSync, status, source, refreshError } = useData()
@@ -207,12 +208,14 @@ export function UpdatedIndicator() {
   return (
     <p className="flex items-start gap-2 text-xs text-neutral-500" role="status" aria-live="polite">
       <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full ${dot}`} />
-      <span>
-        Updated {label}
-        {refreshError && (
-          <span className="text-amber-700 dark:text-amber-400"> · Couldn&apos;t update: {refreshError}</span>
-        )}
-      </span>
+      {refreshError ? (
+        <span>
+          <span className="text-amber-700 dark:text-amber-400">Couldn&apos;t update: {refreshError}</span> · Data from{" "}
+          {timeOrDateTime(lastSync, Math.max(now, lastSync))}
+        </span>
+      ) : (
+        <span>Updated {label}</span>
+      )}
     </p>
   )
 }

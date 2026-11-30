@@ -89,6 +89,7 @@ describe("live updates", () => {
       .mockResolvedValueOnce(workspace("todo"))
       .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
       .mockResolvedValue(workspace("in progress"))
+    jest.setSystemTime(new Date(2026, 10, 30, 18, 6, 0)) // local time
     renderWithData(
       <>
         <UpdatedIndicator />
@@ -101,8 +102,9 @@ describe("live updates", () => {
 
     await tick()
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
+    // The time of the data on screen, not "Updated just now", next to the failure.
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Updated just now · Couldn't update: Notion returned an error (rate_limited).",
+      /^Couldn't update: Notion returned an error \(rate_limited\)\. · Data from 18:06$/,
     )
 
     // After a failure the next check waits twice as long.

@@ -1,5 +1,5 @@
 import { buildFixtures } from "@/lib/data/fixtures"
-import { formatDateTime, relativeDay, relativeTime, statusCommentText } from "@/lib/data/format"
+import { formatDateTime, relativeDay, relativeTime, statusCommentText, timeOrDateTime } from "@/lib/data/format"
 import {
   addDays,
   buildListGroups,
@@ -67,6 +67,12 @@ describe("dates", () => {
     expect(relativeDay("2026-11-26", TODAY)).toBe("2 days ago")
     expect(relativeTime(0, 59_000)).toBe("just now")
     expect(relativeTime(0, 5 * 60_000)).toBe("5 min ago")
+  })
+
+  it("gives only the time for today, the date too for an earlier day", () => {
+    const at = new Date(2026, 10, 30, 18, 6).getTime() // local time
+    expect(timeOrDateTime(at, new Date(2026, 10, 30, 23, 59).getTime())).toBe("18:06")
+    expect(timeOrDateTime(at, new Date(2026, 11, 1, 0, 1).getTime())).toBe("30 Nov 2026, 18:06")
   })
 })
 
