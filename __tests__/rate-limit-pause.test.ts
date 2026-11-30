@@ -73,16 +73,37 @@ describe("rate-limit pause", () => {
   it("keeps the SDK's own retry from reaching Notion, and gives the workspace the wait that is left", async () => {
     const { clock } = fakeClock()
     const pause = createRateLimitPause(clock)
+    const notionFetch = fetchWithDeadline(2_000, pause)
+    // Every attempt the SDK makes, and the message of the answer it got.
+    const attempts: string[] = []
     const notion = new Client({
       auth: "made-up-token",
       baseUrl: url,
       // The app's retry count, with a short delay so the test doesn't wait 5 s.
       retry: { maxRetries: 1, maxRetryDelayMs: 10 },
-      fetch: fetchWithDeadline(2_000, pause),
+      fetch: async (input, init) => {
+        const response = await notionFetch(input, init)
+        attempts.push(((await response.clone().json()) as { message: string }).message)
+        return response
+      },
     })
     const error: unknown = await notion.dataSources.query({ data_source_id: "made-up" }).catch(e => e)
-    expect(requests).toBe(1) // the retry got the local 429
+    // Two attempts: Notion's 429, then the SDK's retry, answered here without reaching the server.
+    expect(attempts).toEqual(["Slow down.", expect.stringMatching(/^Paused/)])
+    expect(requests).toBe(1)
     expect((error as { code?: string }).code).toBe("rate_limited")
     expect(rateLimitWaitMs(error)).toBe(30_000)
+  })
+
+  it("never shortens a running pause: a later, shorter Retry-After keeps the longer wait", () => {
+    const { clock, advance } = fakeClock()
+    const pause = createRateLimitPause(clock)
+    pause.record(new Headers({ "retry-after": "30" }))
+    advance(10_000)
+    // A request sent before the pause began gets its own 429 with a shorter wait.
+    pause.record(new Headers({ "retry-after": "5" }))
+    expect(pause.remainingMs()).toBe(20_000)
+    pause.record(new Headers({ "retry-after": "60" }))
+    expect(pause.remainingMs()).toBe(60_000)
   })
 })
