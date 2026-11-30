@@ -259,6 +259,7 @@ describe("live body and comments in an open task window", () => {
     checklist: [],
     comments,
     bodyTruncated: false,
+    bodyReadFailed: false,
     commentsTruncated: false,
   })
   const edited = (lastEdited: string): Workspace => {

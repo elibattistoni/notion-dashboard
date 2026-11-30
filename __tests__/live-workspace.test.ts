@@ -4,7 +4,6 @@ import { DEFAULT_RATE_LIMIT_WAIT_MS, MAX_RATE_LIMIT_WAIT_MS, rateLimitWaitMs } f
 import {
   createLiveWorkspace,
   FULL_READ_MS,
-  isKnownTask,
   MIN_CHECK_GAP_MS,
   sinceOf,
   SINCE_OVERLAP_MS,
@@ -344,31 +343,5 @@ describe("live workspace", () => {
     read.mockResolvedValueOnce(ws([task("a")]))
     await live.load()
     expect(read).toHaveBeenLastCalledWith()
-  })
-})
-
-describe("isKnownTask", () => {
-  it("answers from the snapshot without asking Notion", async () => {
-    const read = jest.fn().mockResolvedValue(ws([task("t1")]))
-    const live = createLiveWorkspace({ read, elapsed: () => 0, tokenGeneration: () => 0 })
-    await live.load()
-    expect(await isKnownTask("t1", live)).toBe(true)
-    expect(await isKnownTask("t2", live)).toBe(false)
-    expect(read).toHaveBeenCalledTimes(1)
-  })
-
-  it("reads the workspace first when there is no snapshot yet (e.g. after a server restart)", async () => {
-    const read = jest.fn().mockResolvedValue(ws([task("t1")]))
-    const live = createLiveWorkspace({ read, elapsed: () => 0, tokenGeneration: () => 0 })
-    expect(live.current()).toBeUndefined()
-    expect(await isKnownTask("t1", live)).toBe(true)
-    expect(read).toHaveBeenCalledTimes(1)
-    expect(live.current()?.tasks.map(t => t.id)).toEqual(["t1"])
-  })
-
-  it("passes on the error when that first read fails", async () => {
-    const read = jest.fn().mockRejectedValue(new Error("upstream error"))
-    const live = createLiveWorkspace({ read, elapsed: () => 0, tokenGeneration: () => 0 })
-    await expect(isKnownTask("t1", live)).rejects.toThrow("upstream error")
   })
 })

@@ -23,6 +23,7 @@ export function isTaskContent(v: unknown): v is TaskContent {
   return (
     arrays(v, ["body", "checklist", "comments"]) &&
     typeof v.bodyTruncated === "boolean" &&
+    typeof v.bodyReadFailed === "boolean" &&
     typeof v.commentsTruncated === "boolean"
   )
 }
