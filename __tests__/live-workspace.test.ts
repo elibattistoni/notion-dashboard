@@ -228,6 +228,35 @@ describe("live workspace", () => {
     expect(read).toHaveBeenCalledTimes(3)
   })
 
+  it("counts a 429's wait from when the error arrived, not from when the check started", async () => {
+    const { live, read, advance } = setup()
+    read.mockResolvedValueOnce(ws([task("a")]))
+    await live.load()
+
+    advance(20_000)
+    const limited = Object.assign(new Error("rate limited"), {
+      code: "rate_limited",
+      headers: new Headers({ "retry-after": "30" }),
+    })
+    let reject!: (e: unknown) => void
+    read.mockReturnValueOnce(new Promise((_, r) => (reject = r)))
+    const slow = live.load()
+    const other = live.load() // another tab while it runs: shares it
+    advance(8_000) // the 429 takes 8 s to come back
+    reject(limited)
+    await expect(slow).rejects.toBe(limited)
+    await expect(other).rejects.toBe(limited)
+
+    // 30 s from the start of the check would be 22 s from now: still inside Notion's wait.
+    advance(29_999)
+    await expect(live.load()).rejects.toBe(limited)
+    expect(read).toHaveBeenCalledTimes(2)
+    advance(1)
+    read.mockResolvedValueOnce(ws([]))
+    await live.load()
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
   it("reads everything after the token was renewed: rows only the old token could see are dropped", async () => {
     const { live, read, advance, renewToken } = setup()
     read.mockResolvedValueOnce(ws([task("a"), task("secret")]))

@@ -84,7 +84,11 @@ export function createLiveWorkspace({
 }: LiveWorkspaceOptions = {}) {
   let snapshot: Snapshot | undefined
   let inFlight: Promise<Workspace> | undefined
-  /** The last check: its start (monotonic), and for a failure the error and its wait (a 429's Retry-After, else the gap). */
+  /**
+   * The last check (monotonic clock). A success: when it started. A failure: when the error arrived,
+   * the error, and how long to wait from then (a 429's Retry-After, else the gap). A wait counted from
+   * the start would end early by however long the check took.
+   */
   let last: { at: number; ok: true } | { at: number; ok: false; error: unknown; waitMs: number } | undefined
 
   async function readAll(startedAt: number, wallAt: number): Promise<Workspace> {
@@ -130,7 +134,7 @@ export function createLiveWorkspace({
           return view
         },
         (error: unknown) => {
-          last = { at: startedAt, ok: false, error, waitMs: Math.max(MIN_CHECK_GAP_MS, rateLimitWaitMs(error) ?? 0) }
+          last = { at: elapsed(), ok: false, error, waitMs: Math.max(MIN_CHECK_GAP_MS, rateLimitWaitMs(error) ?? 0) }
           throw error
         },
       )
