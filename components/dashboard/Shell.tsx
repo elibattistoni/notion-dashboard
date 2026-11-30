@@ -184,6 +184,10 @@ export function Sidebar() {
  * When the data was last checked. Green right after a check; amber with the reason and the time of
  * the data on screen when the latest check failed (the next check is already scheduled): "Updated
  * just now" next to a failure would read as if the data were fresh.
+ *
+ * Screen readers hear only what changes the meaning, from a separate status region: a failure, and
+ * the recovery after one. The visible "1 min ago", "2 min ago"… stays out of it, so it isn't read out
+ * every minute.
  */
 export function UpdatedIndicator() {
   const { lastSync, status, source, refreshError } = useData()
@@ -192,6 +196,13 @@ export function UpdatedIndicator() {
     const id = setInterval(() => setNow(Date.now()), 15_000)
     return () => clearInterval(id)
   }, [])
+  // "Updated again" after a failure clears, until the next failure (state adjusted while rendering).
+  const [prevError, setPrevError] = useState(refreshError)
+  const [recovered, setRecovered] = useState(false)
+  if (refreshError !== prevError) {
+    setPrevError(refreshError)
+    setRecovered(prevError !== null && refreshError === null)
+  }
 
   if (status === "error") return null
   if (status === "loading" || lastSync === null) {
@@ -205,17 +216,21 @@ export function UpdatedIndicator() {
   // A load newer than the last tick reads as "just now" right away.
   const label = relativeTime(lastSync, Math.max(now, lastSync))
   const dot = refreshError ? "bg-amber-500" : label === "just now" ? "bg-green-500" : "bg-neutral-300"
+  const announcement = refreshError ? `Couldn't update: ${refreshError}` : recovered ? "Updated again" : ""
   return (
-    <p className="flex items-start gap-2 text-xs text-neutral-500" role="status" aria-live="polite">
+    <div className="flex items-start gap-2 text-xs text-neutral-500">
       <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full ${dot}`} />
       {refreshError ? (
-        <span>
+        <p data-testid="updated-indicator">
           <span className="text-amber-700 dark:text-amber-400">Couldn&apos;t update: {refreshError}</span> · Data from{" "}
           {timeOrDateTime(lastSync, Math.max(now, lastSync))}
-        </span>
+        </p>
       ) : (
-        <span>Updated {label}</span>
+        <p data-testid="updated-indicator">Updated {label}</p>
       )}
-    </p>
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+    </div>
   )
 }

@@ -97,20 +97,43 @@ describe("live updates", () => {
       </>,
       source(load),
     )
+    const shown = () => screen.getByTestId("updated-indicator")
     await act(() => jest.advanceTimersByTimeAsync(0))
-    expect(screen.getByRole("status")).toHaveTextContent("Updated just now")
+    expect(shown()).toHaveTextContent("Updated just now")
+    // Screen readers hear nothing for a check that worked.
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
 
     await tick()
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
     // The time of the data on screen, not "Updated just now", next to the failure.
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(shown()).toHaveTextContent(
       /^Couldn't update: Notion returned an error \(rate_limited\)\. · Data from 18:06$/,
+    )
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^Couldn't update: Notion returned an error \(rate_limited\)\.$/,
     )
 
     // After a failure the next check waits twice as long.
     await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 2))
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
-    expect(screen.getByRole("status")).not.toHaveTextContent("Couldn't update")
+    expect(shown()).toHaveTextContent("Updated just now")
+    expect(screen.getByRole("status")).toHaveTextContent(/^Updated again$/)
+  })
+
+  it("doesn't announce the minutes passing to screen readers", async () => {
+    const load = jest.fn().mockResolvedValue(workspace("todo"))
+    renderWithData(<UpdatedIndicator />, source(load))
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    // The page stays hidden, so no check runs and the data ages.
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" })
+    try {
+      await act(() => jest.advanceTimersByTimeAsync(2 * 60_000))
+      expect(screen.getByTestId("updated-indicator")).toHaveTextContent("Updated 2 min ago")
+      expect(screen.getByRole("status")).toBeEmptyDOMElement()
+    } finally {
+      // Back to jsdom's own getter on the prototype.
+      delete (document as { visibilityState?: unknown }).visibilityState
+    }
   })
 
   it("recovers from a failed first load without a click", async () => {
