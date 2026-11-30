@@ -499,6 +499,8 @@ describe("Task window", () => {
   it("shows a message for a task that doesn't exist", async () => {
     renderWithData(<TaskWindow taskId="nope" />)
     expect(await screen.findByRole("heading", { name: "Task not found" })).toBeInTheDocument()
+    // Full width, so the x is in the top right corner like in the other states (jsdom has no layout).
+    expect(screen.getByRole("button", { name: "Close (Esc)" }).parentElement).toHaveClass("w-full")
   })
 })
 

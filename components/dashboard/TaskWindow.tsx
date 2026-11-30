@@ -176,7 +176,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
 
   if (!task) {
     return (
-      <div className="flex items-start justify-between gap-4 p-6">
+      // w-full like the other states: without it the box is as wide as the text and the x sits next to it.
+      <div className="flex w-full items-start justify-between gap-4 p-6">
         <div>
           <h2 id={titleId} className="text-lg font-semibold">
             Task not found
