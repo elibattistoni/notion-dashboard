@@ -42,17 +42,35 @@ const ws = (tasks: Task[], over: Partial<Workspace> = {}): Workspace => ({ proje
 const T0 = Date.UTC(2026, 10, 29, 19, 30, 30)
 
 function setup() {
-  let clock = T0
+  // Both clocks move together unless a test steps the wall clock on its own.
+  let wall = T0
+  let mono = 1_000
   const read = jest.fn<Promise<Workspace>, [string?]>()
-  const live = createLiveWorkspace({ read, now: () => clock })
-  return { live, read, advance: (ms: number) => (clock += ms) }
+  const live = createLiveWorkspace({ read, now: () => wall, elapsed: () => mono })
+  return {
+    live,
+    read,
+    advance: (ms: number) => {
+      wall += ms
+      mono += ms
+    },
+    /** This machine's clock is set back or forward (by hand, or a sync): elapsed time doesn't change. */
+    stepWallClock: (ms: number) => (wall += ms),
+  }
 }
 
 describe("sinceOf", () => {
-  it("starts a full minute before the check, rounded down to the minute, in UTC", () => {
-    expect(SINCE_OVERLAP_MS).toBe(60_000)
-    expect(sinceOf(T0)).toBe("2026-11-29T19:29:00.000Z")
-    expect(sinceOf(Date.UTC(2026, 10, 29, 19, 30, 0))).toBe("2026-11-29T19:29:00.000Z")
+  it("starts two minutes before the check, rounded down to the minute, in UTC", () => {
+    expect(SINCE_OVERLAP_MS).toBe(2 * 60_000)
+    expect(sinceOf(T0)).toBe("2026-11-29T19:28:00.000Z")
+    expect(sinceOf(Date.UTC(2026, 10, 29, 19, 30, 0))).toBe("2026-11-29T19:28:00.000Z")
+  })
+
+  it("still covers an edit stamped by Notion when this clock runs 75 s ahead", () => {
+    // Real time 12:00:45, this clock says 12:02:00. An edit right after the check is stamped 12:00
+    // (Notion rounds down); the next check must ask from 12:00 or earlier.
+    const checkedAt = Date.UTC(2026, 10, 30, 12, 2, 0)
+    expect(sinceOf(checkedAt) <= "2026-11-30T12:00:00.000Z").toBe(true)
   })
 })
 
@@ -162,6 +180,26 @@ describe("live workspace", () => {
     expect((await live.load()).tasks[0].status).toBe("done")
     // The failed check moved nothing: "changed since" still counts from the first one.
     expect(read).toHaveBeenLastCalledWith(sinceOf(T0))
+  })
+
+  it("keeps checking when this machine's clock is set back: elapsed time decides, not the wall clock", async () => {
+    const { live, read, advance, stepWallClock } = setup()
+    read.mockResolvedValue(ws([task("a")]))
+    await live.load()
+    stepWallClock(-5 * 60_000)
+    advance(MIN_CHECK_GAP_MS)
+    await live.load()
+    expect(read).toHaveBeenCalledTimes(2) // not served from the snapshot until the clock catches up
+  })
+
+  it("does the full read on time even when this machine's clock is set back", async () => {
+    const { live, read, advance, stepWallClock } = setup()
+    read.mockResolvedValue(ws([task("a")]))
+    await live.load()
+    stepWallClock(-10 * 60_000)
+    advance(FULL_READ_MS)
+    await live.load()
+    expect(read).toHaveBeenLastCalledWith()
   })
 
   it("after a 429, waits as long as Notion's Retry-After before asking again, for every caller", async () => {

@@ -8,9 +8,12 @@ import { readWorkspace } from "./workspace"
 // of rows. Every browser tab polls the same snapshot, so more tabs don't mean more Notion requests.
 //
 // - Last edited is rounded down to the minute, and this machine's clock can differ from Notion's: each
-//   check asks for the rows edited since one full minute before the previous check started. Rows seen
-//   before come back and replace themselves with their current values (the merge compares nothing by
-//   timestamp).
+//   check asks for the rows edited since SINCE_OVERLAP_MS (2 min) before the previous check started,
+//   so a clock up to about a minute ahead or behind misses nothing. Rows seen before come back and
+//   replace themselves with their current values (the merge compares nothing by timestamp).
+// - Elapsed times (the gap between checks, the full read, a 429's wait) use a monotonic clock: a change
+//   of this machine's clock can't freeze the checks or skip a full read. The wall clock only gives the
+//   "changed since" date sent to Notion.
 // - "Changed since" can't see rows that left: a page moved to the trash is no longer returned. A full
 //   read every FULL_READ_MS drops them, and also picks up any change Notion didn't stamp on the row.
 // - A 429 from Notion starts a cooldown as long as its Retry-After (errors.ts): until it ends, every
@@ -22,16 +25,20 @@ export const MIN_CHECK_GAP_MS = 5_000
 /** How often a check reads everything instead of the changed rows (drops trashed rows). */
 export const FULL_READ_MS = 5 * 60_000
 
-/** How far before the previous check's start "changed since" begins: Last edited is rounded down to the minute. */
-export const SINCE_OVERLAP_MS = 60_000
+/**
+ * How far before the previous check's start "changed since" begins: one minute because Last edited is
+ * rounded down to the minute, one more for a difference between this machine's clock and Notion's.
+ * It costs a few more rows per query, not more requests.
+ */
+export const SINCE_OVERLAP_MS = 2 * 60_000
 
 interface Snapshot {
   projects: Map<string, Project>
   tasks: Map<string, Task>
   docs: Map<string, Doc>
-  /** Start of the last full read. */
+  /** Start of the last full read (monotonic clock). */
   fullAt: number
-  /** Start of the last successful check (full or changed rows). */
+  /** Start of the last successful check, full or changed rows (wall clock, ms since epoch: for sinceOf). */
   checkedAt: number
   /** The workspace as the API returns it, built once per check. */
   view: Workspace
@@ -47,7 +54,7 @@ function viewOf(s: Pick<Snapshot, "projects" | "tasks" | "docs">): Workspace {
   }
 }
 
-/** The start of "changed since": a full minute before `checkedAt`, rounded down to the minute, in UTC. */
+/** The start of "changed since": SINCE_OVERLAP_MS before `checkedAt`, rounded down to the minute, in UTC. */
 export function sinceOf(checkedAt: number): string {
   const ms = checkedAt - SINCE_OVERLAP_MS
   return new Date(ms - (ms % 60_000)).toISOString()
@@ -56,21 +63,28 @@ export function sinceOf(checkedAt: number): string {
 export interface LiveWorkspaceOptions {
   /** Reads every row, or only the rows edited at or after `sinceISO`. */
   read?: (sinceISO?: string) => Promise<Workspace>
+  /** Wall clock, ms since epoch: only for the "changed since" date sent to Notion. */
   now?: () => number
+  /** Monotonic clock, ms: for every elapsed time. */
+  elapsed?: () => number
 }
 
-export function createLiveWorkspace({ read = readWorkspace, now = Date.now }: LiveWorkspaceOptions = {}) {
+export function createLiveWorkspace({
+  read = readWorkspace,
+  now = Date.now,
+  elapsed = () => performance.now(),
+}: LiveWorkspaceOptions = {}) {
   let snapshot: Snapshot | undefined
   let inFlight: Promise<Workspace> | undefined
-  /** The last check: its start, and for a failure the error and the end of its wait (a 429's Retry-After, else the gap). */
+  /** The last check: its start (monotonic), and for a failure the error and its wait (a 429's Retry-After, else the gap). */
   let last: { at: number; ok: true } | { at: number; ok: false; error: unknown; waitMs: number } | undefined
 
-  async function check(startedAt: number): Promise<Workspace> {
+  async function check(startedAt: number, wallAt: number): Promise<Workspace> {
     const current = snapshot
     if (!current || startedAt - current.fullAt >= FULL_READ_MS) {
       const all = await read()
       const rows = { projects: byId(all.projects), tasks: byId(all.tasks), docs: byId(all.docs) }
-      snapshot = { ...rows, fullAt: startedAt, checkedAt: startedAt, view: viewOf(rows) }
+      snapshot = { ...rows, fullAt: startedAt, checkedAt: wallAt, view: viewOf(rows) }
     } else {
       const changed = await read(sinceOf(current.checkedAt))
       // Applied in one go once every query has answered: a failed check changes nothing.
@@ -79,7 +93,7 @@ export function createLiveWorkspace({ read = readWorkspace, now = Date.now }: Li
         tasks: new Map([...current.tasks, ...byId(changed.tasks)]),
         docs: new Map([...current.docs, ...byId(changed.docs)]),
       }
-      snapshot = { ...rows, fullAt: current.fullAt, checkedAt: startedAt, view: viewOf(rows) }
+      snapshot = { ...rows, fullAt: current.fullAt, checkedAt: wallAt, view: viewOf(rows) }
     }
     return snapshot.view
   }
@@ -92,10 +106,10 @@ export function createLiveWorkspace({ read = readWorkspace, now = Date.now }: Li
      */
     load(): Promise<Workspace> {
       if (inFlight) return inFlight
-      const startedAt = now()
+      const startedAt = elapsed()
       if (last && !last.ok && startedAt - last.at < last.waitMs) return Promise.reject(last.error)
       if (last && startedAt - last.at < MIN_CHECK_GAP_MS && snapshot) return Promise.resolve(snapshot.view)
-      const run = check(startedAt).then(
+      const run = check(startedAt, now()).then(
         view => {
           last = { at: startedAt, ok: true }
           return view
