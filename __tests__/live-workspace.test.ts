@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { Task, Workspace } from "@/lib/data/types"
-import { DEFAULT_RATE_LIMIT_WAIT_MS, rateLimitWaitMs } from "@/lib/notion/errors"
+import { DEFAULT_RATE_LIMIT_WAIT_MS, MAX_RATE_LIMIT_WAIT_MS, rateLimitWaitMs } from "@/lib/notion/errors"
 import {
   createLiveWorkspace,
   FULL_READ_MS,
@@ -89,6 +89,17 @@ describe("rateLimitWaitMs", () => {
       DEFAULT_RATE_LIMIT_WAIT_MS,
     )
     expect(rateLimitWaitMs(limited(undefined))).toBe(DEFAULT_RATE_LIMIT_WAIT_MS)
+  })
+  it("takes Retry-After: 0 as no wait", () => {
+    expect(rateLimitWaitMs(limited({ "retry-after": "0" }))).toBe(0)
+  })
+  it("never waits longer than MAX_RATE_LIMIT_WAIT_MS, and ignores forms other than whole seconds", () => {
+    expect(rateLimitWaitMs(limited({ "retry-after": "86400" }))).toBe(MAX_RATE_LIMIT_WAIT_MS)
+    // "1e308" seconds would be Infinity ms: every Notion request blocked until a restart.
+    for (const odd of ["1e308", "1.5", "-3", "Infinity", "30s", ""]) {
+      const wait = rateLimitWaitMs(limited({ "retry-after": odd }))
+      expect(wait).toBe(DEFAULT_RATE_LIMIT_WAIT_MS)
+    }
   })
   it("is null for any other error", () => {
     expect(rateLimitWaitMs({ code: "service_unavailable" })).toBeNull()

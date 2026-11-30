@@ -6,8 +6,15 @@ export const isUnauthorized = (e: unknown) =>
 export const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000
 
 /**
- * Notion answered 429 (rate_limited): how long it asks to wait, in ms, from Retry-After (seconds), or
- * DEFAULT_RATE_LIMIT_WAIT_MS without one. null for any other error.
+ * The longest wait a Retry-After can ask for: a malformed or huge header (e.g. "1e308") must not stop
+ * every Notion request until the server restarts.
+ */
+export const MAX_RATE_LIMIT_WAIT_MS = 5 * 60_000
+
+/**
+ * Notion answered 429 (rate_limited): how long it asks to wait, in ms. Retry-After counts only as whole
+ * seconds ("0" is no wait), capped at MAX_RATE_LIMIT_WAIT_MS; without one, or in another form (a date,
+ * a fraction), DEFAULT_RATE_LIMIT_WAIT_MS. null for any other error.
  */
 export function rateLimitWaitMs(e: unknown): number | null {
   if (typeof e !== "object" || e === null || (e as { code?: unknown }).code !== "rate_limited") return null
@@ -19,8 +26,6 @@ export function rateLimitWaitMs(e: unknown): number | null {
       : headers && typeof headers === "object"
         ? (headers as Record<string, unknown>)["retry-after"]
         : undefined
-  const seconds = Number(raw)
-  return typeof raw === "string" && raw.trim() !== "" && Number.isFinite(seconds) && seconds > 0
-    ? seconds * 1000
-    : DEFAULT_RATE_LIMIT_WAIT_MS
+  if (typeof raw !== "string" || !/^\d+$/.test(raw.trim())) return DEFAULT_RATE_LIMIT_WAIT_MS
+  return Math.min(Number(raw.trim()) * 1000, MAX_RATE_LIMIT_WAIT_MS)
 }
