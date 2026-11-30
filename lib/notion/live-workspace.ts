@@ -1,5 +1,6 @@
 import "server-only"
 import type { Doc, Project, Task, Workspace } from "@/lib/data/types"
+import { notionTokenGeneration } from "./client"
 import { rateLimitWaitMs } from "./errors"
 import { readWorkspace } from "./workspace"
 
@@ -18,6 +19,8 @@ import { readWorkspace } from "./workspace"
 //   read every FULL_READ_MS drops them, and also picks up any change Notion didn't stamp on the row.
 // - A 429 from Notion starts a cooldown as long as its Retry-After (errors.ts): until it ends, every
 //   tab gets the same error without a request. (The SDK's own retry waits at most 5 s, client.ts.)
+// - After the token is renewed (a 401, client.ts), the next answer comes from a full read: a new token
+//   may see fewer pages, and rows read with the old one must not stay in the snapshot.
 
 /** A check younger than this is served from the snapshot without asking Notion (many tabs, focus events). */
 export const MIN_CHECK_GAP_MS = 5_000
@@ -40,6 +43,8 @@ interface Snapshot {
   fullAt: number
   /** Start of the last successful check, full or changed rows (wall clock, ms since epoch: for sinceOf). */
   checkedAt: number
+  /** The token generation the rows were read with (client.ts). */
+  token: number
   /** The workspace as the API returns it, built once per check. */
   view: Workspace
 }
@@ -67,34 +72,44 @@ export interface LiveWorkspaceOptions {
   now?: () => number
   /** Monotonic clock, ms: for every elapsed time. */
   elapsed?: () => number
+  /** Changes each time the Notion token is renewed (client.ts). */
+  tokenGeneration?: () => number
 }
 
 export function createLiveWorkspace({
   read = readWorkspace,
   now = Date.now,
   elapsed = () => performance.now(),
+  tokenGeneration = notionTokenGeneration,
 }: LiveWorkspaceOptions = {}) {
   let snapshot: Snapshot | undefined
   let inFlight: Promise<Workspace> | undefined
   /** The last check: its start (monotonic), and for a failure the error and its wait (a 429's Retry-After, else the gap). */
   let last: { at: number; ok: true } | { at: number; ok: false; error: unknown; waitMs: number } | undefined
 
+  async function readAll(startedAt: number, wallAt: number): Promise<Workspace> {
+    const token = tokenGeneration() // before the read: a renewal during it means another full read next time
+    const all = await read()
+    const rows = { projects: byId(all.projects), tasks: byId(all.tasks), docs: byId(all.docs) }
+    snapshot = { ...rows, fullAt: startedAt, checkedAt: wallAt, token, view: viewOf(rows) }
+    return snapshot.view
+  }
+
   async function check(startedAt: number, wallAt: number): Promise<Workspace> {
     const current = snapshot
-    if (!current || startedAt - current.fullAt >= FULL_READ_MS) {
-      const all = await read()
-      const rows = { projects: byId(all.projects), tasks: byId(all.tasks), docs: byId(all.docs) }
-      snapshot = { ...rows, fullAt: startedAt, checkedAt: wallAt, view: viewOf(rows) }
-    } else {
-      const changed = await read(sinceOf(current.checkedAt))
-      // Applied in one go once every query has answered: a failed check changes nothing.
-      const rows = {
-        projects: new Map([...current.projects, ...byId(changed.projects)]),
-        tasks: new Map([...current.tasks, ...byId(changed.tasks)]),
-        docs: new Map([...current.docs, ...byId(changed.docs)]),
-      }
-      snapshot = { ...rows, fullAt: current.fullAt, checkedAt: wallAt, view: viewOf(rows) }
+    if (!current || startedAt - current.fullAt >= FULL_READ_MS || current.token !== tokenGeneration()) {
+      return readAll(startedAt, wallAt)
     }
+    const changed = await read(sinceOf(current.checkedAt))
+    // The token was renewed during this check: its rows can't be merged into rows read with the old one.
+    if (current.token !== tokenGeneration()) return readAll(startedAt, wallAt)
+    // Applied in one go once every query has answered: a failed check changes nothing.
+    const rows = {
+      projects: new Map([...current.projects, ...byId(changed.projects)]),
+      tasks: new Map([...current.tasks, ...byId(changed.tasks)]),
+      docs: new Map([...current.docs, ...byId(changed.docs)]),
+    }
+    snapshot = { ...rows, fullAt: current.fullAt, checkedAt: wallAt, token: current.token, view: viewOf(rows) }
     return snapshot.view
   }
 

@@ -45,11 +45,14 @@ function setup() {
   // Both clocks move together unless a test steps the wall clock on its own.
   let wall = T0
   let mono = 1_000
+  let token = 0
   const read = jest.fn<Promise<Workspace>, [string?]>()
-  const live = createLiveWorkspace({ read, now: () => wall, elapsed: () => mono })
+  const live = createLiveWorkspace({ read, now: () => wall, elapsed: () => mono, tokenGeneration: () => token })
   return {
     live,
     read,
+    /** The token was renewed after a 401 (client.ts resetNotion). */
+    renewToken: () => token++,
     advance: (ms: number) => {
       wall += ms
       mono += ms
@@ -223,6 +226,34 @@ describe("live workspace", () => {
     read.mockResolvedValueOnce(ws([]))
     await live.load()
     expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it("reads everything after the token was renewed: rows only the old token could see are dropped", async () => {
+    const { live, read, advance, renewToken } = setup()
+    read.mockResolvedValueOnce(ws([task("a"), task("secret")]))
+    await live.load()
+    renewToken()
+    advance(MIN_CHECK_GAP_MS)
+    read.mockResolvedValueOnce(ws([task("a")]))
+    expect((await live.load()).tasks.map(t => t.id)).toEqual(["a"])
+    expect(read).toHaveBeenLastCalledWith()
+  })
+
+  it("doesn't merge changed rows read while the token was renewed: it reads everything instead", async () => {
+    const { live, read, advance, renewToken } = setup()
+    read.mockResolvedValueOnce(ws([task("a"), task("secret")]))
+    await live.load()
+    advance(MIN_CHECK_GAP_MS)
+    // The changed-rows query gets a 401, the token is renewed, the retry answers with the new token.
+    read.mockImplementationOnce(async () => {
+      renewToken()
+      return ws([task("a", { status: "done" })])
+    })
+    read.mockResolvedValueOnce(ws([task("a", { status: "done" })]))
+    const next = await live.load()
+    expect(next.tasks.map(t => [t.id, t.status])).toEqual([["a", "done"]])
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(read).toHaveBeenLastCalledWith()
   })
 
   it("keeps trying a full read until the first one works", async () => {

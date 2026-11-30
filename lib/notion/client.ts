@@ -48,9 +48,15 @@ export function getNotion(): Promise<Client> {
   return current
 }
 
+let generation = 0
+
+/** Goes up each time resetNotion renews the token: data read before may come from another token. */
+export const notionTokenGeneration = () => generation
+
 /** Forgets the cached client and token, so the next request reads the Keychain again. */
 export function resetNotion() {
   current = undefined
+  generation++
   resetTokenCache()
 }
 
