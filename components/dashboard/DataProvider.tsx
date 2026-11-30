@@ -15,10 +15,10 @@ import {
   useSyncExternalStore,
 } from "react"
 import { useDataSource } from "@/components/sources/SourceContext"
-import { startPolling } from "@/lib/data/polling"
+import { backoffMs, COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, startPolling } from "@/lib/data/polling"
 import { errorMessage, type SourceKind } from "@/lib/data/source"
 import { currentDay, subscribeToDayChanges } from "@/lib/data/today"
-import type { TaskContent, Workspace } from "@/lib/data/types"
+import type { TaskComments, TaskContent, Workspace } from "@/lib/data/types"
 
 export type LoadStatus = "loading" | "ready" | "error"
 
@@ -157,31 +157,162 @@ export type ContentResult = ContentState & {
   retry: () => void
 }
 
+/** One load of a task window's content (a task, an attempt) and the live updates that follow it. */
+interface ContentSession {
+  key: string
+  controller: AbortController
+  /** The content on screen, once loaded. */
+  content: TaskContent | null
+  /** Numbers each read when it starts: an answer older than the one on screen is dropped. */
+  seq: number
+  bodySeq: number
+  commentsSeq: number
+  /** The task's Last edited when the body on screen was read (null: not known yet), and when that read started. */
+  readFor: { lastEdited: string | null; startedAt: number }
+  reloading: boolean
+  /** Failed body reloads in a row, and when the next may start (ms since epoch). */
+  failures: number
+  retryAt: number
+}
+
 /**
  * The body and comments of one task, loaded when its window opens (a separate request in Notion).
  * It loads again on its own retry and on the page's Try again: when both loads failed (e.g. no token
  * yet), one retry brings back the whole task.
+ *
+ * Once loaded, it stays current without a loading state (README, "Live updates"):
+ * - Body: read again when the task's Last edited changes in the workspace checks, and once more after
+ *   LAST_EDITED_SLACK_MS (Last edited is rounded down to the minute). The old content stays on screen
+ *   while it reloads and when the reload fails; a failed reload is tried again at the next workspace
+ *   check after a growing wait (backoffMs). It follows the workspace checks, so a hidden tab reads nothing.
+ * - Comments: they don't change Last edited, so they are polled on their own every COMMENTS_POLL_MS,
+ *   with the same focus, visibility and backoff rules as the workspace (startPolling).
+ * An answer that brings nothing new keeps the same content object.
  */
 export function useTaskContent(taskId: string): ContentResult {
   const source = useDataSource()
-  const { retries } = useData()
+  const { retries, workspace, lastSync } = useData()
+  const lastEdited = workspace.tasks.find(t => t.id === taskId)?.lastEdited ?? null
   const [ownRetries, setOwnRetries] = useState(0)
   const key = `${taskId}:${retries}:${ownRetries}`
   const [state, setState] = useState<{ key: string; value: ContentState } | null>(null)
   const retry = useCallback(() => setOwnRetries(n => n + 1), [])
+  const session = useRef<ContentSession | null>(null)
+  const lastEditedNow = useRef(lastEdited)
 
+  // Before the effects below, which read it when they start.
+  useEffect(() => {
+    lastEditedNow.current = lastEdited
+  })
+
+  /** Shows what a read brought, unless a newer read already showed that part. */
+  const show = useCallback((s: ContentSession, seq: number, next: TaskContent | TaskComments) => {
+    if (session.current !== s || !s.content) return
+    let content = s.content
+    if ("body" in next && seq > s.bodySeq) {
+      s.bodySeq = seq
+      const { body, checklist, bodyTruncated } = next
+      content = { ...content, body, checklist, bodyTruncated }
+    }
+    if (seq > s.commentsSeq) {
+      s.commentsSeq = seq
+      content = { ...content, comments: next.comments, commentsTruncated: next.commentsTruncated }
+    }
+    if (JSON.stringify(content) === JSON.stringify(s.content)) return
+    s.content = content
+    setState({ key: s.key, value: { status: "ready", content, error: null } })
+  }, [])
+
+  // The first load, for each task and attempt.
   useEffect(() => {
     const controller = new AbortController()
+    const s: ContentSession = {
+      key,
+      controller,
+      content: null,
+      seq: 1,
+      bodySeq: 1,
+      commentsSeq: 1,
+      readFor: { lastEdited: lastEditedNow.current, startedAt: Date.now() },
+      reloading: false,
+      failures: 0,
+      retryAt: 0,
+    }
+    session.current = s
     source.loadTaskContent(taskId, controller.signal).then(
-      content => setState({ key, value: { status: "ready", content, error: null } }),
+      content => {
+        if (controller.signal.aborted) return
+        s.content = content
+        setState({ key, value: { status: "ready", content, error: null } })
+      },
       e => {
         if (!controller.signal.aborted) {
           setState({ key, value: { status: "error", content: null, error: errorMessage(e) } })
         }
       },
     )
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      if (session.current === s) session.current = null
+    }
   }, [source, taskId, key])
+
+  const ready = state?.key === key && state.value.status === "ready"
+
+  // Body: read again when Last edited changed, or once more after LAST_EDITED_SLACK_MS. Runs at each
+  // workspace check (lastSync), so a failed reload is tried again there once its wait is over.
+  useEffect(() => {
+    const s = session.current
+    // No reload for a task that left the workspace: the window shows "Task not found".
+    if (!ready || !s || s.key !== key || s.reloading || lastEdited === null) return
+    const now = Date.now()
+    if (now < s.retryAt) return
+    // Opened before the workspace was loaded: the body was read at about the same time as this Last
+    // edited, and the follow-up below covers an edit in between.
+    if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
+    // A local date-time without an offset: read in this machine's time zone, as it was written.
+    const editedAt = new Date(lastEdited).getTime()
+    const changed = lastEdited !== s.readFor.lastEdited
+    const followUp = s.readFor.startedAt < editedAt + LAST_EDITED_SLACK_MS && now >= editedAt + LAST_EDITED_SLACK_MS
+    if (!changed && !followUp) return
+    s.reloading = true
+    const seq = ++s.seq
+    const signal = s.controller.signal
+    source
+      .loadTaskContent(taskId, signal)
+      .then(
+        content => {
+          if (signal.aborted) return
+          s.readFor = { lastEdited, startedAt: now }
+          s.failures = 0
+          s.retryAt = 0
+          show(s, seq, content)
+        },
+        () => {
+          // The old content stays; the next workspace check after the wait tries again.
+          if (signal.aborted) return
+          s.failures++
+          s.retryAt = Date.now() + backoffMs(s.failures)
+        },
+      )
+      .finally(() => {
+        s.reloading = false
+      })
+  }, [source, taskId, key, ready, lastEdited, lastSync, show])
+
+  // Comments: polled on their own while the window is open and the page visible.
+  useEffect(() => {
+    const s = session.current
+    if (!ready || !s || s.key !== key) return
+    return startPolling(
+      async signal => {
+        const seq = ++s.seq
+        const comments = await source.loadTaskComments(taskId, signal)
+        if (!signal.aborted) show(s, seq, comments)
+      },
+      { intervalMs: COMMENTS_POLL_MS, immediate: false },
+    )
+  }, [source, taskId, key, ready, show])
 
   // A result for another task or an older attempt counts as loading.
   const value: ContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }
