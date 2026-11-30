@@ -127,6 +127,9 @@ export interface TaskContent {
   commentsTruncated: boolean
 }
 
+/** A task's page-level comments alone: an open task window polls them, as they don't change Last edited. */
+export type TaskComments = Pick<TaskContent, "comments" | "commentsTruncated">
+
 export interface Project {
   id: string
   name: string

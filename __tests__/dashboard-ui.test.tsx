@@ -179,7 +179,12 @@ describe("App shell", () => {
       .fn()
       .mockRejectedValueOnce(new DataSourceError("No Notion token in the Keychain"))
       .mockImplementation(() => createDemoSource().loadWorkspace())
-    const source: DataSource = { kind: "notion", loadWorkspace, loadTaskContent: jest.fn() }
+    const source: DataSource = {
+      kind: "notion",
+      loadWorkspace,
+      loadTaskContent: jest.fn(),
+      loadTaskComments: jest.fn(),
+    }
     renderWithData(<AppShell>page</AppShell>, source)
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No Notion token in the Keychain")
@@ -453,6 +458,7 @@ describe("Task window", () => {
         .fn()
         .mockImplementationOnce(noToken)
         .mockImplementation(id => demo.loadTaskContent(id)),
+      loadTaskComments: id => demo.loadTaskComments(id),
     }
     renderWithData(<AppShell>page</AppShell>, source)
 
@@ -473,6 +479,7 @@ describe("Task window", () => {
         .fn()
         .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
         .mockImplementation(id => demo.loadTaskContent(id)),
+      loadTaskComments: id => demo.loadTaskComments(id),
     }
     renderWithData(<TaskWindow taskId="g1" />, source)
     const alert = await screen.findByText(/Couldn't load the description: Notion returned an error/)

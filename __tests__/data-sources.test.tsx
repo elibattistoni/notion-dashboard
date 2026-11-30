@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react"
 import { useToday } from "@/components/dashboard/DataProvider"
 import { createDemoSource } from "@/lib/data/demo-source"
-import { createNotionSource, isTaskContent, isWorkspace } from "@/lib/data/notion-source"
+import { createNotionSource, isTaskComments, isTaskContent, isWorkspace } from "@/lib/data/notion-source"
 import { DataSourceError } from "@/lib/data/source"
 import { msUntilNextDay } from "@/lib/data/today"
 
@@ -25,6 +25,16 @@ describe("demo source", () => {
     expect((await source.loadTaskContent("g1")).checklist).toHaveLength(5)
     await expect(source.loadTaskContent("nope")).rejects.toEqual(new DataSourceError("Task not found."))
   })
+
+  it("serves a task's comments alone, the same as in its content", async () => {
+    const source = createDemoSource()
+    const content = await source.loadTaskContent("g1")
+    expect(await source.loadTaskComments("g1")).toEqual({
+      comments: content.comments,
+      commentsTruncated: content.commentsTruncated,
+    })
+    await expect(source.loadTaskComments("nope")).rejects.toMatchObject({ permanent: true })
+  })
 })
 
 describe("Notion source (browser side)", () => {
@@ -47,12 +57,17 @@ describe("Notion source (browser side)", () => {
     }
     global.fetch = answer(200, { ...CONTENT, commentsTruncated: undefined })
     await expect(createNotionSource().loadTaskContent("abc")).rejects.toBeInstanceOf(DataSourceError)
+    for (const body of [{ comments: [] }, { comments: {}, commentsTruncated: false }]) {
+      global.fetch = answer(200, body)
+      await expect(createNotionSource().loadTaskComments("abc")).rejects.toBeInstanceOf(DataSourceError)
+    }
   })
 
   it("accepts the shapes both sources produce", async () => {
     const demo = createDemoSource()
     expect(isWorkspace(await demo.loadWorkspace())).toBe(true)
     expect(isTaskContent(await demo.loadTaskContent("g1"))).toBe(true)
+    expect(isTaskComments(await demo.loadTaskComments("g1"))).toBe(true)
   })
 
   it("reads the local API without caching", async () => {
@@ -63,6 +78,13 @@ describe("Notion source (browser side)", () => {
     global.fetch = answer(200, CONTENT)
     await createNotionSource().loadTaskContent("abc")
     expect(global.fetch).toHaveBeenLastCalledWith("/api/tasks/abc/content", expect.anything())
+
+    global.fetch = answer(200, { comments: [], commentsTruncated: false })
+    await createNotionSource().loadTaskComments("abc")
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      "/api/tasks/abc/comments",
+      expect.objectContaining({ cache: "no-store" }),
+    )
   })
 
   it("passes on the server's error message, and marks a 404 as permanent", async () => {

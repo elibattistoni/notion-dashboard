@@ -2,7 +2,7 @@ import "server-only"
 import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
 import { checklistOf, spanText } from "@/lib/data/tasks"
-import type { BodyBlock, Comment, RichSpan, TaskContent, TextBlockKind } from "@/lib/data/types"
+import type { BodyBlock, Comment, RichSpan, TaskComments, TaskContent, TextBlockKind } from "@/lib/data/types"
 import { readWithNotion } from "./client"
 import { paceBlockRead, type Pacer } from "./pacing"
 import { withReadSignal } from "./read-signal"
@@ -294,4 +294,19 @@ export async function loadTaskContent(pageId: string, signal?: AbortSignal): Pro
     bodyTruncated: blocks.truncated || nested.truncated,
     commentsTruncated: comments.truncated,
   }
+}
+
+/**
+ * The page-level comments of a task alone, for an open window's comment poll: one comments.list
+ * request (up to MAX_PAGES for a task with more than 100 comments, like the window's first load). The
+ * caller checks first that the ID is a task (the comments route, against the live snapshot), so no
+ * page read is needed. The requests stop when `signal` aborts (the window closed).
+ */
+export async function loadTaskComments(pageId: string, signal?: AbortSignal): Promise<TaskComments> {
+  const read = () =>
+    readWithNotion(notion =>
+      listAll(cursor => notion.comments.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
+    )
+  const { items, truncated } = await (signal ? withReadSignal(signal, read) : read())
+  return { comments: mapComments(items as CommentLike[]), commentsTruncated: truncated }
 }

@@ -122,6 +122,10 @@ export function createLiveWorkspace({
   }
 
   return {
+    /** The last workspace read, without asking Notion; undefined before the first read. */
+    current(): Workspace | undefined {
+      return snapshot?.view
+    },
     /**
      * The current workspace. Asks Notion at most once per MIN_CHECK_GAP_MS, however many tabs poll:
      * a request in the gap gets the last answer (the snapshot, or the same error), and a request while
@@ -160,3 +164,14 @@ const live = createLiveWorkspace()
 
 /** The workspace for the API route: see createLiveWorkspace. */
 export const loadWorkspace = () => live.load()
+
+/**
+ * True when `taskId` is a row of the Tasks data source, as the live snapshot knows it: the comments
+ * route checks this instead of reading the page from Notion (a request saved per poll). It asks Notion
+ * only when there is no snapshot yet (e.g. the server restarted while a window stayed open), through
+ * the same shared check as the workspace route.
+ */
+export async function isKnownTask(taskId: string, current = live): Promise<boolean> {
+  const workspace = current.current() ?? (await current.load())
+  return workspace.tasks.some(t => t.id === taskId)
+}

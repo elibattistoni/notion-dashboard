@@ -44,7 +44,12 @@ const workspace = (status: "todo" | "in progress"): Workspace => ({
   docs: [],
 })
 
-const source = (loadWorkspace: jest.Mock): DataSource => ({ kind: "notion", loadWorkspace, loadTaskContent: jest.fn() })
+const source = (loadWorkspace: jest.Mock): DataSource => ({
+  kind: "notion",
+  loadWorkspace,
+  loadTaskContent: jest.fn(),
+  loadTaskComments: jest.fn(),
+})
 
 /** What the views read, plus every workspace object they were handed. */
 const seen: Workspace[] = []
@@ -222,6 +227,7 @@ describe("live updates in an open task window", () => {
       kind: "notion",
       loadWorkspace: load,
       loadTaskContent: jest.fn().mockReturnValue(new Promise(() => {})), // the body isn't needed here
+      loadTaskComments: jest.fn().mockReturnValue(new Promise(() => {})),
     }
     renderWithData(
       <Modal labelledBy="task-title-t1">

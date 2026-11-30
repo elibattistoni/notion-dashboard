@@ -4,6 +4,7 @@ import { readWithNotion } from "@/lib/notion/client"
 import {
   isTaskPage,
   loadChildren,
+  loadTaskComments,
   loadTaskContent,
   mapBlocks,
   mapComments,
@@ -686,6 +687,44 @@ describe("loadTaskContent", () => {
   it("isTaskPage accepts the data source ID with or without dashes", () => {
     expect(isTaskPage({ parent: { type: "data_source_id", data_source_id: compactId(TASKS_DS) } })).toBe(true)
     expect(isTaskPage({})).toBe(false)
+  })
+})
+
+describe("loadTaskComments", () => {
+  const page = (results: unknown[], has_more = false) => ({ results, has_more, next_cursor: has_more ? "next" : null })
+
+  it("reads the comments alone in one request, oldest first, without reading the page", async () => {
+    const list = jest.fn().mockResolvedValue(
+      page([
+        { id: ID(9), created_time: "2026-11-27T11:00:00.000Z", rich_text: text("Later") },
+        { id: ID(8), created_time: "2026-11-27T10:00:00.000Z", rich_text: text("Earlier") },
+      ]),
+    )
+    const notion = { comments: { list }, pages: { retrieve: jest.fn() }, blocks: { children: { list: jest.fn() } } }
+    mockedRead.mockImplementation(read => read(notion as never))
+    const result = await loadTaskComments(compactId(ID(1)))
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledWith({ block_id: compactId(ID(1)), page_size: 100, start_cursor: undefined })
+    expect(notion.pages.retrieve).not.toHaveBeenCalled()
+    expect(notion.blocks.children.list).not.toHaveBeenCalled()
+    expect(result.commentsTruncated).toBe(false)
+    expect(result.comments.map(c => c.text)).toEqual(["Earlier", "Later"])
+  })
+
+  it("stops after 5 pages, like the window's first load, and says the comments are incomplete", async () => {
+    const list = jest
+      .fn()
+      .mockResolvedValue(page([{ id: ID(9), created_time: "2026-11-27T10:00:00.000Z", rich_text: text("Hi") }], true))
+    mockedRead.mockImplementation(read => read({ comments: { list } } as never))
+    const result = await loadTaskComments(compactId(ID(1)))
+    expect(list).toHaveBeenCalledTimes(MAX_PAGES)
+    expect(result).toMatchObject({ commentsTruncated: true })
+  })
+
+  it("passes on a read error", async () => {
+    const list = jest.fn().mockRejectedValue(new Error("upstream error"))
+    mockedRead.mockImplementation(read => read({ comments: { list } } as never))
+    await expect(loadTaskComments(compactId(ID(1)))).rejects.toThrow("upstream error")
   })
 })
 
