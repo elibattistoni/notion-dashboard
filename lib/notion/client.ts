@@ -58,10 +58,14 @@ function pausedResponse(remainingMs: number): Response {
  */
 export function fetchWithDeadline(ms: number, pause = notionPause): typeof fetch {
   return async (input, init) => {
+    const signals = [AbortSignal.timeout(ms), init?.signal, currentReadSignal()].filter(s => s != null)
+    const signal = AbortSignal.any(signals)
+    // A read already cancelled fails as cancelled, also during the pause: a local 429 would send the
+    // SDK into its retry path and report throttling for a request nobody waits for.
+    signal.throwIfAborted()
     const remaining = pause.remainingMs()
     if (remaining > 0) return pausedResponse(remaining)
-    const signals = [AbortSignal.timeout(ms), init?.signal, currentReadSignal()].filter(s => s != null)
-    const response = await fetch(input, { ...init, signal: AbortSignal.any(signals) })
+    const response = await fetch(input, { ...init, signal })
     if (response.status === 429) pause.record(response.headers)
     return response
   }

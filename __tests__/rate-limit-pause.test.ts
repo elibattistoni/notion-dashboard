@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net"
 import { Client } from "@notionhq/client"
 import { createRateLimitPause, fetchWithDeadline } from "@/lib/notion/client"
 import { rateLimitWaitMs } from "@/lib/notion/errors"
+import { withReadSignal } from "@/lib/notion/read-signal"
 
 // A stand-in for Notion on localhost: answers every request with 429 and Retry-After: 30, and counts
 // the requests that reach it. Made-up data only.
@@ -51,6 +52,22 @@ describe("rate-limit pause", () => {
     advance(20_000)
     await notionFetch(`${url}/v1/c`)
     expect(requests).toBe(2)
+  })
+
+  it("fails a cancelled read as cancelled during the pause, not with a local 429", async () => {
+    const { clock } = fakeClock()
+    const pause = createRateLimitPause(clock)
+    const notionFetch = fetchWithDeadline(2_000, pause)
+    await notionFetch(`${url}/v1/a`) // starts the pause
+    const controller = new AbortController()
+    controller.abort()
+    await withReadSignal(controller.signal, async () => {
+      await expect(notionFetch(`${url}/v1/b`)).rejects.toMatchObject({ name: "AbortError" })
+    })
+    await expect(notionFetch(`${url}/v1/c`, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    })
+    expect(requests).toBe(1)
   })
 
   it("keeps the SDK's own retry from reaching Notion, and gives the workspace the wait that is left", async () => {
