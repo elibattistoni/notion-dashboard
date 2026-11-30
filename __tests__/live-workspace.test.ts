@@ -297,6 +297,33 @@ describe("live workspace", () => {
     expect(read).toHaveBeenLastCalledWith()
   })
 
+  it("reads everything once more when the token is renewed during a full read, never in a loop", async () => {
+    const { live, read, renewToken } = setup()
+    // The first full read answers with rows from the old token, after a renewal elsewhere.
+    read.mockImplementationOnce(async () => {
+      renewToken()
+      return ws([task("a"), task("secret")])
+    })
+    read.mockResolvedValueOnce(ws([task("a")]))
+    expect((await live.load()).tasks.map(t => t.id)).toEqual(["a"])
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it("after a second renewal in a row, sends the rows and reads everything on the next check", async () => {
+    const { live, read, advance, renewToken } = setup()
+    read.mockImplementation(async () => {
+      renewToken()
+      return ws([task("a")])
+    })
+    await live.load()
+    expect(read).toHaveBeenCalledTimes(2) // one retry, no more
+    read.mockReset()
+    read.mockResolvedValue(ws([task("a")]))
+    advance(MIN_CHECK_GAP_MS)
+    await live.load()
+    expect(read).toHaveBeenLastCalledWith() // a full read, not changed rows
+  })
+
   it("keeps trying a full read until the first one works", async () => {
     const { live, read, advance } = setup()
     read.mockRejectedValueOnce(new Error("no token"))

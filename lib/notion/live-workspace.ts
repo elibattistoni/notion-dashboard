@@ -91,9 +91,13 @@ export function createLiveWorkspace({
    */
   let last: { at: number; ok: true } | { at: number; ok: false; error: unknown; waitMs: number } | undefined
 
-  async function readAll(startedAt: number, wallAt: number): Promise<Workspace> {
-    const token = tokenGeneration() // before the read: a renewal during it means another full read next time
+  async function readAll(startedAt: number, wallAt: number, again = false): Promise<Workspace> {
+    const token = tokenGeneration()
     const all = await read()
+    // The token was renewed while this read ran: some rows may come from the old one, so read once more.
+    // Only once: after a second renewal the rows go out, stored with the older token, and the next
+    // check reads everything again.
+    if (!again && tokenGeneration() !== token) return readAll(startedAt, wallAt, true)
     const rows = { projects: byId(all.projects), tasks: byId(all.tasks), docs: byId(all.docs) }
     snapshot = { ...rows, fullAt: startedAt, checkedAt: wallAt, token, view: viewOf(rows) }
     return snapshot.view
