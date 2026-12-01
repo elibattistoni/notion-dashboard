@@ -469,6 +469,44 @@ describe("live body and comments in an open task window", () => {
     expect(screen.getByText("Water daily")).toBeInTheDocument()
   })
 
+  it("keeps a complete body through partial reloads, then shows the newer one with its note", async () => {
+    const loadTaskContent = jest
+      .fn()
+      .mockResolvedValueOnce(content("Water daily"))
+      .mockResolvedValue(partial("Water twice a day"))
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
+      .mockResolvedValue(edited("2026-11-30T08:59:00"))
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+
+    // The first load, then MAX_PARTIAL_READS - 1 partial reloads: the complete body stays.
+    for (let i = 0; i < 30 && loadTaskContent.mock.calls.length < MAX_PARTIAL_READS; i++) await tick()
+    expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS)
+    expect(screen.getByText("Water daily")).toBeInTheDocument()
+    expect(screen.queryByText(/couldn't be read/)).not.toBeInTheDocument()
+
+    // The last partial reload is shown: the latest edits, said to be incomplete. Then no more reads.
+    for (let i = 0; i < 30; i++) await tick()
+    expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS + 1)
+    expect(screen.getByText("Water twice a day")).toBeInTheDocument()
+    expect(screen.queryByText("Water daily")).not.toBeInTheDocument()
+    expect(screen.getByText(/Part of this page couldn't be read from Notion/)).toBeInTheDocument()
+  })
+
+  it("counts the follow-up read toward the same MAX_PARTIAL_READS, with Notion's clock ahead of this one", async () => {
+    // Notion's clock is about 50 s ahead: at 20:00:30 here, Last edited already says 20:01, so the
+    // follow-up is due at 20:03, after the partial reads have stopped.
+    jest.setSystemTime(new Date(2026, 10, 29, 20, 0, 30))
+    const loadTaskContent = jest.fn().mockResolvedValue(partial("Water daily"))
+    const loadWorkspace = jest.fn().mockResolvedValue(edited("2026-11-29T20:01:00"))
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+
+    for (let i = 0; i < 30; i++) await tick() // 10 min of workspace checks
+    expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS)
+    expect(screen.getByText(/Part of this page couldn't be read from Notion/)).toBeInTheDocument()
+  })
+
   it("doesn't read the body in a hidden tab, even when a workspace answer arrives after it was hidden", async () => {
     const late = deferred<Workspace>()
     const loadTaskContent = jest.fn().mockResolvedValue(content("Water daily"))

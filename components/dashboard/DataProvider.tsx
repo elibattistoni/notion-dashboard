@@ -159,7 +159,8 @@ export type ContentResult = ContentState & {
 
 /**
  * A body read cut short by a failed nested read (bodyReadFailed) is tried again, with the usual wait,
- * up to this many reads in all; then what was read is shown as it is.
+ * up to this many partial reads in a row for the same Last edited (the follow-up read included); then
+ * the last one is shown as it is, with its "incomplete" note.
  */
 export const MAX_PARTIAL_READS = 3
 
@@ -179,10 +180,12 @@ interface ContentSession {
   /** Failed body reloads in a row (errors and partial reads), and when the next may start (ms since epoch). */
   failures: number
   retryAt: number
-  /** True when the body on screen is partial because a read failed: it is read again (MAX_PARTIAL_READS). */
-  partial: boolean
-  /** Body reads in a row that came back partial because a read failed. */
-  partialReads: number
+  /**
+   * Body reads in a row that came back partial because a read failed, for one Last edited (null: not
+   * known yet). A complete read or a new Last edited starts the count again. Whether the body on screen
+   * is partial is read from the body itself (bodyReadFailed).
+   */
+  partialReads: { lastEdited: string | null; count: number }
 }
 
 /**
@@ -196,7 +199,8 @@ interface ContentSession {
  *   while it reloads and when the reload fails; a failed reload is tried again at a later workspace
  *   check after a growing wait (backoffMs). A reload that a failed nested read cut short counts as
  *   failed too: a complete body on screen stays, and a partial one is read again (MAX_PARTIAL_READS).
- *   It follows the workspace checks and skips a hidden tab, so a hidden tab reads nothing.
+ *   It follows the workspace checks and skips a hidden tab: after the first load, a hidden tab reads
+ *   no body.
  * - Comments: they don't change Last edited, so they are polled on their own every COMMENTS_POLL_MS,
  *   with the same focus, visibility and backoff rules as the workspace (startPolling), and not while
  *   the task is missing from the workspace (the window shows "Task not found").
@@ -250,8 +254,7 @@ export function useTaskContent(taskId: string): ContentResult {
       reloading: false,
       failures: 0,
       retryAt: 0,
-      partial: false,
-      partialReads: 0,
+      partialReads: { lastEdited: lastEditedNow.current, count: 0 },
     }
     session.current = s
     source.loadTaskContent(taskId, controller.signal).then(
@@ -260,8 +263,7 @@ export function useTaskContent(taskId: string): ContentResult {
         s.content = content
         // Shown as it is (better than nothing), and read again after the usual wait.
         if (content.bodyReadFailed) {
-          s.partial = true
-          s.partialReads = 1
+          s.partialReads = { ...s.partialReads, count: 1 }
           s.failures = 1
           s.retryAt = Date.now() + backoffMs(1)
         }
@@ -295,11 +297,20 @@ export function useTaskContent(taskId: string): ContentResult {
     // Opened before the workspace was loaded: the body was read at about the same time as this Last
     // edited, and the follow-up below covers an edit in between.
     if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
+    if (s.partialReads.lastEdited !== lastEdited) {
+      // A new Last edited (or the first one known) starts the count again, except for a partial first
+      // load whose Last edited wasn't known yet: that read was for this one.
+      const count = s.partialReads.lastEdited === null ? s.partialReads.count : 0
+      s.partialReads = { lastEdited, count }
+    }
+    // MAX_PARTIAL_READS partial reads for this Last edited: no more reads for it, not even the follow-up.
+    if (s.partialReads.count >= MAX_PARTIAL_READS) return
     // A local date-time without an offset: read in this machine's time zone, as it was written.
     const editedAt = new Date(lastEdited).getTime()
     const changed = lastEdited !== s.readFor.lastEdited
     const followUp = s.readFor.startedAt < editedAt + LAST_EDITED_SLACK_MS && now >= editedAt + LAST_EDITED_SLACK_MS
-    if (!changed && !followUp && !s.partial) return
+    const shownPartial = s.content?.bodyReadFailed === true
+    if (!changed && !followUp && !shownPartial) return
     s.reloading = true
     const seq = ++s.seq
     const signal = s.controller.signal
@@ -310,25 +321,21 @@ export function useTaskContent(taskId: string): ContentResult {
           if (signal.aborted) return
           if (content.bodyReadFailed) {
             // Cut short by a failed nested read: counts as a failed reload, tried again after the wait.
-            s.partialReads++
-            s.failures++
-            s.retryAt = Date.now() + backoffMs(s.failures)
-            const giveUp = s.partialReads >= MAX_PARTIAL_READS
-            if (!s.partial && !giveUp) {
+            const count = s.partialReads.count + 1
+            s.partialReads = { lastEdited, count }
+            const giveUp = count >= MAX_PARTIAL_READS
+            s.failures = giveUp ? 0 : s.failures + 1
+            s.retryAt = giveUp ? 0 : Date.now() + backoffMs(s.failures)
+            if (!s.content?.bodyReadFailed && !giveUp) {
               // A complete body is on screen: it stays, and only the comments (complete) are shown.
               show(s, seq, { comments: content.comments, commentsTruncated: content.commentsTruncated })
               return
             }
-            // A partial body on screen is replaced by the newer one; after MAX_PARTIAL_READS it stays.
-            s.partial = !giveUp
-            if (giveUp) {
-              s.partialReads = 0
-              s.failures = 0
-              s.retryAt = 0
-            }
+            // A partial body on screen is replaced by the newer one. After MAX_PARTIAL_READS the newer
+            // body is shown even over a complete one: it has the latest edits, and its note says it is
+            // incomplete, where the older body would be out of date without saying so.
           } else {
-            s.partial = false
-            s.partialReads = 0
+            s.partialReads = { lastEdited, count: 0 }
             s.failures = 0
             s.retryAt = 0
           }
