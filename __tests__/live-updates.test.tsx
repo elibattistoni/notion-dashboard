@@ -2,7 +2,8 @@ import { act, fireEvent, screen } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
-import { MAX_PARTIAL_READS, useData } from "@/components/dashboard/DataProvider"
+import { DataProvider, MAX_PARTIAL_READS, useData } from "@/components/dashboard/DataProvider"
+import { SourceProvider } from "@/components/sources/SourceContext"
 import { UpdatedIndicator } from "@/components/dashboard/Shell"
 import { COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, POLL_MS } from "@/lib/data/polling"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
@@ -505,6 +506,59 @@ describe("live body and comments in an open task window", () => {
     for (let i = 0; i < 30; i++) await tick() // 10 min of workspace checks
     expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS)
     expect(screen.getByText(/Part of this page couldn't be read from Notion/)).toBeInTheDocument()
+  })
+
+  it("aborts the read in flight when the window shows another task", async () => {
+    const signals: AbortSignal[] = []
+    const loadTaskContent = jest.fn((_id: string, signal: AbortSignal) => {
+      signals.push(signal)
+      return never()
+    })
+    const src: DataSource = {
+      kind: "notion",
+      loadWorkspace: jest.fn().mockResolvedValue(edited("2026-11-29T20:00:00")),
+      loadTaskContent,
+      loadTaskComments: never,
+    }
+    const { rerender } = renderWithData(<TaskWindow taskId="t1" />, src)
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(signals).toHaveLength(1)
+    expect(signals[0].aborted).toBe(false)
+
+    rerender(
+      <SourceProvider source={src}>
+        <DataProvider>
+          <TaskWindow taskId="t2" />
+        </DataProvider>
+      </SourceProvider>,
+    )
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(signals[0].aborted).toBe(true)
+  })
+
+  it("aborts a body reload in flight when the window closes", async () => {
+    const signals: AbortSignal[] = []
+    const loadTaskContent = jest.fn((_id: string, signal: AbortSignal) => {
+      signals.push(signal)
+      return signals.length === 1 ? Promise.resolve(content("Water daily")) : never()
+    })
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
+      .mockResolvedValue(edited("2026-11-30T08:59:00"))
+    const { unmount } = renderWithData(<TaskWindow taskId="t1" />, {
+      kind: "notion",
+      loadWorkspace,
+      loadTaskContent,
+      loadTaskComments: never,
+    })
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    await tick() // Last edited moved: a reload starts and hangs
+    expect(signals).toHaveLength(2)
+    expect(signals[1].aborted).toBe(false)
+
+    unmount()
+    expect(signals[1].aborted).toBe(true)
   })
 
   it("doesn't read the body in a hidden tab, even when a workspace answer arrives after it was hidden", async () => {

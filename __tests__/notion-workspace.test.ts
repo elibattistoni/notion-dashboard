@@ -687,15 +687,31 @@ describe("loadTaskContent", () => {
     await expect(loadTaskContent(compactId(ID(1)))).rejects.toThrow("upstream error")
   })
 
-  it("stops every request when the window closes, the page and list reads included", async () => {
+  // That an aborted signal stops a request in flight and sends no later one: notion-review.test.ts
+  // ("stops a request when the read signal aborts"); that closing the window aborts: live-updates.test.tsx.
+  it("sends every request of the window under its abort signal: page, lists and nested blocks", async () => {
     const controller = new AbortController()
-    let seen: AbortSignal | undefined
-    mockedRead.mockImplementation(read => {
-      seen ??= currentReadSignal()
-      return read(notionWith({ type: "data_source_id", data_source_id: TASKS_DS }) as never)
+    /** The read signal each request was sent under. */
+    const seen: (AbortSignal | undefined)[] = []
+    const page = (results: unknown[]) => ({ results, has_more: false, next_cursor: null })
+    const blocks = jest.fn(async ({ block_id }: { block_id: string }) => {
+      seen.push(currentReadSignal())
+      return block_id === compactId(ID(1))
+        ? page([{ id: "t", type: "toggle", has_children: true, toggle: { rich_text: text("More") } }])
+        : page([])
     })
+    const notion = notionWith({ type: "data_source_id", data_source_id: TASKS_DS }, blocks)
+    for (const read of [notion.pages.retrieve, notion.comments.list]) {
+      const answer = read.getMockImplementation()!
+      read.mockImplementation((...args: unknown[]) => (seen.push(currentReadSignal()), answer(...args)))
+    }
+    mockedRead.mockImplementation(read => read(notion as never))
     await loadTaskContent(compactId(ID(1)), controller.signal)
-    expect(seen).toBe(controller.signal)
+    expect(seen).toHaveLength(4) // page, top-level blocks, comments, the toggle's children
+    // The nested read runs under a signal joined with its time budget: it aborts with the window's.
+    expect(seen.every(s => s !== undefined && !s.aborted)).toBe(true)
+    controller.abort()
+    expect(seen.every(s => s?.aborted)).toBe(true)
   })
 
   it("isTaskPage accepts the data source ID with or without dashes", () => {
