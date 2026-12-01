@@ -406,6 +406,21 @@ describe("Task window", () => {
     expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
   })
 
+  it("says part of the body couldn't be read when a read failed, not that the page is too long", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        bodyTruncated: true,
+        bodyReadFailed: true,
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByText(/Part of this page couldn't be read from Notion/)).toBeInTheDocument()
+    expect(screen.queryByText(/longer than the dashboard reads/)).not.toBeInTheDocument()
+  })
+
   it("still shows the properties when the body fails to load", async () => {
     const source: DataSource = {
       ...createDemoSource(),
