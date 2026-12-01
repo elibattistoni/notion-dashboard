@@ -508,6 +508,56 @@ describe("live body and comments in an open task window", () => {
     expect(screen.getByText(/Part of this page couldn't be read from Notion/)).toBeInTheDocument()
   })
 
+  it("counts a partial first load for the Last edited known then, not for an edit during its wait", async () => {
+    jest.setSystemTime(new Date(2026, 10, 30, 9, 0, 30))
+    const first = deferred<Workspace>()
+    const loadTaskContent = jest.fn().mockResolvedValue(partial("Water daily"))
+    const loadWorkspace = jest.fn().mockReturnValueOnce(first.promise).mockResolvedValue(edited("2026-11-30T09:00:00"))
+    // The window opens before the workspace is loaded: its first load comes back partial.
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+    expect(loadTaskContent).toHaveBeenCalledTimes(1)
+    // The workspace arrives with the Last edited of that read, then a new edit during the first wait.
+    await act(async () => first.resolve(edited("2026-11-30T08:55:00")))
+
+    for (let i = 0; i < 30; i++) await tick()
+    // The new edit gets MAX_PARTIAL_READS reads of its own.
+    expect(loadTaskContent).toHaveBeenCalledTimes(1 + MAX_PARTIAL_READS)
+  })
+
+  it("gives a new Last edited its own MAX_PARTIAL_READS after the old one gave up", async () => {
+    let current = "2026-11-29T20:00:00"
+    const loadTaskContent = jest.fn().mockResolvedValue(partial("Water daily"))
+    const loadWorkspace = jest.fn(() => Promise.resolve(edited(current)))
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+
+    for (let i = 0; i < 30; i++) await tick()
+    expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS)
+
+    current = "2026-11-30T08:00:00" // a new edit
+    for (let i = 0; i < 30; i++) await tick()
+    expect(loadTaskContent).toHaveBeenCalledTimes(2 * MAX_PARTIAL_READS)
+  })
+
+  it("starts the count of partial reads again after a complete one", async () => {
+    const loadTaskContent = jest
+      .fn()
+      .mockResolvedValueOnce(content("Water daily"))
+      .mockResolvedValueOnce(partial("Water twice"))
+      .mockResolvedValueOnce(content("Water twice a day"))
+      .mockResolvedValue(partial("Water three times a day"))
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
+      .mockResolvedValue(edited("2026-11-30T09:00:00")) // edited now: the follow-up is due at 09:02
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+
+    // The change: one partial reload, then a complete one. The follow-up: MAX_PARTIAL_READS partial
+    // reads of its own, the complete body kept until the last one.
+    for (let i = 0; i < 30; i++) await tick()
+    expect(loadTaskContent).toHaveBeenCalledTimes(3 + MAX_PARTIAL_READS)
+    expect(screen.getByText("Water three times a day")).toBeInTheDocument()
+  })
+
   it("aborts the read in flight when the window shows another task", async () => {
     const signals: AbortSignal[] = []
     const loadTaskContent = jest.fn((_id: string, signal: AbortSignal) => {

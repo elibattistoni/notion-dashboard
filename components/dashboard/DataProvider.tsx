@@ -290,19 +290,17 @@ export function useTaskContent(taskId: string): ContentResult {
   useEffect(() => {
     const s = session.current
     // No reload for a task that left the workspace: the window shows "Task not found".
-    if (!ready || !s || s.key !== key || s.reloading || lastEdited === null) return
-    if (document.visibilityState === "hidden") return
+    if (!s || s.key !== key || lastEdited === null) return
+    // Opened before the workspace was loaded: the first load is for the first Last edited the workspace
+    // reports (the follow-up below covers an edit in between). Recorded at once, before any of the waits
+    // below, so that a later edit doesn't take the first load (and its partial read) as its own.
+    if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
+    if (s.partialReads.lastEdited === null) s.partialReads = { ...s.partialReads, lastEdited }
+    if (!ready || s.reloading || document.visibilityState === "hidden") return
     const now = Date.now()
     if (now < s.retryAt) return
-    // Opened before the workspace was loaded: the body was read at about the same time as this Last
-    // edited, and the follow-up below covers an edit in between.
-    if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
-    if (s.partialReads.lastEdited !== lastEdited) {
-      // A new Last edited (or the first one known) starts the count again, except for a partial first
-      // load whose Last edited wasn't known yet: that read was for this one.
-      const count = s.partialReads.lastEdited === null ? s.partialReads.count : 0
-      s.partialReads = { lastEdited, count }
-    }
+    // A new Last edited starts the count of partial reads again.
+    if (s.partialReads.lastEdited !== lastEdited) s.partialReads = { lastEdited, count: 0 }
     // MAX_PARTIAL_READS partial reads for this Last edited: no more reads for it, not even the follow-up.
     if (s.partialReads.count >= MAX_PARTIAL_READS) return
     // A local date-time without an offset: read in this machine's time zone, as it was written.
