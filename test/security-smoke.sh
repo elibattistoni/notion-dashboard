@@ -64,6 +64,12 @@ header() { # <name> <headers file>; empty when the header is missing (no exit un
 contains() { grep -qF -- "$2" <<<"$1"; } # <text> <fixed string>
 lacks() { ! contains "$1" "$2"; }
 script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
+# Inline styles the production CSP blocks: style attributes on any tag, and <style> tags without the
+# response's nonce. Prints them; empty output means none.
+blocked_styles() { # <html file> <nonce>
+  { grep -oE '<[a-zA-Z][^>]*[[:space:]]style=' "$1" || true; }
+  { grep -oE '<style[^>]*>' "$1" || true; } | { grep -vF "nonce=\"$2\"" || true; }
+}
 
 # Own Host: page with all headers, and every script but the theme script carries this response's nonce.
 status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
@@ -73,6 +79,7 @@ nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
 check "CSP has a nonce" test -n "$nonce"
 check "CSP has frame-ancestors 'none'" contains "$csp" "frame-ancestors 'none'"
 check "production CSP has no 'unsafe-eval'" lacks "$csp" "'unsafe-eval'"
+check "production CSP has no 'unsafe-inline'" lacks "$csp" "'unsafe-inline'"
 check "X-Content-Type-Options: nosniff" test "$(header x-content-type-options "$TMP/own.h")" = "nosniff"
 check "Referrer-Policy: no-referrer" test "$(header referrer-policy "$TMP/own.h")" = "no-referrer"
 scripts=$(script_tags "$TMP/own.html" | wc -l | tr -d ' ')
@@ -80,9 +87,21 @@ with_nonce=$(script_tags "$TMP/own.html" | grep -cF "nonce=\"$nonce\"" || true)
 check "$with_nonce of $scripts scripts carry the nonce (the other one is the theme script, allowed by hash)" \
   test "$scripts" -gt 1 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 1))"
 
-status=$(curl -s -D "$TMP/404.h" -o /dev/null -w "%{http_code}" "$BASE/no-such-page")
+status=$(curl -s -D "$TMP/404.h" -o "$TMP/404.html" -w "%{http_code}" "$BASE/no-such-page")
 check "own Host, missing page: status 404 (got $status)" test "$status" = 404
 check "404 page has a CSP" test -n "$(header content-security-policy "$TMP/404.h")"
+
+# No inline styles the CSP would block, on every page (each response has its own nonce).
+for path in / /project /project/docs /no-such-page; do
+  curl -s -D "$TMP/page.h" -o "$TMP/page.html" "$BASE$path"
+  page_nonce=$(header content-security-policy "$TMP/page.h" | sed -n "s/.*'nonce-\([^']*\)'.*/\1/p")
+  blocked=$(blocked_styles "$TMP/page.html" "$page_nonce")
+  if [ -n "$page_nonce" ] && [ -z "$blocked" ]; then
+    pass "$path: no style attributes, every <style> carries the nonce"
+  else
+    fail "$path: nonce '$page_nonce', inline styles the CSP blocks: $(head -c 200 <<<"$blocked")"
+  fi
+done
 
 # Foreign Host: 403 on pages, RSC requests and static files.
 chunk=$({ grep -o '/_next/static/[^"]*\.js' "$TMP/own.html" || true; } | head -1)
