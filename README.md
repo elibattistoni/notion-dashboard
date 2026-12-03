@@ -80,12 +80,42 @@ npm run test:smoke    # after a build: Host check and security headers on the ru
 
 CI runs the same checks on every pull request (the smoke check right after the build, then the demo build), plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
 
+## Launcher: `project-dashboard`
+
+One command, from any folder: it starts the server in the background if it isn't running, then brings the dashboard's Chrome app window (no tabs, no address bar) to the front, or opens one.
+
+```sh
+project-dashboard                   # open or focus the dashboard
+project-dashboard --project garden  # open a project: exact name or unique start, any case, leading emoji ignored
+project-dashboard --restart         # after a new build: restart the server, then open
+project-dashboard --stop            # stop the server, open nothing
+```
+
+**Install** (once per computer, from the main checkout, which must stay on `main`: the command runs the build of the checkout it lives in, never a feature worktree):
+
+```sh
+npm ci && npm run build
+ln -s "$PWD/scripts/project-dashboard/project-dashboard" ~/.local/bin/project-dashboard
+```
+
+`~/.local/bin` must be on `PATH`. No install scripts: the link is the whole installation, so `git pull` updates the command too. It needs Node 22.18 or later to run (Node runs its TypeScript directly) and Node 26 to start the server.
+
+**After a merge:** `git pull && npm ci && npm run build`, then `project-dashboard --restart`. When the checkout has commits newer than its build, the command says so when it starts the server.
+
+**How it works** (`scripts/project-dashboard/`: `cli.ts` runs the processes, `lib.ts` holds the logic, `node --test lib.test.ts` tests it):
+
+- **Is it running?** `GET http://127.0.0.1:4310/api/health` (500 ms timeout). The route answers `{"app":"notion-dashboard"}` without reading Notion, so the command can tell the dashboard from another program on the port. If something else answers, it stops and says so, instead of opening a window on it. `npm start` or `npm run dev` from the main checkout count as running.
+- **Starting:** `next start` on 127.0.0.1:4310, in its own process group so it keeps running after the command ends. Its output goes to `~/Library/Logs/notion-dashboard/server.log` (Linux: `~/.local/state/notion-dashboard/`), the process ID to a file next to it (macOS: `~/Library/Application Support/notion-dashboard/`) for `--stop`. The command waits up to 15 s for the health check. It never reads the Notion token: the server reads it from the Keychain itself.
+- **The window, macOS:** AppleScript looks for a Chrome window whose page is the dashboard and brings it to the front (with `--project`, it also moves it to that project). The first run asks to let the terminal control Google Chrome (System Settings > Privacy & Security > Automation); without it, every run opens a new window. No window found: `open -n -a "Google Chrome" --args --app=<url>`.
+- **The window, Linux:** with `wmctrl` installed and an X11 session, the window is found by its title (every page title ends with "Notion Dashboard") and focused. On Wayland, or without `wmctrl`, or with `--project` (wmctrl can't change a window's page), it opens a new window with `google-chrome` (or `chromium`) `--app=<url>`. The server can't read the token on Linux yet (macOS Keychain only), so the dashboard shows the token error there.
+- **Timing** (this Mac, measured once): focus 0.2 s, cold start with the server 0.5–0.6 s, `--project` 1.2 s (it reads the project list from the server).
+
 ## Folders
 
 - `app/`: routes. `(dashboard)/` holds the pages shared by both builds; `api/` (local build only) reads Notion.
 - `components/dashboard/`: the views; `components/sources/`: which data source a build uses.
 - `lib/data/`: the data model, the data-source interface, the demo source and the pure task logic; `lib/notion/`: server-only Notion reads.
-- `spikes/`, `scripts/`: standalone Node scripts (R0.0 API test, one-time data migration), each with its own `package.json`. They are not part of the app's checks. The migration (`scripts/history-to-comments`) ran once on 27 Nov 2026; its `apply` command is disabled, so it can't run again.
+- `spikes/`, `scripts/`: standalone Node scripts (R0.0 API test, one-time data migration, the `project-dashboard` launcher), each with its own `package.json`. They are not part of the app's checks. The migration (`scripts/history-to-comments`) ran once on 27 Nov 2026; its `apply` command is disabled, so it can't run again.
 
 ## Reading a task's page
 
