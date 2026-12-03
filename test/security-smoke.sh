@@ -65,10 +65,25 @@ contains() { grep -qF -- "$2" <<<"$1"; } # <text> <fixed string>
 lacks() { ! contains "$1" "$2"; }
 script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
 # Inline styles the production CSP blocks: style attributes on any tag, and <style> tags without the
-# response's nonce. Prints them; empty output means none.
+# response's nonce. Prints them, one per line; empty output means none. Reads tags the way HTML allows
+# them, not only the way React writes them: across lines, any letter case, spaces around "=", values in
+# double, single or no quotes, a ">" inside a quoted value. A missing or empty file is reported too.
+TAG_RE="<[a-zA-Z]([^>\"']|\"[^\"]*\"|'[^']*')*>"
+NONCE_ATTR_RE="[[:space:]]nonce[[:space:]]*=[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:]>\"']+)"
 blocked_styles() { # <html file> <nonce>
-  { grep -oE '<[a-zA-Z][^>]*[[:space:]]style=' "$1" || true; }
-  { grep -oE '<style[^>]*>' "$1" || true; } | { grep -vF "nonce=\"$2\"" || true; }
+  local file=$1 nonce=$2 tag value
+  if [ ! -s "$file" ]; then
+    echo "no HTML in $file"
+    return
+  fi
+  while IFS= read -r tag; do
+    if grep -qiE '[[:space:]]style[[:space:]]*=' <<<"$tag"; then
+      echo "${tag:0:120}"
+    elif grep -qiE '^<style([[:space:]/>])' <<<"$tag"; then
+      value=$({ grep -oiE "$NONCE_ATTR_RE" <<<"$tag" || true; } | head -1 | sed -E "s/^[^=]*=[[:space:]]*//; s/^[\"']//; s/[\"']\$//")
+      if [ -z "$nonce" ] || [ "$value" != "$nonce" ]; then echo "${tag:0:120}"; fi
+    fi
+  done < <(tr '\n\r\t' '   ' <"$file" | { grep -oE "$TAG_RE" || true; })
 }
 
 # Own Host: page with all headers, and every script but the theme script carries this response's nonce.
