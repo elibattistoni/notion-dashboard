@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+// The project-dashboard command. Plain JavaScript, so any Node can run it and say what it needs;
+// the logic is TypeScript (cli.ts), which Node runs directly from 22.18 on. Install: a symlink to
+// this file in a folder on PATH (README.md, "Launcher").
+const [major, minor] = process.versions.node.split(".").map(Number)
+if (major < 22 || (major === 22 && minor < 18)) {
+  console.error(`project-dashboard needs Node 22.18 or later; this is Node ${process.versions.node}.`)
+  process.exit(1)
+}
+import("./cli.ts")
