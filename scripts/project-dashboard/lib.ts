@@ -172,6 +172,8 @@ export function findAppWindow(wmctrlList: string): string | null {
 export interface StatePaths {
   logFile: string;
   pidFile: string;
+  /** Exists while one run starts the server. */
+  lockFile: string;
 }
 
 /** macOS: log in ~/Library/Logs (Console.app shows it). Linux: $XDG_STATE_HOME or ~/.local/state. */
@@ -180,16 +182,29 @@ export function statePaths(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, ho
     return {
       logFile: join(home, "Library", "Logs", "notion-dashboard", "server.log"),
       pidFile: join(home, "Library", "Application Support", "notion-dashboard", "server.pid"),
+      lockFile: join(home, "Library", "Application Support", "notion-dashboard", "server.starting"),
     };
   }
   const state = env.XDG_STATE_HOME?.startsWith("/") ? env.XDG_STATE_HOME : join(home, ".local", "state");
   const dir = join(state, "notion-dashboard");
-  return { logFile: join(dir, "server.log"), pidFile: join(dir, "server.pid") };
+  return { logFile: join(dir, "server.log"), pidFile: join(dir, "server.pid"), lockFile: join(dir, "server.starting") };
 }
 
-/** True when the checkout has a commit newer than its production build. */
-export function isBuildStale(buildTimeMs: number, headCommitTimeSec: number): boolean {
-  return headCommitTimeSec * 1000 > buildTimeMs;
+/** True when HEAD moved (or was committed) after the production build. */
+export function isBuildStale(buildTimeMs: number, headTimeSec: number): boolean {
+  return headTimeSec * 1000 > buildTimeMs;
+}
+
+/** The time in `git reflog -1 --date=unix --format=%gd` output ("HEAD@{1764750000}"), in seconds. */
+export function parseReflogTime(out: string): number | null {
+  const match = /\@\{(\d+)\}$/.exec(out.trim());
+  return match ? Number(match[1]) : null;
+}
+
+/** The folder in `lsof -a -p <pid> -d cwd -Fn` output: the line that starts with "n". */
+export function parseLsofCwd(out: string): string | null {
+  const line = out.split("\n").find((l) => l.startsWith("n/"));
+  return line ? line.slice(1) : null;
 }
 
 /** The first of the names that is an executable file on PATH, or null. */

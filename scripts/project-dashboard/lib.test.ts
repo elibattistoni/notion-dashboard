@@ -12,6 +12,8 @@ import {
   findAppWindow,
   findOnPath,
   isBuildStale,
+  parseLsofCwd,
+  parseReflogTime,
   loadProjects,
   matchProject,
   parseOptions,
@@ -185,6 +187,7 @@ describe("statePaths", () => {
     assert.deepEqual(statePaths("darwin", {}, "/Users/u"), {
       logFile: "/Users/u/Library/Logs/notion-dashboard/server.log",
       pidFile: "/Users/u/Library/Application Support/notion-dashboard/server.pid",
+      lockFile: "/Users/u/Library/Application Support/notion-dashboard/server.starting",
     });
   });
 
@@ -199,6 +202,28 @@ describe("isBuildStale", () => {
   it("is stale only when the last commit is newer than the build", () => {
     assert.equal(isBuildStale(2_000_000, 2_001), true);
     assert.equal(isBuildStale(2_000_000, 2_000), false);
+  });
+});
+
+describe("parseReflogTime", () => {
+  it("reads the unix time of the last HEAD move", () => {
+    assert.equal(parseReflogTime("HEAD@{1796271431}\n"), 1796271431);
+  });
+
+  it("is null for an empty reflog or another format", () => {
+    assert.equal(parseReflogTime(""), null);
+    assert.equal(parseReflogTime("HEAD@{0}x"), null);
+    assert.equal(parseReflogTime("HEAD@{2 hours ago}"), null);
+  });
+});
+
+describe("parseLsofCwd", () => {
+  it("reads the folder line", () => {
+    assert.equal(parseLsofCwd("p123\nfcwd\nn/Users/u/dev/notion-dashboard\n"), "/Users/u/dev/notion-dashboard");
+  });
+
+  it("is null without a folder line", () => {
+    assert.equal(parseLsofCwd("p123\n"), null);
   });
 });
 
