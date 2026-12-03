@@ -8,6 +8,7 @@ A local dashboard on top of Notion (Work Hub): projects, tasks, comments and doc
 - Every request that `proxy.local.ts` handles must be addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and gets a strict Content-Security-Policy and other security headers (`lib/security.ts`). That covers pages, data requests and static files. Next.js answers two kinds of request before the proxy runs:
   - Path-cleanup redirects (a trailing or double slash, e.g. `/project/`): they carry no page content and point to the same origin, where the check applies. `npm run test:smoke` checks this on the build.
   - In `next dev` only, the hot-reload websocket: Next.js blocks it for other origins itself.
+- In production the CSP has no `'unsafe-inline'`: scripts and `<style>` tags need the request's nonce (the theme script is allowed by its hash), and `style` attributes are blocked. Style with classes or SVG attributes; ESLint forbids the `style` prop. `app/error.tsx` and `app/global-error.tsx` replace Next.js's built-in error pages, which use inline styles. Next.js still builds its own static 500 page, used only for errors outside page rendering.
 
 Current release: **R0.0, design and proof of concept** (see [CHANGELOG.md](CHANGELOG.md)). On `main`, R0.1 is in progress: the approved prototype's screens now read Notion through a data layer, and the same app also builds as a static demo with made-up data.
 
@@ -75,7 +76,7 @@ npm run format:check  # Prettier
 npm run typecheck     # TypeScript
 npm run lint          # ESLint
 npm test              # Jest
-npm run test:smoke    # after a build: Host check and security headers on the running app
+npm run test:smoke    # after a build: Host check, security headers and no blocked inline styles on the running app
 ```
 
 CI runs the same checks on every pull request (the smoke check right after the build, then the demo build), plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
