@@ -7,6 +7,9 @@ export default defineConfig([
   ...nextTypescript,
   {
     // The production CSP blocks inline style attributes (lib/security.ts): style with classes or SVG attributes.
+    // Catches an explicit style prop only, not one passed through a spread ({...props}); test/security-smoke.sh
+    // checks the server-rendered HTML. A style React sets in the browser goes through element.style,
+    // which the CSP allows.
     rules: {
       "react/forbid-dom-props": [
         "error",
