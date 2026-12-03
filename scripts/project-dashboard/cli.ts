@@ -1,8 +1,23 @@
 // project-dashboard: starts the dashboard server in the background if it isn't running, then opens
 // the dashboard's Chrome app window or brings it to the front. Never reads the Notion token: the
 // server reads it itself (lib/notion/token.ts). See README.md, "Launcher".
-import { execFile, execFileSync, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
+import {
+  accessSync,
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -12,21 +27,28 @@ import {
   HOST,
   LINUX_CHROME,
   PORT,
+  SERVER_NODE_MIN,
   USAGE,
   UserError,
   checkHealth,
   findAppWindow,
   findOnPath,
+  formatPidRecord,
   formatSeconds,
   isBuildStale,
   loadProjects,
   matchProject,
+  nvmNodePath,
   parseLsofCwd,
   parseOptions,
+  parsePidRecord,
   parseReflogTime,
   projectUrl,
+  satisfiesServerNode,
+  serverEnv,
   statePaths,
   waitForHealth,
+  type PidRecord,
   type StatePaths,
 } from "./lib.ts";
 
@@ -54,6 +76,8 @@ async function main(): Promise<void> {
     return;
   }
   if (options.restart) {
+    // Check that a new server can start before stopping the one that works.
+    serverSetup();
     const stop = await stopServer(paths);
     // A server this command didn't start keeps running: say so instead of reporting a restart.
     if (stop.kind === "not-ours") throw new UserError(`Can't restart. ${stop.message}`);
@@ -62,26 +86,31 @@ async function main(): Promise<void> {
 
   let serverNote = "";
   let health = await checkHealth();
-  if (health === "other") {
-    throw new UserError(
-      `Something else answers on ${BASE_URL}: another program, or a dashboard server from a branch without ` +
-        `/api/health. Stop it and run project-dashboard again.`,
-    );
-  }
+  if (health === "other") throw somethingElseOnPort();
   if (health === "down") {
-    // Only one launch starts the server: one run at the same moment waits for it instead, so it
-    // can't overwrite the PID file with a server that exits at once (port already in use).
+    const setup = serverSetup();
+    // Only one run starts the server; another one at the same moment waits for it.
     const starter = takeStartLock(paths.lockFile);
+    let child: ChildProcess | null = null;
     try {
-      if (starter) startServer(paths);
+      if (starter) {
+        // A run that started the server and let go of the lock since our first check.
+        health = await checkHealth();
+        if (health === "other") throw somethingElseOnPort();
+        if (health === "down") child = startServer(paths, setup);
+      }
       health = await waitForHealth(START_TIMEOUT_MS);
+      // Record the process only if it is the one that answers: still running once the port answers.
+      if (child && health === "ours" && child.exitCode === null && child.signalCode === null) {
+        writePidRecord(paths.pidFile, child.pid!);
+      }
     } finally {
       if (starter) rmSync(paths.lockFile, { force: true });
     }
     if (health !== "ours") {
       throw new UserError(`The dashboard server didn't start within ${formatSeconds(START_TIMEOUT_MS)}. Its log: ${paths.logFile}`);
     }
-    serverNote = starter ? ", server started" : ", server started by another run";
+    serverNote = child ? ", server started" : ", server started by another run";
   }
 
   let url = `${BASE_URL}/`;
@@ -106,44 +135,121 @@ async function main(): Promise<void> {
   console.log(`${label} ${action} (${formatSeconds(performance.now() - started)}${serverNote}).`);
 }
 
-/** Starts `next start` detached from this command, with its output in the log file. */
-function startServer(paths: StatePaths): void {
+function somethingElseOnPort(): UserError {
+  return new UserError(
+    `Something else answers on ${BASE_URL}: another program, or a dashboard server from a branch without ` +
+      `/api/health. Stop it and run project-dashboard again.`,
+  );
+}
+
+interface ServerSetup {
+  node: string;
+  nextBin: string;
+  buildId: string;
+}
+
+/** Everything a server start needs, checked before anything is started or stopped. */
+function serverSetup(): ServerSetup {
   const nextBin = join(REPO, "node_modules", "next", "dist", "bin", "next");
   const buildId = join(REPO, ".next", "BUILD_ID");
   if (!existsSync(nextBin)) throw new UserError(`Dependencies are missing in ${REPO}: run \`npm ci\` there.`);
   if (!existsSync(buildId)) throw new UserError(`No production build in ${REPO}: run \`npm run build\` there.`);
-  const major = Number(process.versions.node.split(".")[0]);
-  if (major < 26) throw new UserError(`The dashboard needs Node 26 (see .nvmrc); this is Node ${process.versions.node}.`);
-  warnIfStale(statSync(buildId).mtimeMs);
+  return { node: serverNode(), nextBin, buildId };
+}
 
-  mkdirSync(dirname(paths.logFile), { recursive: true, mode: 0o700 });
-  mkdirSync(dirname(paths.pidFile), { recursive: true, mode: 0o700 });
-  const log = openSync(paths.logFile, "w", 0o600);
+/**
+ * The Node that runs the server: this one if its version fits (>=26.13.1 <27), else nvm's install of
+ * the .nvmrc version. A shell without nvm loaded (a script, an agent's command) often has another
+ * Node on PATH, e.g. Homebrew's.
+ */
+function serverNode(): string {
+  if (satisfiesServerNode(process.versions.node)) return process.execPath;
+  let wanted = SERVER_NODE_MIN;
   try {
-    const child = spawn(process.execPath, [nextBin, "start", "--hostname", HOST, "--port", String(PORT)], {
+    wanted = readFileSync(join(REPO, ".nvmrc"), "utf8").trim() || wanted;
+  } catch {
+    // no .nvmrc: the minimum from package.json
+  }
+  const candidate = nvmNodePath(wanted, process.env, homedir());
+  if (satisfiesServerNode(wanted) && isExecutable(candidate)) return candidate;
+  throw new UserError(
+    `The dashboard server needs Node >=${SERVER_NODE_MIN} <27; this is Node ${process.versions.node}, ` +
+      `and nvm has no Node ${wanted} (${candidate}). Install it with \`nvm install\` in ${REPO}.`,
+  );
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Starts `next start` detached from this command, with its output in the log file. */
+function startServer(paths: StatePaths, setup: ServerSetup): ChildProcess {
+  warnIfStale(statSync(setup.buildId).mtimeMs);
+  const log = openPrivate(paths.logFile, constants.O_TRUNC);
+  try {
+    const child = spawn(setup.node, [setup.nextBin, "start", "--hostname", HOST, "--port", String(PORT)], {
       cwd: REPO,
       detached: true, // its own process group: keeps running after this command, stopped as a group
       stdio: ["ignore", log, log],
-      env: { ...process.env, NODE_ENV: "production" },
+      env: serverEnv(process.env),
     });
     child.unref();
     if (child.pid === undefined) throw new UserError(`Couldn't start the dashboard server. Its log: ${paths.logFile}`);
-    writeFileSync(paths.pidFile, `${child.pid}\n`, { mode: 0o600 });
+    return child;
   } finally {
     closeSync(log);
   }
 }
 
+/**
+ * Opens a file in a private state folder for writing: the folder must be a real folder (not a link)
+ * that only this user can write to, and the file is never followed through a link (O_NOFOLLOW).
+ */
+function openPrivate(file: string, extraFlags = 0): number {
+  ensurePrivateDir(dirname(file));
+  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | extraFlags, 0o600);
+  if (fstatSync(fd).uid !== process.getuid!()) {
+    closeSync(fd);
+    throw new UserError(`${file} belongs to another user: remove it and try again.`);
+  }
+  return fd;
+}
+
+function ensurePrivateDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(dir);
+  if (!stat.isDirectory() || stat.uid !== process.getuid!() || (stat.mode & 0o022) !== 0) {
+    throw new UserError(`${dir} must be a folder of yours that others can't write to (check its owner and permissions).`);
+  }
+}
+
+function writePidRecord(pidFile: string, pid: number): void {
+  const started = processStart(pid);
+  if (started === null) return; // already gone: nothing to record
+  const fd = openPrivate(pidFile, constants.O_TRUNC);
+  try {
+    writeSync(fd, formatPidRecord({ pid, started }));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** A lock file created only if it doesn't exist; one left by a crashed run counts after 2× the start timeout. */
 function takeStartLock(lockFile: string): boolean {
-  mkdirSync(dirname(lockFile), { recursive: true, mode: 0o700 });
+  ensurePrivateDir(dirname(lockFile));
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      writeFileSync(lockFile, `${process.pid}\n`, { flag: "wx", mode: 0o600 });
+      // O_EXCL: fails if the name exists, a link included.
+      closeSync(openSync(lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600));
       return true;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      const lock = statSync(lockFile, { throwIfNoEntry: false });
+      const lock = lstatSync(lockFile, { throwIfNoEntry: false });
       if (!lock) continue; // removed meanwhile: try again
       if (Date.now() - lock.mtimeMs <= 2 * START_TIMEOUT_MS) return false;
       rmSync(lockFile, { force: true });
@@ -179,10 +285,18 @@ interface StopResult {
   message: string;
 }
 
-/** Stops the server this command started (its whole process group), and waits until the port is free. */
+/**
+ * Stops the server this command started (its whole process group) and waits until the process has
+ * exited: Next.js closes the port first and finishes its requests after. The PID file stays until
+ * then, and also when the process couldn't be checked, so a later --stop can try again.
+ */
 async function stopServer(paths: StatePaths): Promise<StopResult> {
-  const pid = readPid(paths.pidFile);
-  if (pid === null || !isOurServer(pid)) {
+  const record = readPidRecord(paths.pidFile);
+  const owner = record ? ownership(record) : "stale";
+  if (owner === "unknown") {
+    throw new UserError(`Couldn't check whether process ${record!.pid} is the dashboard server. Try again; the PID file stays: ${paths.pidFile}`);
+  }
+  if (owner === "stale") {
     rmSync(paths.pidFile, { force: true });
     return (await checkHealth()) === "ours"
       ? {
@@ -191,39 +305,73 @@ async function stopServer(paths: StatePaths): Promise<StopResult> {
         }
       : { kind: "not-running", message: "The dashboard server isn't running." };
   }
+
+  const pid = record!.pid;
   try {
     process.kill(-pid, "SIGTERM");
-  } catch {
-    // already gone
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ESRCH") {
+      throw new UserError(`Couldn't stop the dashboard server (process ${pid}): ${(e as Error).message}`);
+    }
   }
-  const health = await waitForHealth(STOP_TIMEOUT_MS, async () => ((await checkHealth()) === "down" ? "ours" : "other"));
+  const end = performance.now() + STOP_TIMEOUT_MS;
+  while (isAlive(pid)) {
+    if (performance.now() >= end) {
+      throw new UserError(`The dashboard server (process ${pid}) didn't stop within ${formatSeconds(STOP_TIMEOUT_MS)}. The PID file stays: ${paths.pidFile}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   rmSync(paths.pidFile, { force: true });
-  if (health !== "ours") throw new UserError(`The dashboard server (process ${pid}) didn't stop within ${formatSeconds(STOP_TIMEOUT_MS)}.`);
   return { kind: "stopped", message: "Dashboard server stopped." };
 }
 
-function readPid(pidFile: string): number | null {
+function readPidRecord(pidFile: string): PidRecord | null {
   try {
-    const pid = Number(readFileSync(pidFile, "utf8").trim());
-    return Number.isInteger(pid) && pid > 1 ? pid : null;
+    return parsePidRecord(readFileSync(pidFile, "utf8"));
   } catch {
     return null;
   }
 }
 
-/**
- * The PID file can be stale after a reboot or a crash, and its number reused. Only a live Next.js
- * process running from this checkout counts: `ps` shows every Next.js server as "next-server (vX)",
- * without its folder, so the title alone would match a dev server in another worktree.
- */
-function isOurServer(pid: number): boolean {
+function isAlive(pid: number): boolean {
   try {
-    const command = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    if (!/next/.test(command)) return false;
-    const cwd = processCwd(pid);
-    return cwd !== null && realpathSync(cwd) === REPO;
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM"; // exists, but not ours to signal
+  }
+}
+
+/**
+ * ours: the recorded process still runs, with the same start time, as a Next.js process from this
+ * checkout. stale: it's gone, or the number now belongs to another process. unknown: couldn't check.
+ */
+function ownership(record: PidRecord): "ours" | "stale" | "unknown" {
+  if (!isAlive(record.pid)) return "stale";
+  const started = processStart(record.pid);
+  const command = psField(record.pid, "command=");
+  if (started === null || command === null) return "unknown";
+  if (started !== record.started || !/next/.test(command)) return "stale";
+  const cwd = processCwd(record.pid);
+  if (cwd === null) return "unknown";
+  try {
+    return realpathSync(cwd) === REPO ? "ours" : "stale";
   } catch {
-    return false;
+    return "stale";
+  }
+}
+
+/** The process's start time as `ps` prints it, or null if it can't be read. */
+function processStart(pid: number): string | null {
+  return psField(pid, "lstart=");
+}
+
+function psField(pid: number, field: string): string | null {
+  try {
+    const out = execFileSync("ps", ["-p", String(pid), "-o", field], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000 });
+    return out.trim() || null;
+  } catch {
+    return null;
   }
 }
 
@@ -279,6 +427,12 @@ async function openOrFocusLinux(url: string, navigate: boolean): Promise<"focuse
   const chrome = findOnPath(LINUX_CHROME);
   if (!chrome) throw new UserError(`Chrome isn't on PATH (looked for ${LINUX_CHROME.join(", ")}).`);
   const child = spawn(chrome, [`--app=${url}`], { detached: true, stdio: "ignore" });
+  // A start that fails (e.g. not executable) is reported; a Chrome that exits right after starting
+  // isn't detected yet (task 24, tested on Linux).
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", (e) => reject(new UserError(`Couldn't start ${chrome}: ${e.message}`)));
+  });
   child.unref();
   return "opened";
 }

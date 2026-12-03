@@ -121,7 +121,8 @@ export type ProjectMatch =
  * leading emoji, symbols and spaces (project names often start with an emoji).
  */
 export function matchProject(projects: ProjectRef[], query: string): ProjectMatch {
-  const key = (text: string) => text.replace(/^[^\p{L}\p{N}]+/u, "").trim().toLocaleLowerCase();
+  // NFC: an accented letter typed as one character or as letter + accent compares the same.
+  const key = (text: string) => text.normalize("NFC").replace(/^[^\p{L}\p{N}]+/u, "").trim().toLocaleLowerCase();
   const q = key(query);
   if (!q) return { kind: "none" };
   const name = (p: ProjectRef) => key(p.name);
@@ -252,4 +253,76 @@ end run`;
 
 export function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** The Node versions the dashboard server runs on: package.json "engines", >=26.13.1 <27. */
+export const SERVER_NODE_MIN = "26.13.1";
+const SERVER_NODE_BELOW_MAJOR = 27;
+
+function parseVersion(version: string): [number, number, number] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+export function satisfiesServerNode(version: string): boolean {
+  const v = parseVersion(version);
+  const min = parseVersion(SERVER_NODE_MIN)!;
+  if (!v || v[0] >= SERVER_NODE_BELOW_MAJOR) return false;
+  for (let i = 0; i < 3; i++) if (v[i] !== min[i]) return v[i] > min[i];
+  return true;
+}
+
+/** Where nvm installs a Node version: $NVM_DIR (absolute) or ~/.nvm. */
+export function nvmNodePath(version: string, env: NodeJS.ProcessEnv, home: string): string {
+  const dir = env.NVM_DIR?.startsWith("/") ? env.NVM_DIR : join(home, ".nvm");
+  return join(dir, "versions", "node", `v${version.trim().replace(/^v/, "")}`, "bin", "node");
+}
+
+/**
+ * The environment of the detached server: only what it needs, never the whole shell. A secret
+ * exported for another tool doesn't reach it, NODE_OPTIONS (e.g. --inspect, a debugger port) is
+ * dropped, and DATA_SOURCE is always the local build's.
+ */
+const SERVER_ENV_KEYS = [
+  "PATH", // the server runs `security` (macOS Keychain)
+  "HOME",
+  "USER",
+  "LOGNAME",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "TMPDIR",
+  "TZ",
+  // Linux session bus and runtime folder, for a keyring read (task 24)
+  "XDG_RUNTIME_DIR",
+  "DBUS_SESSION_BUS_ADDRESS",
+];
+
+export function serverEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of SERVER_ENV_KEYS) {
+    const value = env[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return { ...out, NODE_ENV: "production", DATA_SOURCE: "notion" };
+}
+
+/**
+ * The PID file holds the process ID and its start time (`ps -o lstart=`), so a reused process
+ * number after a reboot can't pass for the server.
+ */
+export interface PidRecord {
+  pid: number;
+  started: string;
+}
+
+export function formatPidRecord(record: PidRecord): string {
+  return `${record.pid}\n${record.started}\n`;
+}
+
+export function parsePidRecord(text: string): PidRecord | null {
+  const [pidLine, started] = text.split("\n").map((l) => l.trim());
+  const pid = Number(pidLine);
+  if (!Number.isInteger(pid) || pid <= 1 || !started) return null;
+  return { pid, started };
 }

@@ -11,13 +11,18 @@ import {
   checkHealth,
   findAppWindow,
   findOnPath,
+  formatPidRecord,
   isBuildStale,
   parseLsofCwd,
   parseReflogTime,
   loadProjects,
   matchProject,
+  nvmNodePath,
   parseOptions,
+  parsePidRecord,
   projectUrl,
+  satisfiesServerNode,
+  serverEnv,
   statePaths,
   waitForHealth,
   type Health,
@@ -237,5 +242,53 @@ describe("findOnPath", () => {
     chmodSync(join(dir, "chromium"), 0o755);
     assert.equal(findOnPath(["google-chrome", "plain", "chromium"], `/nonexistent:${dir}`), join(dir, "chromium"));
     assert.equal(findOnPath(["google-chrome"], dir), null);
+  });
+});
+
+describe("matchProject, Unicode", () => {
+  it("matches an accented name typed as letter + accent", () => {
+    const projects = [{ id: "a", name: "Café Menu" }];
+    assert.deepEqual(matchProject(projects, "café"), { kind: "found", project: projects[0] });
+  });
+});
+
+describe("satisfiesServerNode", () => {
+  it("accepts >=26.13.1 <27 only", () => {
+    for (const ok of ["26.13.1", "v26.13.1", "26.13.2", "26.14.0"]) assert.ok(satisfiesServerNode(ok), ok);
+    for (const no of ["26.13.0", "26.2.9", "24.2.0", "27.0.0", "nonsense"]) assert.ok(!satisfiesServerNode(no), no);
+  });
+});
+
+describe("nvmNodePath", () => {
+  it("uses NVM_DIR when absolute, else ~/.nvm, and accepts a leading v", () => {
+    assert.equal(nvmNodePath("26.13.1", { NVM_DIR: "/opt/nvm" }, "/Users/u"), "/opt/nvm/versions/node/v26.13.1/bin/node");
+    assert.equal(nvmNodePath("v26.13.1\n", { NVM_DIR: "rel" }, "/Users/u"), "/Users/u/.nvm/versions/node/v26.13.1/bin/node");
+  });
+});
+
+describe("serverEnv", () => {
+  it("passes only what the server needs, without secrets or NODE_OPTIONS, and fixes the build's settings", () => {
+    const env = serverEnv({
+      PATH: "/usr/bin",
+      HOME: "/Users/u",
+      NOTION_TOKEN: "fake-secret",
+      NODE_OPTIONS: "--inspect=0.0.0.0:9229",
+      DATA_SOURCE: "demo",
+      NODE_ENV: "development",
+    });
+    assert.deepEqual(env, { PATH: "/usr/bin", HOME: "/Users/u", NODE_ENV: "production", DATA_SOURCE: "notion" });
+  });
+});
+
+describe("PID record", () => {
+  it("round-trips the process ID and start time", () => {
+    const record = { pid: 4242, started: "Thu Dec  3 05:12:01 2026" };
+    assert.deepEqual(parsePidRecord(formatPidRecord(record)), record);
+  });
+
+  it("rejects the old format without a start time, and bad numbers", () => {
+    assert.equal(parsePidRecord("4242\n"), null);
+    assert.equal(parsePidRecord("1\nThu Dec  3 05:12:01 2026\n"), null);
+    assert.equal(parsePidRecord("abc\nx\n"), null);
   });
 });
