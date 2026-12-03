@@ -97,6 +97,9 @@ expect_status "foreign Host, POST" 403 -X POST -H "$FOREIGN" "$BASE/"
 expect_status "foreign Host, workspace API" 403 -H "$FOREIGN" "$BASE/api/workspace"
 expect_status "foreign Host, task content API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/content"
 expect_status "own Host, health API" 200 "$BASE/api/health"
+curl -s -D "$TMP/health.h" -o /dev/null "$BASE/api/health"
+check "health API has a CSP" test -n "$(header content-security-policy "$TMP/health.h")"
+check "health API is never cached" test "$(header cache-control "$TMP/health.h")" = "no-store"
 expect_status "foreign Host, health API" 403 -H "$FOREIGN" "$BASE/api/health"
 
 # Known exception: Next.js's path-cleanup redirects (trailing or double slash) answer before proxy.ts.
