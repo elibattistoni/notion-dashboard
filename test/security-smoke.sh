@@ -106,8 +106,13 @@ status=$(curl -s -D "$TMP/404.h" -o "$TMP/404.html" -w "%{http_code}" "$BASE/no-
 check "own Host, missing page: status 404 (got $status)" test "$status" = 404
 check "404 page has a CSP" test -n "$(header content-security-policy "$TMP/404.h")"
 
+# Next.js builds its own static 500 page, with inline styles the CSP blocks. /500 must stay the app's 404.
+status=$(curl -s -o "$TMP/500.html" -w "%{http_code}" "$BASE/500")
+check "/500 is the app's 404 page, not Next.js's static 500 page (status $status)" \
+  test "$status" = 404 -a "$(grep -c "Page not found" "$TMP/500.html" || true)" -gt 0
+
 # No inline styles the CSP would block, on every page (each response has its own nonce).
-for path in / /project /project/docs /no-such-page; do
+for path in / /project /project/docs /no-such-page /500; do
   curl -s -D "$TMP/page.h" -o "$TMP/page.html" "$BASE$path"
   page_nonce=$(header content-security-policy "$TMP/page.h" | sed -n "s/.*'nonce-\([^']*\)'.*/\1/p")
   blocked=$(blocked_styles "$TMP/page.html" "$page_nonce")
