@@ -8,6 +8,7 @@ import {
   constants,
   existsSync,
   fstatSync,
+  ftruncateSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -36,6 +37,7 @@ import {
   formatPidRecord,
   formatSeconds,
   isBuildStale,
+  isExactVersion,
   loadProjects,
   matchProject,
   nvmNodePath,
@@ -44,6 +46,7 @@ import {
   parsePidRecord,
   parseReflogTime,
   projectUrl,
+  psEnv,
   satisfiesServerNode,
   serverEnv,
   statePaths,
@@ -101,8 +104,8 @@ async function main(): Promise<void> {
       }
       health = await waitForHealth(START_TIMEOUT_MS);
       // Record the process only if it is the one that answers: still running once the port answers.
-      if (child && health === "ours" && child.exitCode === null && child.signalCode === null) {
-        writePidRecord(paths.pidFile, child.pid!);
+      if (child && health === "ours" && child.exitCode === null && child.signalCode === null && !writePidRecord(paths.pidFile, child.pid!)) {
+        console.warn(`Note: couldn't record the server's process (ps gave no start time), so --stop and --restart won't manage it. Stop it with: kill -TERM -${child.pid}`);
       }
     } finally {
       if (starter) rmSync(paths.lockFile, { force: true });
@@ -170,6 +173,12 @@ function serverNode(): string {
   } catch {
     // no .nvmrc: the minimum from package.json
   }
+  if (!isExactVersion(wanted)) {
+    throw new UserError(
+      `The dashboard server needs Node >=${SERVER_NODE_MIN} <27; this is Node ${process.versions.node}. The launcher looks for ` +
+        `nvm's install of the .nvmrc version, but ${REPO}/.nvmrc holds "${wanted}", not an exact version like ${SERVER_NODE_MIN}.`,
+    );
+  }
   const candidate = nvmNodePath(wanted, process.env, homedir());
   if (satisfiesServerNode(wanted) && isExecutable(candidate)) return candidate;
   throw new UserError(
@@ -190,7 +199,7 @@ function isExecutable(path: string): boolean {
 /** Starts `next start` detached from this command, with its output in the log file. */
 function startServer(paths: StatePaths, setup: ServerSetup): ChildProcess {
   warnIfStale(statSync(setup.buildId).mtimeMs);
-  const log = openPrivate(paths.logFile, constants.O_TRUNC);
+  const log = openPrivate(paths.logFile);
   try {
     const child = spawn(setup.node, [setup.nextBin, "start", "--hostname", HOST, "--port", String(PORT)], {
       cwd: REPO,
@@ -207,17 +216,28 @@ function startServer(paths: StatePaths, setup: ServerSetup): ChildProcess {
 }
 
 /**
- * Opens a file in a private state folder for writing: the folder must be a real folder (not a link)
- * that only this user can write to, and the file is never followed through a link (O_NOFOLLOW).
+ * Opens a state file for writing, emptied: the folder must be a real folder (not a link) that only
+ * this user can write to, the file is never followed through a link (O_NOFOLLOW), and it must be a
+ * regular file of this user that others can't write to. It is emptied only after those checks.
  */
-function openPrivate(file: string, extraFlags = 0): number {
+function openPrivate(file: string): number {
   ensurePrivateDir(dirname(file));
-  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | extraFlags, 0o600);
-  if (fstatSync(fd).uid !== process.getuid!()) {
+  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  try {
+    checkPrivateFile(fd, file);
+    ftruncateSync(fd, 0);
+    return fd;
+  } catch (e) {
     closeSync(fd);
-    throw new UserError(`${file} belongs to another user: remove it and try again.`);
+    throw e;
   }
-  return fd;
+}
+
+function checkPrivateFile(fd: number, file: string): void {
+  const stat = fstatSync(fd);
+  if (!stat.isFile() || stat.uid !== process.getuid!() || (stat.mode & 0o022) !== 0) {
+    throw new UserError(`${file} must be a regular file of yours that others can't write to: remove it and try again.`);
+  }
 }
 
 function ensurePrivateDir(dir: string): void {
@@ -228,15 +248,17 @@ function ensurePrivateDir(dir: string): void {
   }
 }
 
-function writePidRecord(pidFile: string, pid: number): void {
+/** Records the server's process ID and start time; false if ps gave no start time. */
+function writePidRecord(pidFile: string, pid: number): boolean {
   const started = processStart(pid);
-  if (started === null) return; // already gone: nothing to record
-  const fd = openPrivate(pidFile, constants.O_TRUNC);
+  if (started === null) return false;
+  const fd = openPrivate(pidFile);
   try {
     writeSync(fd, formatPidRecord({ pid, started }));
   } finally {
     closeSync(fd);
   }
+  return true;
 }
 
 /** A lock file created only if it doesn't exist; one left by a crashed run counts after 2× the start timeout. */
@@ -297,7 +319,7 @@ async function stopServer(paths: StatePaths): Promise<StopResult> {
     throw new UserError(`Couldn't check whether process ${record!.pid} is the dashboard server. Try again; the PID file stays: ${paths.pidFile}`);
   }
   if (owner === "stale") {
-    rmSync(paths.pidFile, { force: true });
+    if (record) removePidRecord(paths.pidFile, record);
     return (await checkHealth()) === "ours"
       ? {
           kind: "not-ours",
@@ -321,16 +343,37 @@ async function stopServer(paths: StatePaths): Promise<StopResult> {
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  rmSync(paths.pidFile, { force: true });
+  removePidRecord(paths.pidFile, record!);
   return { kind: "stopped", message: "Dashboard server stopped." };
 }
 
+/**
+ * Reads the PID file the safe way: never through a link, never blocking on a special file, only a
+ * regular file of this user. Null when there is none or it isn't a valid record.
+ */
 function readPidRecord(pidFile: string): PidRecord | null {
+  let fd: number;
   try {
-    return parsePidRecord(readFileSync(pidFile, "utf8"));
-  } catch {
-    return null;
+    fd = openSync(pidFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new UserError(`Couldn't read ${pidFile} (${(e as NodeJS.ErrnoException).code}): remove it and try again.`);
   }
+  try {
+    checkPrivateFile(fd, pidFile);
+    return parsePidRecord(readFileSync(fd, "utf8"));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Removes the PID file only if it still holds this record: a run that started a new server in the
+ * meantime (e.g. another --restart) keeps its own record.
+ */
+function removePidRecord(pidFile: string, record: PidRecord): void {
+  const current = readPidRecord(pidFile);
+  if (current && current.pid === record.pid && current.started === record.started) rmSync(pidFile, { force: true });
 }
 
 function isAlive(pid: number): boolean {
@@ -343,15 +386,17 @@ function isAlive(pid: number): boolean {
 }
 
 /**
- * ours: the recorded process still runs, with the same start time, as a Next.js process from this
- * checkout. stale: it's gone, or the number now belongs to another process. unknown: couldn't check.
+ * ours: the recorded process still runs, with the same start time, leads its own process group (the
+ * one --stop signals), and is a Next.js process from this checkout. stale: it's gone, or the number
+ * now belongs to another process. unknown: couldn't check.
  */
 function ownership(record: PidRecord): "ours" | "stale" | "unknown" {
   if (!isAlive(record.pid)) return "stale";
   const started = processStart(record.pid);
   const command = psField(record.pid, "command=");
-  if (started === null || command === null) return "unknown";
-  if (started !== record.started || !/next/.test(command)) return "stale";
+  const group = psField(record.pid, "pgid=");
+  if (started === null || command === null || group === null) return "unknown";
+  if (started !== record.started || group !== String(record.pid) || !/next/.test(command)) return "stale";
   const cwd = processCwd(record.pid);
   if (cwd === null) return "unknown";
   try {
@@ -361,14 +406,19 @@ function ownership(record: PidRecord): "ours" | "stale" | "unknown" {
   }
 }
 
-/** The process's start time as `ps` prints it, or null if it can't be read. */
+/** The process's start time as `ps` prints it in UTC and the C locale (psEnv), or null if it can't be read. */
 function processStart(pid: number): string | null {
   return psField(pid, "lstart=");
 }
 
 function psField(pid: number, field: string): string | null {
   try {
-    const out = execFileSync("ps", ["-p", String(pid), "-o", field], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000 });
+    const out = execFileSync("ps", ["-p", String(pid), "-o", field], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2000,
+      env: psEnv(process.env),
+    });
     return out.trim() || null;
   } catch {
     return null;

@@ -13,6 +13,7 @@ import {
   findOnPath,
   formatPidRecord,
   isBuildStale,
+  isExactVersion,
   parseLsofCwd,
   parseReflogTime,
   loadProjects,
@@ -21,6 +22,7 @@ import {
   parseOptions,
   parsePidRecord,
   projectUrl,
+  psEnv,
   satisfiesServerNode,
   serverEnv,
   statePaths,
@@ -290,5 +292,26 @@ describe("PID record", () => {
     assert.equal(parsePidRecord("4242\n"), null);
     assert.equal(parsePidRecord("1\nThu Dec  3 05:12:01 2026\n"), null);
     assert.equal(parsePidRecord("abc\nx\n"), null);
+  });
+});
+
+describe("isExactVersion", () => {
+  it("accepts only an exact release version, with or without v", () => {
+    for (const ok of ["26.13.1", "v26.13.1", " 26.13.1\n"]) assert.ok(isExactVersion(ok), ok);
+    for (const no of ["26.13.1-rc.1", "lts/*", "26", "26.13", "node", "26.13.1 # pinned"]) assert.ok(!isExactVersion(no), no);
+  });
+
+  it("is what satisfiesServerNode requires too", () => {
+    assert.ok(!satisfiesServerNode("26.13.1-rc.1"));
+  });
+});
+
+describe("psEnv", () => {
+  it("fixes time zone and language, keeps only PATH", () => {
+    assert.deepEqual(psEnv({ PATH: "/usr/bin", TZ: "EST5", LANG: "it_IT.UTF-8", LC_ALL: "it_IT.UTF-8", HOME: "/Users/u" }), {
+      PATH: "/usr/bin",
+      TZ: "UTC0",
+      LC_ALL: "C",
+    });
   });
 });

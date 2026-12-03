@@ -259,9 +259,14 @@ export function formatSeconds(ms: number): string {
 export const SERVER_NODE_MIN = "26.13.1";
 const SERVER_NODE_BELOW_MAJOR = 27;
 
+/** An exact release version, "26.13.1" or "v26.13.1": no pre-release suffix, alias or comment. */
 function parseVersion(version: string): [number, number, number] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+export function isExactVersion(version: string): boolean {
+  return parseVersion(version) !== null;
 }
 
 export function satisfiesServerNode(version: string): boolean {
@@ -314,6 +319,15 @@ export function serverEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 export interface PidRecord {
   pid: number;
   started: string;
+}
+
+/**
+ * The environment for every `ps` call that reads a start time: `ps -o lstart=` prints it in the
+ * caller's time zone and language, so a shell with another TZ or LC_* would see another text for
+ * the same process.
+ */
+export function psEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  return { PATH: env.PATH ?? "/usr/bin:/bin", TZ: "UTC0", LC_ALL: "C" };
 }
 
 export function formatPidRecord(record: PidRecord): string {
