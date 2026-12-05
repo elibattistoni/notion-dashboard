@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Only this site: no scripts, no fonts or images from elsewhere, no analytics. GitHub Pages
+         sends no headers, so the policy is a meta tag (frame-ancestors can't be set this way). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0E0E0C" />
+    <title>Scorcio · Every project, on one board</title>
+    <meta
+      name="description"
+      content="A dashboard on top of Notion for work you share with AI agents. Claude Code and Codex change a task; the board shows it within about 20 seconds. The token stays on your Mac."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/big-shoulders-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header wrap">
+      <a class="brand" href="#top">
+        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+        Scorcio
+      </a>
+      <nav class="site-nav mono" aria-label="Main">
+        <a href="#board">The board</a>
+        <a href="#live">Live</a>
+        <a href="#security">Security</a>
+        <a class="nav-demo" href="/demo/">Live demo</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <!-- 2 · Hero -->
+      <section id="top" class="hero wrap" aria-labelledby="hero-title">
+        <div class="hero-title">
+          <p class="eyebrow mono">Live from your Notion</p>
+          <h1 id="hero-title" class="h h-1">Every project,<br />on one board.</h1>
+        </div>
+        <div class="hero-text">
+          <p>
+            A dashboard on top of Notion for work you share with AI agents. Claude Code and Codex change a task; the
+            board shows it within about 20 seconds.
+          </p>
+          <div class="actions">
+            <a class="button button-primary" href="/demo/">Open the live demo →</a>
+            <a class="button button-ghost" href="#security">Where the token lives</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3 · The board: drawn in HTML and CSS, made-up demo data only. -->
+      <section class="board wrap" aria-label="Latest changes on the board">
+        <div class="panel">
+          <div class="board-scroll" tabindex="0" role="region" aria-label="Latest changes, scrolls sideways">
+            <div class="board-head mono">
+              <span>All projects · latest changes</span>
+              <span class="board-updated">Updated 18:05</span>
+            </div>
+            <table class="board-table">
+              <caption class="visually-hidden">
+                Latest changes across all projects (made-up data)
+              </caption>
+              <colgroup>
+                <col class="col-time" />
+                <col />
+                <col class="col-project" />
+                <col class="col-due" />
+                <col class="col-status" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Changed</th>
+                  <th scope="col">Task</th>
+                  <th scope="col">Project</th>
+                  <th scope="col">Due</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="row-hot">
+                  <td class="cell-time">18:05</td>
+                  <td class="cell-task">Planting calendar view</td>
+                  <td class="cell-project">Garden Planner</td>
+                  <td class="cell-due">30 Nov</td>
+                  <td><span class="chip chip-in-progress">in progress</span></td>
+                </tr>
+                <tr>
+                  <td class="cell-time">18:04</td>
+                  <td class="cell-task">Import recipes from a JSON export</td>
+                  <td class="cell-project">Recipe Box</td>
+                  <td class="cell-due">27 Nov</td>
+                  <td><span class="chip chip-in-progress">in progress</span></td>
+                </tr>
+                <tr>
+                  <td class="cell-time">17:52</td>
+                  <td class="cell-task">Opening hours page</td>
+                  <td class="cell-project">Bakery website</td>
+                  <td class="cell-due">28 Nov</td>
+                  <td><span class="chip chip-in-progress">in progress</span></td>
+                </tr>
+                <tr>
+                  <td class="cell-time">17:40</td>
+                  <td class="cell-task">Search by ingredient</td>
+                  <td class="cell-project">Recipe Box</td>
+                  <td class="cell-due"></td>
+                  <td><span class="chip chip-merged">merged</span></td>
+                </tr>
+                <tr>
+                  <td class="cell-time">16:15</td>
+                  <td class="cell-task">Fix watering reminders sent twice</td>
+                  <td class="cell-project">Garden Planner</td>
+                  <td class="cell-due">26 Nov</td>
+                  <td><span class="chip chip-todo">todo</span></td>
+                </tr>
+                <tr>
+                  <td class="cell-time">15:30</td>
+                  <td class="cell-task">Backup script for the NAS</td>
+                  <td class="cell-project">Home lab</td>
+                  <td class="cell-due"></td>
+                  <td><span class="chip chip-done">done</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="board-note">Made-up data from the demo. The real one reads your own workspace.</p>
+      </section>
+
+      <!-- 4 · Figures: each must match the README (checked by site/build.mjs). -->
+      <section class="figures" aria-label="In figures">
+        <ul class="figures-list wrap">
+          <li class="figure">
+            <span class="h figure-n">~20 s</span>
+            <span class="figure-label">from a change in Notion to your screen</span>
+          </li>
+          <li class="figure">
+            <span class="h figure-n">3</span>
+            <span class="figure-label">requests per check</span>
+          </li>
+          <li class="figure">
+            <span class="h figure-n">0.7 s</span>
+            <span class="figure-label">to load 119 tasks, in 2 requests</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- 5 · Four views -->
+      <section id="board" class="views wrap" aria-labelledby="views-title">
+        <h2 id="views-title" class="h h-2">Four views. One source of truth: your Notion.</h2>
+        <ol class="views-list">
+          <li class="view">
+            <span class="view-n" aria-hidden="true">01</span>
+            <div>
+              <h3 class="view-title">Dashboard</h3>
+              <p class="view-body">Tasks by status, high priority and due soon, for every project or just one.</p>
+            </div>
+          </li>
+          <li class="view">
+            <span class="view-n" aria-hidden="true">02</span>
+            <div>
+              <h3 class="view-title">Projects</h3>
+              <p class="view-body">
+                List and board, grouped by status, with subtasks, blockers and releases in each row.
+              </p>
+            </div>
+          </li>
+          <li class="view">
+            <span class="view-n" aria-hidden="true">03</span>
+            <div>
+              <h3 class="view-title">Task window</h3>
+              <p class="view-body">Page body, comments and dependencies, read from Notion when you open it.</p>
+            </div>
+          </li>
+          <li class="view">
+            <span class="view-n" aria-hidden="true">04</span>
+            <div>
+              <h3 class="view-title">Docs</h3>
+              <p class="view-body">Each project's briefs, decisions and notes, next to its tasks.</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <!-- 6 · Live -->
+      <section id="live" class="live wrap" aria-labelledby="live-title">
+        <div>
+          <h2 id="live-title" class="h h-2">Agents work.<br />The board keeps up.</h2>
+          <p class="lead">
+            No reload, no page-hopping. Each check is 3 requests, well under Notion's rate limit, and nothing runs while
+            the tab is hidden.
+          </p>
+        </div>
+        <ol class="log panel" aria-label="Activity log (made-up data)">
+          <li class="log-entry">
+            <span class="log-time">18:04</span>
+            <span class="log-who mono">Codex</span>
+            <span class="log-what">Planting calendar view: todo → in progress</span>
+          </li>
+          <li class="log-entry">
+            <span class="log-time">18:05</span>
+            <span class="log-who mono">Claude Code</span>
+            <span class="log-what">Comment on Import recipes: “PR opened, checks green”</span>
+          </li>
+          <li class="log-entry">
+            <span class="log-time">18:05</span>
+            <span class="log-who log-who-app mono">Scorcio</span>
+            <span class="log-what">Board updated · 2 changes</span>
+          </li>
+          <li class="log-entry">
+            <span class="log-time">18:25</span>
+            <span class="log-who log-who-app mono">Scorcio</span>
+            <span class="log-what">Checked · nothing new</span>
+          </li>
+        </ol>
+      </section>
+
+      <!-- 7 · Security: each claim matches the README. -->
+      <section id="security" class="security wrap" aria-labelledby="security-title">
+        <h2 id="security-title" class="h h-2">The token stays on your Mac.</h2>
+        <p class="lead">Security came before features. Each claim has code or a CI check behind it.</p>
+        <dl class="claims">
+          <div class="claim">
+            <dt>Token in the macOS Keychain</dt>
+            <dd>Read on the server only. Never logged, written to a file or sent to the browser.</dd>
+          </div>
+          <div class="claim">
+            <dt>Reachable from your machine only</dt>
+            <dd>Bound to 127.0.0.1; any other Host header gets 403, which blocks DNS rebinding.</dd>
+          </div>
+          <div class="claim">
+            <dt>A strict Content-Security-Policy</dt>
+            <dd>On every page, data request and static file, checked by a smoke test on each build.</dd>
+          </div>
+          <div class="claim">
+            <dt>A demo with no Notion code</dt>
+            <dd>A separate static build on made-up data. The deploy stops if Notion code gets in.</dd>
+          </div>
+          <div class="claim">
+            <dt>Scanned on every change</dt>
+            <dd>TruffleHog, Semgrep and npm audit run in CI on each pull request.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- 8 · Yellow band -->
+      <section class="band" aria-labelledby="band-title">
+        <div class="band-inner wrap">
+          <h2 id="band-title" class="h h-band">See it move.</h2>
+          <div class="band-text">
+            <p>The demo is the same app on made-up data, running in your browser. No sign-in.</p>
+            <a class="button button-dark" href="/demo/">Open the live demo →</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9 · How it's built, as a service -->
+      <section class="about wrap" aria-label="About">
+        <div>
+          <h2 class="label mono">How it's built</h2>
+          <p>
+            Next.js 16, React 19, TypeScript and Tailwind. One codebase, two builds: the local app reads Notion on a
+            server bound to 127.0.0.1; the demo is a static export with no Notion code.
+          </p>
+        </div>
+        <div>
+          <h2 class="label mono">As a service</h2>
+          <p>
+            Want a board on your team's Notion? The views your team uses, on the workspace you already have, delivered
+            with tests and a security review.
+          </p>
+          <a href="mailto:hello@develysverse.com">hello@develysverse.com →</a>
+        </div>
+      </section>
+    </main>
+
+    <!-- 10 · Footer -->
+    <footer class="site-footer">
+      <div class="footer-inner wrap mono">
+        <span>Elisa Battistoni · <a href="https://develysverse.com">develysverse.com</a></span>
+        <span>Not affiliated with Notion Labs</span>
+      </div>
+    </footer>
+  </body>
+</html>
