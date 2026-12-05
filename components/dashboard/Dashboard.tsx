@@ -90,7 +90,7 @@ export function Dashboard() {
                   selected={selectedStatus}
                   onSelect={s => setSelected(s === selectedStatus ? null : s)}
                 />
-                <ul className="w-56 space-y-0.5" aria-label="Statuses">
+                <ul className="w-48 space-y-0.5" aria-label="Statuses">
                   {counts.map(({ status, count }) => (
                     <li key={status}>
                       <LegendButton
@@ -330,10 +330,11 @@ export function StatusPie({
   onSelect: (status: Status) => void
 }) {
   const total = counts.reduce((n, c) => n + c.count, 0)
-  const slices = pieSlices(counts, CIRCUMFERENCE, MIN_SLICE)
+  // With more than one slice, each one ends a little early, leaving a gap before the next. The minimum
+  // includes the gap, so the smallest slice is still painted (and clickable) over the full 6°.
+  const gap = counts.filter(c => c.count > 0).length > 1 ? SLICE_GAP : 0
+  const slices = pieSlices(counts, CIRCUMFERENCE, MIN_SLICE + gap * CIRCUMFERENCE)
   const ring = slices.find(s => s.status === selected)
-  // With more than one slice, each one ends a little early, leaving a gap before the next.
-  const gap = slices.length > 1 ? SLICE_GAP : 0
   const turn = (s: { offset: number; length: number }) =>
     [s.offset / CIRCUMFERENCE, (s.offset + s.length) / CIRCUMFERENCE - gap] as const
 

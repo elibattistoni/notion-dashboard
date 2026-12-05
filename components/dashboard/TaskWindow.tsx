@@ -231,10 +231,11 @@ export function TaskWindow({ taskId }: { taskId: string }) {
               </p>
               <h2
                 id={titleId}
-                className="mt-1.5 flex items-center gap-2 font-display text-4xl leading-none font-extrabold tracking-[0.01em] uppercase"
+                className="mt-1.5 flex items-center gap-2 font-display text-3xl leading-none font-extrabold tracking-[0.01em] uppercase sm:text-4xl"
               >
                 <TypeIcon type={task.type} />
-                {task.name}
+                {/* Its own shrinkable box: a long word breaks instead of pushing into the buttons. */}
+                <span className="min-w-0 [overflow-wrap:anywhere]">{task.name}</span>
               </h2>
             </div>
             <div className="flex shrink-0 items-center gap-1">

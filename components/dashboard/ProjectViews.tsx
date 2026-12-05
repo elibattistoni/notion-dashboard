@@ -51,7 +51,8 @@ export function ProjectHeader({ projectId, tab }: { projectId: string; tab: Proj
         </>
       ) : (
         <div className="mt-1.5 flex items-center gap-2">
-          <h1 className="font-display text-5xl leading-none font-extrabold tracking-[0.01em] uppercase">
+          {/* min-w-0 and overflow-wrap: a long word in the name breaks instead of widening the page. */}
+          <h1 className="min-w-0 font-display text-4xl leading-none font-extrabold tracking-[0.01em] [overflow-wrap:anywhere] uppercase sm:text-5xl">
             {project?.name ?? "Unknown project"}
           </h1>
           {project && (

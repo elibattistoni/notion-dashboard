@@ -1,5 +1,5 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
-import { arcPath, Dashboard, pieSlices } from "@/components/dashboard/Dashboard"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { arcPath, Dashboard, pieSlices, StatusPie } from "@/components/dashboard/Dashboard"
 import { DocsList, ProjectHeader } from "@/components/dashboard/ProjectViews"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
@@ -212,6 +212,32 @@ describe("Status chart", () => {
     expect(arcPath(60, 0, 0.75)).toContain(" 0 1 1 ") // more than half a turn: the large arc
     // A single status fills the whole ring: two half arcs.
     expect(arcPath(60, 0, 1)).toBe("M 140.000 80.000 A 60 60 0 1 1 20.000 80.000 A 60 60 0 1 1 140.000 80.000")
+  })
+
+  it("paints the smallest slice over the full 6°, after the gap, and one status as a closed ring", () => {
+    /** Painted angle of a one-arc slice, in degrees, from its path's start and end points. */
+    const paintedDegrees = (d: string) => {
+      const [x1, y1, x2, y2] = d
+        .match(/^M (\S+) (\S+) A .* (\S+) (\S+)$/)!
+        .slice(1)
+        .map(Number)
+      const angle = (x: number, y: number) => Math.atan2(y - 80, x - 80)
+      return (((angle(x2, y2) - angle(x1, y1)) * 180) / Math.PI + 360) % 360
+    }
+    const { rerender } = render(
+      <StatusPie
+        counts={[
+          { status: "todo", count: 139 },
+          { status: "retired", count: 1 },
+        ]}
+        selected={null}
+        onSelect={() => {}}
+      />,
+    )
+    expect(paintedDegrees(screen.getByTestId("slice-retired").getAttribute("d")!)).toBeCloseTo(6, 1)
+    rerender(<StatusPie counts={[{ status: "todo", count: 3 }]} selected={null} onSelect={() => {}} />)
+    // No gap with a single status: two half arcs that close the circle.
+    expect(screen.getByTestId("slice-todo").getAttribute("d")!.match(/ A /g)).toHaveLength(2)
   })
 
   it("uses the theme's retired colour for the slice and its legend dot", async () => {
