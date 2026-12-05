@@ -5,6 +5,7 @@ node_modules/
 .next/
 out/
 .next-demo/
+dist-pages/
 build/
 dist/
 *.tsbuildinfo
