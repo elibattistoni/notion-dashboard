@@ -20,6 +20,15 @@ const OUT = join(root, "dist-pages")
 const PAGE_FILES = ["index.html", "404.html", "styles.css", "favicon.svg", "fonts"]
 const PAGES = ["index.html", "404.html"]
 
+/** The exact policy both pages carry: only this site's styles, fonts and images, nothing else. */
+const CSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+
+/**
+ * The only file types dist-pages may hold. Every one but woff2 is text and gets scanned; anything
+ * else (or a symbolic link, which the Pages upload follows) stops the deploy.
+ */
+const FILE_TYPES = /\.(css|html|js|json|svg|txt|woff2)$/
+
 /** Text that only Notion code or a Notion token would contain (as in test/demo-export-check.sh). */
 const NOTION_MARKERS = ["api/workspace", "api/tasks", "notionhq", "api.notion.com", "ntn_", "secret_"]
 
@@ -30,7 +39,7 @@ const NOTION_MARKERS = ["api/workspace", "api/tasks", "notionhq", "api.notion.co
 const FIGURES = [
   { page: "~20 s", readme: /within about 20 s/ },
   { page: "3</span>", readme: /a check is 3 requests/ },
-  { page: "Each check is 3 requests", readme: /a check is 3 requests/ },
+  { page: "A typical check is 3 requests", readme: /a check is 3 requests/ },
   { page: "0.7 s", readme: /all 119 tasks load in 2 requests, about 0\.7 s/ },
   { page: "to load 119 tasks, in 2 requests", readme: /all 119 tasks load in 2 requests/ },
   { page: "any other Host header gets 403", readme: /any other `Host` gets 403/ },
@@ -55,10 +64,14 @@ async function exists(path) {
   }
 }
 
-async function filesIn(dir) {
-  return (await readdir(dir, { recursive: true, withFileTypes: true }))
-    .filter(entry => entry.isFile())
-    .map(entry => join(entry.parentPath, entry.name))
+/** A root-relative path resolves when it names a file, or a folder with an index.html (as Pages serves it). */
+async function resolves(file) {
+  try {
+    const info = await stat(file)
+    return info.isFile() || (info.isDirectory() && (await exists(join(file, "index.html"))))
+  } catch {
+    return false
+  }
 }
 
 // --- Put the folder together ---
@@ -79,14 +92,21 @@ await mkdir(OUT)
 for (const name of PAGE_FILES) await cp(join(SITE, name), join(OUT, name), { recursive: true })
 await cp(DEMO, join(OUT, "demo"), { recursive: true })
 
-const files = await filesIn(OUT)
+const entries = await readdir(OUT, { recursive: true, withFileTypes: true })
+const files = entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
 const rel = file => relative(OUT, file)
 
-// --- Everywhere: no Notion code, no source maps ---
+// --- Everywhere: only plain files of known types, no Notion code, no source maps ---
 
+for (const entry of entries) {
+  if (!entry.isFile() && !entry.isDirectory()) {
+    fail(`${rel(join(entry.parentPath, entry.name))}: not a plain file or folder (a link?)`)
+  }
+}
 for (const file of files) {
   if (file.endsWith(".map")) fail(`${rel(file)}: source map`)
-  if (!/\.(html|txt|js|css|json|svg)$/.test(file)) continue
+  else if (!FILE_TYPES.test(file)) fail(`${rel(file)}: file type not allowed in dist-pages`)
+  if (!FILE_TYPES.test(file) || file.endsWith(".woff2")) continue
   const text = await readFile(file, "utf8")
   for (const marker of NOTION_MARKERS) {
     if (text.includes(marker)) fail(`${rel(file)}: contains "${marker}" (Notion code)`)
@@ -106,18 +126,18 @@ for (const page of PAGES) {
   if (/<script\b/i.test(html)) fail(`${page}: has a <script> (the page has no JavaScript)`)
   if (/\sstyle=/i.test(html)) fail(`${page}: inline style attribute (the policy allows only styles.css)`)
   if (/<style\b/i.test(html)) fail(`${page}: <style> element (the policy allows only styles.css)`)
-  const csp = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/)
-  if (!csp) fail(`${page}: no Content-Security-Policy`)
-  else if (!csp[1].startsWith("default-src 'none';") || /https?:|\*/.test(csp[1])) {
-    fail(`${page}: the policy allows more than this site: ${csp[1]}`)
-  }
+  // One policy, exactly CSP, set before anything loads: a meta policy doesn't cover what came before it.
+  const policies = [...html.matchAll(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"\s*\/?>/g)]
+  if (policies.length !== 1) fail(`${page}: ${policies.length} Content-Security-Policy tags, expected 1`)
+  else if (policies[0][1] !== CSP) fail(`${page}: the policy is not the expected one: ${policies[0][1]}`)
+  else if (policies[0].index > html.search(/<link\b/)) fail(`${page}: the policy comes after a <link>`)
 
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]))
   for (const [, attr, url] of html.matchAll(/\s(href|src)="([^"]*)"/g)) {
     if (url.startsWith("#")) {
       if (url.length > 1 && !ids.has(url.slice(1))) fail(`${page}: ${url} points to no element`)
     } else if (url.startsWith("/") && !url.startsWith("//")) {
-      if (!(await exists(servedFile(url)))) fail(`${page}: ${url} is not in dist-pages`)
+      if (!(await resolves(servedFile(url)))) fail(`${page}: ${url} is not in dist-pages`)
     } else if (attr === "src" || !/^(https:\/\/develysverse\.com|mailto:hello@develysverse\.com)$/.test(url)) {
       // Only links out to the portfolio and the contact address; nothing loaded from elsewhere.
       fail(`${page}: ${attr}="${url}" leaves the site`)
@@ -133,7 +153,7 @@ for (const page of PAGES) {
 const css = await readFile(join(OUT, "styles.css"), "utf8")
 for (const [, url] of css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) {
   if (/^([a-z]+:|\/\/)/i.test(url)) fail(`styles.css: url(${url}) leaves the site`)
-  else if (!(await exists(join(OUT, url)))) fail(`styles.css: url(${url}) is not in dist-pages`)
+  else if (!(await resolves(join(OUT, url)))) fail(`styles.css: url(${url}) is not in dist-pages`)
 }
 
 // Each font ships with its licence (SIL OFL 1.1): fonts/<family>-latin-…woff2 next to fonts/<family>-OFL.txt.
@@ -164,7 +184,9 @@ for (const { page, dependency, major } of VERSIONS) {
 for (const file of files.filter(f => rel(f).startsWith("demo/") && f.endsWith(".html"))) {
   const html = await readFile(file, "utf8")
   for (const [, url] of html.matchAll(/\s(?:href|src)="(\/[^"]*)"/g)) {
+    if (url === "/") continue // the link back to the product page
     if (!url.startsWith("/demo/")) fail(`${rel(file)}: ${url} is outside /demo/`)
+    else if (!(await resolves(servedFile(url)))) fail(`${rel(file)}: ${url} is not in dist-pages`)
   }
 }
 if (!(await readFile(join(OUT, "demo/index.html"), "utf8")).includes('src="/demo/_next/')) {
