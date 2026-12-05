@@ -47,7 +47,9 @@ export function ShellPlaceholder() {
     <div className="flex min-h-screen flex-col md:flex-row" aria-busy="true">
       <aside className="shrink-0 border-b border-line bg-panel md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0">
         <div className="flex flex-col gap-6 p-3">
-          <p className="px-2.5 pt-1 text-xs font-medium text-neutral-500">Notion Dashboard</p>
+          <div className="px-2.5 pt-2">
+            <Wordmark />
+          </div>
           <div aria-hidden className="space-y-2 px-2.5">
             {[0, 1, 2].map(i => (
               <Skeleton key={i} className="h-4 w-3/4" />
@@ -101,6 +103,21 @@ function LoadError() {
   )
 }
 
+/** The Scorcio wordmark: the 2×2 squares mark (accent on one diagonal) and the name, as on the product page. */
+function Wordmark() {
+  return (
+    <p className="flex items-center gap-2.5 font-display text-[23px] leading-none font-extrabold tracking-[0.04em] uppercase">
+      <span aria-hidden className="grid grid-cols-[7px_7px] gap-0.5">
+        <span className="size-[7px] bg-accent" />
+        <span className="size-[7px] bg-mark" />
+        <span className="size-[7px] bg-mark" />
+        <span className="size-[7px] bg-accent" />
+      </span>
+      Scorcio
+    </p>
+  )
+}
+
 /** Small mono label above a group of sidebar links (an Area, or "Projects" while loading). */
 const SECTION_LABEL = "px-2.5 pb-1.5 font-mono text-[11px] tracking-[0.08em] text-faint uppercase"
 
@@ -116,8 +133,8 @@ export function Sidebar() {
 
   return (
     <nav aria-label="Projects" className="flex h-full flex-col gap-6 p-3">
-      <div className="px-2.5 pt-1">
-        <p className="text-xs font-medium text-neutral-500">Notion Dashboard</p>
+      <div className="px-2.5 pt-2">
+        <Wordmark />
         {source === "demo" && (
           <p className="mt-2.5 inline-flex rounded-md border border-line-strong px-2 py-0.5 text-[11px] text-ink-2">
             Demo · made-up data

@@ -14,6 +14,7 @@
   --color-line: #2a2a25;
   --color-line-soft: #222220; /* between rows */
   --color-line-strong: #3a3a33; /* inputs, chip rings */
+  --color-mark: #4a4a42; /* the grey squares of the wordmark */
 
   /* Text (on ground or panel: ink 15:1, ink-2 11:1, muted 7.5:1, faint 5.5:1) */
   --color-ink: #edeae0;

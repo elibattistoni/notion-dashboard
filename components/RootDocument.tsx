@@ -5,7 +5,7 @@ import { FONT_VARIABLES } from "@/app/fonts/fonts"
 // Dark only: no theme switch, so no script runs before the first paint.
 
 export const ROOT_METADATA: Metadata = {
-  title: "Notion Dashboard",
+  title: "Scorcio",
   description: "Projects, tasks, comments and docs from Work Hub",
 }
 
