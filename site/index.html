@@ -58,7 +58,7 @@
       </section>
 
       <!-- 3 · The board: drawn in HTML and CSS, made-up demo data only. -->
-      <section class="board wrap" aria-label="Latest changes on the board">
+      <section id="board" class="board wrap" aria-label="Latest changes on the board">
         <div class="panel">
           <div class="board-scroll" tabindex="0" role="region" aria-label="Latest changes, scrolls sideways">
             <div class="board-head mono">
@@ -123,7 +123,7 @@
                 </tr>
                 <tr>
                   <td class="cell-time">15:30</td>
-                  <td class="cell-task">Backup script for the NAS</td>
+                  <td class="cell-task">Back up the NAS to an external disk</td>
                   <td class="cell-project">Home lab</td>
                   <td class="cell-due"></td>
                   <td><span class="chip chip-done">done</span></td>
@@ -132,7 +132,9 @@
             </table>
           </div>
         </div>
-        <p class="board-note">Made-up data from the demo. The real one reads your own workspace.</p>
+        <p class="board-note">
+          An illustration with made-up tasks from the demo. The real one reads your own workspace.
+        </p>
       </section>
 
       <!-- 4 · Figures: each must match the README (checked by site/build.mjs). -->
@@ -154,7 +156,7 @@
       </section>
 
       <!-- 5 · Four views -->
-      <section id="board" class="views wrap" aria-labelledby="views-title">
+      <section id="views" class="views wrap" aria-labelledby="views-title">
         <h2 id="views-title" class="h h-2">Four views. One source of truth: your Notion.</h2>
         <ol class="views-list">
           <li class="view">
@@ -195,8 +197,8 @@
         <div>
           <h2 id="live-title" class="h h-2">Agents work.<br />The board keeps up.</h2>
           <p class="lead">
-            No reload, no page-hopping. Each check is 3 requests, well under Notion's rate limit, and nothing runs while
-            the tab is hidden.
+            No reload, no page-hopping. A typical check is 3 requests, well under Notion's rate limit, and checks pause
+            while the tab is hidden.
           </p>
         </div>
         <ol class="log panel" aria-label="Activity log (made-up data)">
@@ -216,7 +218,7 @@
             <span class="log-what">Board updated · 2 changes</span>
           </li>
           <li class="log-entry">
-            <span class="log-time">18:25</span>
+            <span class="log-time">18:06</span>
             <span class="log-who log-who-app mono">Scorcio</span>
             <span class="log-what">Checked · nothing new</span>
           </li>
