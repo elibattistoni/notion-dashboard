@@ -122,9 +122,20 @@ export function Sidebar() {
       <div className="px-2.5 pt-1">
         <p className="text-xs font-medium text-neutral-500">Notion Dashboard</p>
         {source === "demo" && (
-          <p className="mt-0.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            Demo · made-up data
-          </p>
+          <>
+            <p className="mt-0.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+              Demo · made-up data
+            </p>
+            {/* The product page at the site root, outside the demo's basePath: a plain <a>, since
+                next/link would turn "/" into "/demo/". The rule assumes "/" is a page of this app. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+            <a
+              href="/"
+              className="mt-1.5 block rounded text-xs text-blue-700 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
+            >
+              ← About Scorcio
+            </a>
+          </>
         )}
       </div>
       <Link href={HOME} className={linkClass(onHome)} aria-current={onHome ? "page" : undefined}>

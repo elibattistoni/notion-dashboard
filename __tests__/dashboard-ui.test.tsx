@@ -196,6 +196,11 @@ describe("App shell", () => {
     expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toBeInTheDocument()
   })
 
+  it("links the demo back to the product page at the site root, outside its base path", () => {
+    renderWithData(<AppShell>page</AppShell>)
+    expect(screen.getByRole("link", { name: "← About Scorcio" })).toHaveAttribute("href", "/")
+  })
+
   it("groups the projects in the sidebar by Area", async () => {
     renderWithData(<AppShell>page</AppShell>)
     const portfolio = await screen.findByRole("group", { name: "Portfolio" })
@@ -214,6 +219,7 @@ describe("App shell", () => {
     renderWithData(<AppShell>page</AppShell>, { ...fixedSource(null), kind: "notion" })
     expect(screen.getByText("Loading from Notion…")).toBeInTheDocument()
     expect(screen.queryByText("Demo · made-up data")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "← About Scorcio" })).not.toBeInTheDocument()
   })
 })
 

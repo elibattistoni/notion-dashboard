@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Checks the demo export (out/, from `npm run build:demo`) before it can be published:
 # - no Notion code: no API routes of the local app, no Notion SDK, no Notion API host, no token prefix;
-# - every asset at the site root, where GitHub Pages serves the demo (its own subdomain): each
-#   reference to _next/ in the pages and in the React Server Components data (.html and .txt, in
-#   attributes and in inline scripts, any quoting) is /_next/… and points to a file in the export;
+# - every asset under /demo/, where GitHub Pages serves the demo (the Scorcio product page owns /):
+#   each reference to _next/ in the pages and in the React Server Components data (.html and .txt, in
+#   attributes and in inline scripts, any quoting) is /demo/_next/… and points to a file in the export;
 #   each page loads at least one script; no link or asset uses the old /notion-dashboard/ prefix.
 # Run it after `npm run build:demo`. "Keychain" isn't checked: a made-up fixture task mentions it.
 # A grep that can't finish (exit 2, e.g. an unreadable file) fails the check instead of passing it.
 set -euo pipefail
 
 OUT="${1:-out}"
-BASE="" # the demo is served at the root of its domain; a base path would go here
+BASE="/demo" # the demo's basePath (next.config.ts); the export itself sits at the root of out/
 fail=0
 
 if [ ! -f "$OUT/index.html" ]; then
