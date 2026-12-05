@@ -65,12 +65,16 @@ contains() { grep -qF -- "$2" <<<"$1"; } # <text> <fixed string>
 lacks() { ! contains "$1" "$2"; }
 script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
 
-# Own Host: page with all headers, and every script carries this response's nonce (no inline script).
+# Own Host: page with all headers, and every script, Next.js's inline ones included, carries the nonce
+# that this response's script-src allows (the app has no script of its own that would need a hash).
 status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
 check "own Host, page: status 200 (got $status)" test "$status" = 200
 csp=$(header content-security-policy "$TMP/own.h")
-nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
-check "CSP has a nonce" test -n "$nonce"
+# The nonce from script-src only: style-src carries the same one, so a CSP-wide match would still find
+# a nonce if script-src lost it.
+script_src=$({ tr ';' '\n' <<<"$csp" | grep -E '^ *script-src ' || true; } | head -1)
+nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$script_src")
+check "script-src has a nonce" test -n "$nonce"
 check "CSP has frame-ancestors 'none'" contains "$csp" "frame-ancestors 'none'"
 check "production CSP has no 'unsafe-eval'" lacks "$csp" "'unsafe-eval'"
 check "X-Content-Type-Options: nosniff" test "$(header x-content-type-options "$TMP/own.h")" = "nosniff"

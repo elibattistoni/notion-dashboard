@@ -39,7 +39,7 @@ Dark only, graphite black with one soft yellow accent (`#D6BA62`), designed toge
 
 - Colours are named tokens in `app/globals.css` (Tailwind `@theme`): components use `bg-panel`, `text-muted`, `ring-accent` and so on, never hex values. Status colours (pill, dot, chart slice) are in `STATUS_STYLE` in `components/dashboard/TaskBits.tsx`. Every text colour is at least 4.5:1 on its background.
 - Fonts: Geist (text), Big Shoulders 800 uppercase (wordmark, titles, the chart's total) and DM Mono (small labels, code). They are self-hosted from `app/fonts/` with `next/font/local`, each with its OFL licence file: the CSP allows fonts from the app's own origin only, and nothing is fetched from Google, at build or at run time.
-- No light theme and no theme switch, so no inline script runs before the first paint: every script carries the CSP nonce.
+- No light theme and no theme switch, so the app's own pre-paint theme script is gone and `script-src` needs no hash. In the local production build, every script Next.js adds (its inline ones too) carries the CSP nonce; the demo export is static, has no CSP and no nonces.
 
 ## Requirements
 
