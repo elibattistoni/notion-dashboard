@@ -43,21 +43,23 @@ export function ProjectHeader({ projectId, tab }: { projectId: string; tab: Proj
 
   return (
     <header className="mb-5">
-      <p className="text-xs text-neutral-500">{project?.type ?? "Project"}</p>
+      <p className="text-[13px] text-muted">{project?.type ?? "Project"}</p>
       {status === "loading" ? (
         <>
           <h1 className="sr-only">Loading project</h1>
-          <Skeleton className="mt-1 h-8 w-56" />
+          <Skeleton className="mt-1.5 h-12 w-64" />
         </>
       ) : (
-        <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-semibold">{project?.name ?? "Unknown project"}</h1>
+        <div className="mt-1.5 flex items-center gap-2">
+          <h1 className="font-display text-5xl leading-none font-extrabold tracking-[0.01em] uppercase">
+            {project?.name ?? "Unknown project"}
+          </h1>
           {project && (
             <CopyLinkButton name={project.name} notionId={project.id} demoHref={projectHref(project.id, tab)} />
           )}
         </div>
       )}
-      <nav aria-label="Project views" className="mt-4 flex gap-1 border-b border-neutral-200 dark:border-neutral-800">
+      <nav aria-label="Project views" className="mt-5 flex gap-1 border-b border-line">
         {tabs.map(t => {
           const active = t.id === tab
           return (
@@ -65,16 +67,12 @@ export function ProjectHeader({ projectId, tab }: { projectId: string; tab: Proj
               key={t.id}
               href={projectHref(projectId, t.id)}
               aria-current={active ? "page" : undefined}
-              className={`-mb-px border-b-2 px-3 pb-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                active
-                  ? "border-neutral-900 font-medium text-neutral-900 dark:border-neutral-100 dark:text-neutral-50"
-                  : "border-transparent text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+              className={`-mb-px border-b-2 px-3 pb-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                active ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
               {t.label}
-              {t.label === "Docs" && docCount > 0 && (
-                <span className="ml-1.5 text-xs text-neutral-400">{docCount}</span>
-              )}
+              {t.label === "Docs" && docCount > 0 && <span className="ml-1.5 text-xs text-faint">{docCount}</span>}
             </Link>
           )
         })}
@@ -116,7 +114,7 @@ export function DocsList({ projectId }: { projectId: string }) {
         <col className="w-10" />
       </colgroup>
       <thead>
-        <tr className="border-b border-neutral-200 text-left text-xs text-neutral-500 dark:border-neutral-800">
+        <tr className="border-b border-line text-left text-xs text-muted">
           <th className="py-2 font-medium">Name</th>
           <th className="py-2 font-medium">Type</th>
           <th className="py-2 text-right font-medium">Last edited</th>
@@ -125,26 +123,24 @@ export function DocsList({ projectId }: { projectId: string }) {
           </th>
         </tr>
       </thead>
-      <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800">
+      <tbody className="divide-y divide-line-soft">
         {docs.map(d => (
           <tr
             key={d.id}
             id={docAnchor(d.id)}
-            className={`group scroll-mt-24 hover:bg-neutral-50 dark:hover:bg-neutral-900 ${
-              linkedDoc === docAnchor(d.id) ? "bg-amber-50 dark:bg-amber-950/40" : ""
-            }`}
+            className={`group scroll-mt-24 hover:bg-hover ${linkedDoc === docAnchor(d.id) ? "bg-accent-bg" : ""}`}
           >
             <td className="py-2.5">
               {/* tabIndex -1: focusable from code only (a shared link moves focus here), not by Tab. */}
               <span
                 data-doc-name
                 tabIndex={-1}
-                className="flex items-center gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="flex items-center gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <svg
                   aria-hidden
                   viewBox="0 0 16 16"
-                  className="size-4 text-neutral-400"
+                  className="size-4 text-faint"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.4"
@@ -157,9 +153,7 @@ export function DocsList({ projectId }: { projectId: string }) {
             <td className="py-2.5">
               <DocTypeChip type={d.type} />
             </td>
-            <td className="py-2.5 text-right text-neutral-500 tabular-nums">
-              {formatDay(d.lastEdited.slice(0, 10), year)}
-            </td>
+            <td className="py-2.5 text-right text-muted tabular-nums">{formatDay(d.lastEdited.slice(0, 10), year)}</td>
             <td className="py-1 text-right">
               <CopyLinkButton
                 name={d.name}
@@ -171,7 +165,7 @@ export function DocsList({ projectId }: { projectId: string }) {
           </tr>
         ))}
       </tbody>
-      <caption className="caption-bottom pt-3 text-left text-xs text-neutral-400">
+      <caption className="caption-bottom pt-3 text-left text-xs text-faint">
         In R0.1 a doc opens in Notion; the dashboard only lists them.
       </caption>
     </table>

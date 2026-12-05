@@ -41,9 +41,9 @@ export function Dashboard() {
 
   return (
     <div>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <label className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
+      <header className="mt-1.5 mb-8 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-display text-5xl leading-none font-extrabold tracking-[0.01em] uppercase">Dashboard</h1>
+        <label className="flex items-center gap-2.5 text-sm text-ink-2">
           Project
           <Select value={projectId} onChange={e => changeProject(e.target.value)}>
             <option value="all">All projects</option>
@@ -90,13 +90,14 @@ export function Dashboard() {
                   selected={selectedStatus}
                   onSelect={s => setSelected(s === selectedStatus ? null : s)}
                 />
-                <ul className="w-48 space-y-1" aria-label="Statuses">
+                <ul className="w-56 space-y-0.5" aria-label="Statuses">
                   {counts.map(({ status, count }) => (
                     <li key={status}>
                       <LegendButton
                         label={status}
                         count={count}
-                        color={STATUS_STYLE[status].chart}
+                        dotClass={STATUS_STYLE[status].dot}
+                        retired={status === "retired"}
                         active={selectedStatus === status}
                         onClick={() => setSelected(status === selectedStatus ? null : status)}
                       />
@@ -107,19 +108,19 @@ export function Dashboard() {
               <div className="h-60 w-full max-w-3xl min-w-0 flex-1 basis-[28rem]">
                 {selectedStatus && (
                   <section
-                    className="flex h-full flex-col rounded-lg border border-neutral-200 dark:border-neutral-800"
+                    className="flex h-full flex-col rounded-2xl border border-line bg-panel"
                     aria-label={`Tasks with status ${selectedStatus}`}
                   >
-                    <div className="flex shrink-0 items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
+                    <div className="flex shrink-0 items-center justify-between border-b border-line-soft py-2 pr-3 pl-4">
                       <p className="flex items-center gap-2 text-sm">
                         <StatusPill status={selectedStatus} />
-                        <span className="text-neutral-500">
+                        <span className="text-[13px] text-muted">
                           {sliceTasks.length} task{sliceTasks.length === 1 ? "" : "s"}
                         </span>
                       </p>
                       <CloseButton label="Close the list" onClick={() => setSelected(null)} />
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto px-3 py-1">
+                    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-1">
                       <TaskRows tasks={sliceTasks} showProject={showProject} hideStatus />
                     </div>
                   </section>
@@ -133,24 +134,20 @@ export function Dashboard() {
               {high.length > 0 ? (
                 <TaskRows tasks={high} showProject={showProject} />
               ) : (
-                <p className="text-sm text-neutral-400">No open urgent or high-priority tasks.</p>
+                <p className="text-sm text-muted">No open urgent or high-priority tasks.</p>
               )}
             </Card>
             <Card title="Due soon" count={soon.length}>
-              {soon.length === 0 && (
-                <p className="text-sm text-neutral-400">Nothing overdue or due in the next 7 days.</p>
-              )}
+              {soon.length === 0 && <p className="text-sm text-muted">Nothing overdue or due in the next 7 days.</p>}
               {overdue.length > 0 && (
                 <>
-                  <h3 className="mb-1 text-xs font-medium text-red-700 dark:text-red-400">
-                    Overdue · {overdue.length}
-                  </h3>
+                  <h3 className="mb-1 text-xs font-medium text-danger-fg">Overdue · {overdue.length}</h3>
                   <TaskRows tasks={overdue} showProject={showProject} />
                 </>
               )}
               {upcoming.length > 0 && (
                 <>
-                  <h3 className={`mb-1 text-xs font-medium text-neutral-500 ${overdue.length > 0 ? "mt-3" : ""}`}>
+                  <h3 className={`mb-1 text-xs font-medium text-muted ${overdue.length > 0 ? "mt-3" : ""}`}>
                     Next 7 days · {upcoming.length}
                   </h3>
                   <TaskRows tasks={upcoming} showProject={showProject} />
@@ -188,13 +185,17 @@ function TaskRows({
 function LegendButton({
   label,
   count,
-  color,
+  dotClass,
+  retired,
   active,
   onClick,
 }: {
   label: string
   count: number
-  color: string
+  /** The status's dot colour (STATUS_STYLE), the same as its slice: a class, not a style attribute. */
+  dotClass: string
+  /** Retired reads as struck through, like its pill. */
+  retired: boolean
   active: boolean
   onClick: () => void
 }) {
@@ -203,18 +204,18 @@ function LegendButton({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-        active ? "bg-neutral-100 font-medium dark:bg-neutral-800" : "hover:bg-neutral-50 dark:hover:bg-neutral-900"
+      className={`flex min-h-11 w-full items-center gap-3 rounded-[10px] px-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        active ? "bg-hover font-medium" : "hover:bg-hover/60"
       }`}
     >
-      <span aria-hidden className="size-2.5 rounded-sm" style={{ background: color }} />
-      <span className="flex-1">{label}</span>
-      <span className="text-neutral-500 tabular-nums">{count}</span>
-      {/* Arrow pointing right, towards the panel. Blue while this status is open. */}
+      <span aria-hidden className={`size-2.5 shrink-0 rounded-full ${dotClass}`} />
+      <span className={`flex-1 ${retired ? "text-muted line-through" : ""}`}>{label}</span>
+      <span className="text-muted tabular-nums">{count}</span>
+      {/* Arrow pointing right, towards the panel. Accent yellow while this status is open. */}
       <svg
         aria-hidden
         viewBox="0 0 16 16"
-        className={`size-3.5 ${active ? "text-blue-600 dark:text-blue-400" : "text-neutral-400"}`}
+        className={`size-3.5 ${active ? "text-accent" : "text-faint"}`}
         fill="none"
         stroke="currentColor"
         strokeWidth="1.6"
@@ -240,19 +241,22 @@ function Card({
   children: React.ReactNode
 }) {
   return (
-    <section className={`min-w-0 rounded-xl p-4 ${plain ? "" : "border border-neutral-200 dark:border-neutral-800"}`}>
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+    <section className={`min-w-0 rounded-2xl px-5 py-5 ${plain ? "" : "border border-line bg-panel"}`}>
+      <h2 className="mb-3 flex items-baseline gap-2 text-[15px] font-medium">
         {title}
-        {count !== undefined && <span className="text-xs font-normal text-neutral-500 tabular-nums">{count}</span>}
+        {count !== undefined && <span className="text-[13px] font-normal text-muted tabular-nums">{count}</span>}
       </h2>
       {children}
     </section>
   )
 }
 
-const RADIUS = 60
+// A thin ring with a wide centre for the total, as on artboard G1 (inner diameter about 76% of the outer).
+const RADIUS = 62
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
-const STROKE = 24
+const STROKE = 16
+/** Gap between two slices, in turns: the page background shows through, like the artboard's 1.5° cut. */
+const SLICE_GAP = 1.5 / 360
 /** The ring that marks the selected slice: just outside the donut, so the slice keeps its shape. */
 const RING_RADIUS = RADIUS + STROKE / 2 + 4
 /** Smallest slice drawn: 6° of the circle, so a single task among many stays visible and clickable. */
@@ -328,8 +332,10 @@ export function StatusPie({
   const total = counts.reduce((n, c) => n + c.count, 0)
   const slices = pieSlices(counts, CIRCUMFERENCE, MIN_SLICE)
   const ring = slices.find(s => s.status === selected)
+  // With more than one slice, each one ends a little early, leaving a gap before the next.
+  const gap = slices.length > 1 ? SLICE_GAP : 0
   const turn = (s: { offset: number; length: number }) =>
-    [s.offset / CIRCUMFERENCE, (s.offset + s.length) / CIRCUMFERENCE] as const
+    [s.offset / CIRCUMFERENCE, (s.offset + s.length) / CIRCUMFERENCE - gap] as const
 
   return (
     <svg viewBox="0 0 160 160" className="size-60 shrink-0" role="img" aria-label={`${total} tasks by status`}>
@@ -367,10 +373,15 @@ export function StatusPie({
           />
         )}
       </g>
-      <text x="80" y="80" textAnchor="middle" className="fill-neutral-900 text-2xl font-semibold dark:fill-neutral-100">
+      <text x="80" y="91" textAnchor="middle" className="fill-ink font-display text-[44px] font-extrabold">
         {total}
       </text>
-      <text x="80" y="96" textAnchor="middle" className="fill-neutral-500 text-[9px]">
+      <text
+        x="80"
+        y="107"
+        textAnchor="middle"
+        className="fill-muted font-mono text-[7.5px] tracking-[0.12em] uppercase"
+      >
         tasks
       </text>
     </svg>
@@ -384,7 +395,7 @@ function CloseButton({ label, onClick }: { label: string; onClick: () => void })
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="rounded-md p-1 text-neutral-500 outline-none hover:bg-neutral-100 hover:text-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+      className="rounded-md p-1.5 text-muted outline-none hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
     >
       <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75">
         <path d="m4 4 8 8M12 4l-8 8" />

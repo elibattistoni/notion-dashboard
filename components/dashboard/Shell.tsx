@@ -20,7 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div id={APP_FRAME_ID} className="flex min-h-screen flex-col md:flex-row">
-        <aside className="shrink-0 border-b border-neutral-200 bg-neutral-50 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-neutral-800 dark:bg-neutral-900/60">
+        <aside className="shrink-0 border-b border-line bg-panel md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0">
           <Sidebar />
         </aside>
         <div className="min-w-0 flex-1">
@@ -45,7 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 export function ShellPlaceholder() {
   return (
     <div className="flex min-h-screen flex-col md:flex-row" aria-busy="true">
-      <aside className="shrink-0 border-b border-neutral-200 bg-neutral-50 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-neutral-800 dark:bg-neutral-900/60">
+      <aside className="shrink-0 border-b border-line bg-panel md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0">
         <div className="flex flex-col gap-6 p-3">
           <p className="px-2.5 pt-1 text-xs font-medium text-neutral-500">Notion Dashboard</p>
           <div aria-hidden className="space-y-2 px-2.5">
@@ -57,8 +57,8 @@ export function ShellPlaceholder() {
       </aside>
       <div className="min-w-0 flex-1">
         <div className="flex justify-end px-6 pt-4 md:px-10">
-          <p className="flex items-center gap-2 text-xs text-neutral-500" role="status">
-            <span aria-hidden className="size-2 animate-pulse rounded-full bg-neutral-400" />
+          <p className="flex items-center gap-2 text-[13px] text-ink-2" role="status">
+            <span aria-hidden className="size-2 animate-pulse rounded-full bg-faint" />
             Loading…
           </p>
         </div>
@@ -87,13 +87,13 @@ function LoadError() {
   return (
     <div
       role="alert"
-      className="mb-6 flex items-start justify-between gap-4 rounded-lg bg-red-50 p-4 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+      className="mb-6 flex items-start justify-between gap-4 rounded-lg border border-danger/30 bg-danger-bg p-4 text-sm text-danger-fg"
     >
       <p>{error}</p>
       <button
         type="button"
         onClick={reload}
-        className="shrink-0 rounded px-2 py-0.5 font-medium outline-none hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-900"
+        className="shrink-0 rounded px-2 py-0.5 font-medium outline-none hover:bg-ground/40 focus-visible:ring-2 focus-visible:ring-danger"
       >
         Try again
       </button>
@@ -101,18 +101,16 @@ function LoadError() {
   )
 }
 
-/** Small-caps label above a group of sidebar links (an Area, or "Projects" while loading). */
-const SECTION_LABEL = "px-2.5 pb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase"
+/** Small mono label above a group of sidebar links (an Area, or "Projects" while loading). */
+const SECTION_LABEL = "px-2.5 pb-1.5 font-mono text-[11px] tracking-[0.08em] text-faint uppercase"
 
 export function Sidebar() {
   const pathname = usePathname()
   const openProject = useSearchParams().get("id")
   const { workspace, status, source } = useData()
   const linkClass = (active: boolean) =>
-    `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-      active
-        ? "bg-neutral-200/70 font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-50"
-        : "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
+    `flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+      active ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
     }`
   const onHome = pathname === HOME
 
@@ -121,7 +119,7 @@ export function Sidebar() {
       <div className="px-2.5 pt-1">
         <p className="text-xs font-medium text-neutral-500">Notion Dashboard</p>
         {source === "demo" && (
-          <p className="mt-0.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+          <p className="mt-2.5 inline-flex rounded-md border border-line-strong px-2 py-0.5 text-[11px] text-ink-2">
             Demo · made-up data
           </p>
         )}
@@ -159,7 +157,7 @@ export function Sidebar() {
                           aria-current={active ? "page" : undefined}
                         >
                           <span className="truncate">{p.name}</span>
-                          <span className="text-xs text-neutral-400 tabular-nums" aria-label={`${open} open tasks`}>
+                          <span className="text-xs text-faint tabular-nums" aria-label={`${open} open tasks`}>
                             {open}
                           </span>
                         </Link>
@@ -177,7 +175,7 @@ export function Sidebar() {
 }
 
 /**
- * When the data was last checked. Green right after a check; amber with the reason and the time of
+ * When the data was last checked. Green right after a check; orange with the reason and the time of
  * the data on screen when the latest check failed (the next check is already scheduled): "Updated
  * just now" next to a failure would read as if the data were fresh.
  *
@@ -203,22 +201,23 @@ export function UpdatedIndicator() {
   if (status === "error") return null
   if (status === "loading" || lastSync === null) {
     return (
-      <p className="flex items-center gap-2 text-xs text-neutral-500" role="status">
-        <span aria-hidden className="size-2 animate-pulse rounded-full bg-neutral-400" />
+      <p className="flex items-center gap-2 text-[13px] text-ink-2" role="status">
+        <span aria-hidden className="size-2 animate-pulse rounded-full bg-faint" />
         {source === "notion" ? "Loading from Notion…" : "Loading demo data…"}
       </p>
     )
   }
   // A load newer than the last tick reads as "just now" right away.
   const label = relativeTime(lastSync, Math.max(now, lastSync))
-  const dot = refreshError ? "bg-amber-500" : label === "just now" ? "bg-green-500" : "bg-neutral-300"
+  // Green, not the accent: yellow next to the orange error state would read as a warning.
+  const dot = refreshError ? "bg-warn" : label === "just now" ? "bg-done" : "bg-faint"
   const announcement = refreshError ? `Couldn't update: ${refreshError}` : recovered ? "Updated again" : ""
   return (
-    <div className="flex items-start gap-2 text-xs text-neutral-500">
-      <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full ${dot}`} />
+    <div className="flex items-start gap-2 text-[13px] text-ink-2">
+      <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${dot}`} />
       {refreshError ? (
         <p data-testid="updated-indicator">
-          <span className="text-amber-700 dark:text-amber-400">Couldn&apos;t update: {refreshError}</span> · Data from{" "}
+          <span className="text-warn-fg">Couldn&apos;t update: {refreshError}</span> · Data from{" "}
           {timeOrDateTime(lastSync, Math.max(now, lastSync))}
         </p>
       ) : (

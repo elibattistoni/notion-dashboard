@@ -117,7 +117,7 @@ describe("Doc links in the demo", () => {
     window.history.replaceState(null, "", `/project/docs/?id=garden${copied.hash}`)
     renderWithData(<DocsList projectId="garden" />)
     const row = await screen.findByText("Project brief")
-    await waitFor(() => expect(row.closest("tr")).toHaveClass("bg-amber-50"))
+    await waitFor(() => expect(row.closest("tr")).toHaveClass("bg-accent-bg"))
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
     // Focus follows, as for a normal anchor: on the doc's name, which Tab alone doesn't reach.
     expect(document.activeElement).toBe(row.closest("[data-doc-name]"))
@@ -131,7 +131,7 @@ describe("Doc links in the demo", () => {
     renderWithData(<DocsList projectId="garden" />)
     expect(await screen.findByText("Project brief")).toBeInTheDocument()
     expect(screen.getByRole("table")).toBeInTheDocument()
-    expect(document.querySelector("tr.bg-amber-50")).toBeNull()
+    expect(document.querySelector("tr.bg-accent-bg")).toBeNull()
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
     window.history.replaceState(null, "", "/")
   })
@@ -199,7 +199,7 @@ describe("Status chart", () => {
     renderWithData(<Dashboard />)
     const slice = await screen.findByTestId("slice-merged")
     fireEvent.click(slice)
-    expect(slice).toHaveAttribute("stroke-width", "24")
+    expect(slice).toHaveAttribute("stroke-width", "16")
     expect(screen.getByTestId("ring-merged")).toBeInTheDocument()
     fireEvent.click(slice)
     expect(screen.queryByTestId("ring-merged")).not.toBeInTheDocument()
@@ -214,8 +214,10 @@ describe("Status chart", () => {
     expect(arcPath(60, 0, 1)).toBe("M 140.000 80.000 A 60 60 0 1 1 20.000 80.000 A 60 60 0 1 1 140.000 80.000")
   })
 
-  it("uses the theme's retired colour for the slice", async () => {
+  it("uses the theme's retired colour for the slice and its legend dot", async () => {
     renderWithData(<Dashboard />)
-    expect(await screen.findByTestId("slice-retired")).toHaveAttribute("stroke", "var(--status-retired)")
+    expect(await screen.findByTestId("slice-retired")).toHaveAttribute("stroke", "var(--color-retired)")
+    const legend = screen.getByRole("button", { name: /retired/ })
+    expect(legend.querySelector(".bg-retired")).toBeInTheDocument()
   })
 })
