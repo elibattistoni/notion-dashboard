@@ -1,6 +1,6 @@
 # notion-dashboard
 
-A local dashboard on top of Notion (Work Hub): projects, tasks, comments and docs, with live updates while Claude Code and Codex sessions change the data.
+**Scorcio** (Italian for "a glimpse"): a local dashboard that works with Notion (Work Hub): projects, tasks, comments and docs, with live updates while Claude Code and Codex sessions change the data. The repo keeps its old name for now; the product isn't called "Notion …", because Notion's brand rules don't allow it in a product name.
 
 - Stack: Next.js (App Router) + TypeScript + Tailwind CSS; route handlers are the local backend.
 - Notion is the only database. The Notion token stays server-side and is read from the macOS Keychain (service `notion-dashboard`), never from `.env` files.
@@ -25,13 +25,21 @@ The views read only through the data layer (`lib/data/source.ts`), so they don't
 
 ## Screenshots
 
-The approved R0.0 prototype, with made-up data: dashboard, a project's task list, and a task window.
+The demo build in the Departures theme, with made-up data: dashboard, a project's task list, and a task window.
 
-![Dashboard: tasks by status, with the "in progress" tasks open next to the chart; High priority and Due soon lists](docs/screenshots/dashboard-light.png)
+![Dashboard: tasks by status as a ring with its legend; High priority and Due soon lists](docs/screenshots/dashboard.png)
 
-![A project's task list, grouped by status, with subtasks drawn as a tree](docs/screenshots/project-list-light.png)
+![A project's task list, grouped by status, with subtasks drawn as a tree](docs/screenshots/project-list.png)
 
-![Task window in dark mode, with the comments panel open](docs/screenshots/task-window-dark.png)
+![Task window with the comments panel open](docs/screenshots/task-window.png)
+
+## Look: the Departures theme
+
+Dark only, graphite black with one soft yellow accent (`#D6BA62`), designed together with the product page (design canvas, artboards G1 and G2). The product page uses the brighter `#FFD21F`; the dashboard uses a softer yellow because it stays open for hours.
+
+- Colours are named tokens in `app/globals.css` (Tailwind `@theme`): components use `bg-panel`, `text-muted`, `ring-accent` and so on, never hex values. Status colours (pill, dot, chart slice) are in `STATUS_STYLE` in `components/dashboard/TaskBits.tsx`. Every text colour is at least 4.5:1 on its background.
+- Fonts: Geist (text), Big Shoulders 800 uppercase (wordmark, titles, the chart's total) and DM Mono (small labels, code). They are self-hosted from `app/fonts/` with `next/font/local`, each with its OFL licence file: the CSP allows fonts from the app's own origin only, and nothing is fetched from Google, at build or at run time.
+- No light theme and no theme switch, so no inline script runs before the first paint: every script carries the CSP nonce.
 
 ## Requirements
 
