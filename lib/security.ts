@@ -1,6 +1,5 @@
 // Host check and security headers for proxy.ts. Plain module (no request APIs) so it can be unit tested.
-import { createHash, randomBytes } from "node:crypto"
-import { THEME_SCRIPT } from "@/lib/theme"
+import { randomBytes } from "node:crypto"
 
 /**
  * The only Host headers the server answers. Same port as the dev and start scripts in package.json.
@@ -11,9 +10,6 @@ export const ALLOWED_HOSTS: readonly string[] = ["127.0.0.1:4310", "localhost:43
 export function isAllowedHost(host: string | null | undefined): boolean {
   return typeof host === "string" && ALLOWED_HOSTS.includes(host.toLowerCase())
 }
-
-/** CSP source for the inline theme script in the root layout. Its text is a constant, so its hash is too. */
-export const THEME_SCRIPT_HASH = `'sha256-${createHash("sha256").update(THEME_SCRIPT).digest("base64")}'`
 
 /** A fresh, unguessable nonce for each request (128 bits). */
 export function createNonce(): string {
@@ -29,7 +25,7 @@ export function createNonce(): string {
 export function buildCsp(nonce: string, dev: boolean): string {
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${THEME_SCRIPT_HASH}${dev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     // A nonce turns 'unsafe-inline' off, so dev uses 'unsafe-inline' alone for the styles HMR injects.
     dev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     // React style={...} props become style attributes, which a nonce can't cover.

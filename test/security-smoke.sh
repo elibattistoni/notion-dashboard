@@ -65,7 +65,7 @@ contains() { grep -qF -- "$2" <<<"$1"; } # <text> <fixed string>
 lacks() { ! contains "$1" "$2"; }
 script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
 
-# Own Host: page with all headers, and every script but the theme script carries this response's nonce.
+# Own Host: page with all headers, and every script carries this response's nonce (no inline script).
 status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
 check "own Host, page: status 200 (got $status)" test "$status" = 200
 csp=$(header content-security-policy "$TMP/own.h")
@@ -77,8 +77,8 @@ check "X-Content-Type-Options: nosniff" test "$(header x-content-type-options "$
 check "Referrer-Policy: no-referrer" test "$(header referrer-policy "$TMP/own.h")" = "no-referrer"
 scripts=$(script_tags "$TMP/own.html" | wc -l | tr -d ' ')
 with_nonce=$(script_tags "$TMP/own.html" | grep -cF "nonce=\"$nonce\"" || true)
-check "$with_nonce of $scripts scripts carry the nonce (the other one is the theme script, allowed by hash)" \
-  test "$scripts" -gt 1 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 1))"
+check "$with_nonce of $scripts scripts carry the nonce" \
+  test "$scripts" -gt 0 -a -n "$nonce" -a "$with_nonce" = "$scripts"
 
 status=$(curl -s -D "$TMP/404.h" -o /dev/null -w "%{http_code}" "$BASE/no-such-page")
 check "own Host, missing page: status 404 (got $status)" test "$status" = 404

@@ -10,7 +10,6 @@ import { relativeTime, timeOrDateTime } from "@/lib/data/format"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
 import { APP_FRAME_ID } from "@/lib/dom"
 import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
-import { ThemeToggle } from "../ThemeToggle"
 import { useData } from "./DataProvider"
 import { Modal } from "./Modal"
 import { Skeleton, SkeletonRows } from "./Skeleton"
@@ -172,9 +171,6 @@ export function Sidebar() {
             ))}
           </div>
         )}
-      </div>
-      <div className="mt-auto px-2.5 pb-1">
-        <ThemeToggle />
       </div>
     </nav>
   )
