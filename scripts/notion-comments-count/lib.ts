@@ -6,6 +6,7 @@ export const LONG = 300; // the chosen threshold: comments longer than this are 
 export type NotionLike = {
   dataSources: { query(args: any): Promise<any> };
   comments: { list(args: any): Promise<any>; delete?(args: any): Promise<any> };
+  blocks?: { children: { list(args: any): Promise<any>; append(args: any): Promise<any> } };
 };
 
 export type TaskRow = { id: string; name: string; status: string; project: string; comments: number[] };
@@ -120,19 +121,101 @@ export const backupToMarkdown = (b: Backup) =>
  * Deletes the comments marked `migrate` in the backup. Before each delete it re-lists the page and checks
  * that the comment still exists with the same text, and that it is not a Status comment. Returns what it did.
  */
-export async function deleteMigrated(n: NotionLike, b: Backup): Promise<{ deleted: string[]; skipped: string[] }> {
+export async function deleteMigrated(
+  n: NotionLike,
+  b: Backup,
+): Promise<{ deleted: string[]; skipped: string[]; notOwned: string[] }> {
   if (!n.comments.delete) throw new Error("this client cannot delete comments");
   const live = await snapshotTask(n, { id: b.pageId, properties: {} });
   const liveText = new Map(live.comments.map((c) => [c.id, c.text]));
   const deleted: string[] = [];
   const skipped: string[] = [];
+  const notOwned: string[] = []; // the integration can only delete comments it created itself
   for (const c of b.comments.filter((x) => x.migrate)) {
     if (c.text.startsWith("Status:") || liveText.get(c.id) !== c.text) {
       skipped.push(c.id); // gone or changed since the backup: leave it
       continue;
     }
-    await n.comments.delete({ comment_id: c.id });
-    deleted.push(c.id);
+    try {
+      await n.comments.delete({ comment_id: c.id });
+      deleted.push(c.id);
+    } catch (e: any) {
+      if (e?.code !== "object_not_found") throw e;
+      notOwned.push(c.id);
+    }
   }
-  return { deleted, skipped };
+  return { deleted, skipped, notOwned };
+}
+
+// ---- writing the approved notes ----
+
+export const NOTES_HEADING = "Where it stands";
+
+/** Inline markdown: **bold**, `code`, {{mention:<page id>|label}}. Text runs are split at 2000 characters. */
+export function inline(text: string): any[] {
+  const out: any[] = [];
+  const re = /\*\*(.+?)\*\*|`([^`]+)`|\{\{mention:([0-9a-f-]{36})\|([^}]*)\}\}/g;
+  const push = (content: string, annotations?: any) => {
+    for (let i = 0; i < content.length; i += 2000)
+      out.push({ type: "text", text: { content: content.slice(i, i + 2000) }, ...(annotations ? { annotations } : {}) });
+  };
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) push(text.slice(last, m.index));
+    if (m[1] !== undefined) push(m[1], { bold: true });
+    else if (m[2] !== undefined) push(m[2], { code: true });
+    else out.push({ type: "mention", mention: { type: "page", page: { id: m[3] } } });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) push(text.slice(last));
+  return out;
+}
+
+/** The block markdown used in the proposal files: `---`, `## `, `- ` and paragraphs. */
+export function toBlocks(body: string): any[] {
+  const blocks: any[] = [];
+  for (const line of body.split("\n")) {
+    if (!line.trim()) continue;
+    if (line.trim() === "---") blocks.push({ type: "divider", divider: {} });
+    else if (line.startsWith("## ")) blocks.push({ type: "heading_2", heading_2: { rich_text: inline(line.slice(3)) } });
+    else if (line.startsWith("- ")) blocks.push({ type: "bulleted_list_item", bulleted_list_item: { rich_text: inline(line.slice(2)) } });
+    else blocks.push({ type: "paragraph", paragraph: { rich_text: inline(line) } });
+  }
+  return blocks;
+}
+
+export type ProposalTask = { pageId: string; title: string; body: string };
+
+export function parseProposal(md: string): ProposalTask[] {
+  return md
+    .split(/^=== /m)
+    .slice(1)
+    .map((chunk) => {
+      const nl = chunk.indexOf("\n");
+      const [pageId, ...title] = chunk.slice(0, nl).split(" | ");
+      return { pageId: pageId.trim(), title: title.join(" | ").trim(), body: chunk.slice(nl + 1).trim() };
+    });
+}
+
+async function pageBlocks(n: NotionLike, pageId: string) {
+  const out: any[] = [];
+  let cursor: string | undefined;
+  do {
+    const res = await n.blocks!.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor });
+    out.push(...res.results);
+    cursor = res.has_more ? (res.next_cursor ?? undefined) : undefined;
+  } while (cursor);
+  return out;
+}
+
+export async function hasNotes(n: NotionLike, pageId: string): Promise<boolean> {
+  const blocks = await pageBlocks(n, pageId);
+  return blocks.some((b) => b.type === "heading_2" && b.heading_2.rich_text.map((t: any) => t.plain_text).join("") === NOTES_HEADING);
+}
+
+/** Appends the notes at the end of the page. Skips a page that already has them. Never edits existing blocks. */
+export async function writeNotes(n: NotionLike, t: ProposalTask): Promise<"written" | "already there"> {
+  if (await hasNotes(n, t.pageId)) return "already there";
+  await n.blocks!.children.append({ block_id: t.pageId, children: toBlocks(t.body) });
+  return "written";
 }

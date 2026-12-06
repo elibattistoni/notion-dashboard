@@ -3,8 +3,11 @@
 //
 //   node migrate.ts backup <dir> <pageId...>   saves every page-level comment of each task to <dir>/<pageId>.json
 //                                              and a readable <pageId>.md (owner-only files); changes nothing in Notion
+//   node migrate.ts write <proposal.md>        appends the approved notes (blocks "=== <pageId> | title") to each page,
+//                                              below a divider; skips a page that already has "Where it stands"
 //   node migrate.ts delete <dir>/<pageId>.json deletes only the comments marked "migrate" in that backup, after
-//                                              checking each still exists with the same text; Status: comments never
+//                                              checking each still exists with the same text, and only if the page has
+//                                              its notes; comments the integration didn't write are left; Status: never
 //
 // Keep <dir> outside any repo: the backups hold real Notion content. The token is read from the
 // macOS Keychain and kept in memory only.
@@ -12,7 +15,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import notionClient from "@notionhq/client";
-import { backupToMarkdown, deleteMigrated, snapshotTask, type Backup } from "./lib.ts";
+import { backupToMarkdown, deleteMigrated, hasNotes, parseProposal, snapshotTask, writeNotes, type Backup } from "./lib.ts";
 const { Client } = notionClient;
 
 const MIN_INTERVAL_MS = 350; // stay under ~3 requests/s
@@ -55,10 +58,17 @@ try {
       writePrivate(join(dir, `${b.pageId}.md`), backupToMarkdown(b));
       console.log(`${b.pageId}: ${b.comments.length} comments, ${b.comments.filter((c) => c.migrate).length} to migrate`);
     }
+  } else if (mode === "write" && rest.length === 1) {
+    const notion = client();
+    for (const t of parseProposal(readFileSync(rest[0], "utf8"))) {
+      console.log(`${t.pageId}: ${await writeNotes(notion, t)}`);
+    }
   } else if (mode === "delete" && rest.length === 1) {
     const b: Backup = JSON.parse(readFileSync(rest[0], "utf8"));
-    const { deleted, skipped } = await deleteMigrated(client(), b);
-    console.log(`${b.pageId}: deleted ${deleted.length}, skipped ${skipped.length}`);
+    const notion = client();
+    if (!(await hasNotes(notion, b.pageId))) throw new Error(`${b.pageId}: no "Where it stands" notes on the page yet, nothing deleted`);
+    const { deleted, skipped, notOwned } = await deleteMigrated(notion, b);
+    console.log(`${b.pageId}: deleted ${deleted.length}, skipped ${skipped.length}, not deletable (written by you): ${notOwned.length}`);
   } else {
     console.error("Usage: node migrate.ts backup <dir> <pageId...> | node migrate.ts delete <backup.json>");
     process.exitCode = 1;

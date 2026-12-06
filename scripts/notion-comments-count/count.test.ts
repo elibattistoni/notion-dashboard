@@ -69,7 +69,7 @@ test("never prints comment text", async () => {
 });
 
 // ---- backup and delete ----
-import { backupToMarkdown, deleteMigrated, snapshotTask } from "./lib.ts";
+import { backupToMarkdown, deleteMigrated, inline, parseProposal, snapshotTask, toBlocks, writeNotes } from "./lib.ts";
 
 function commentsFake(initial: { id: string; text: string }[]) {
   let live = [...initial];
@@ -108,7 +108,7 @@ test("delete removes only migrate comments", async () => {
   const f = commentsFake(sample);
   const b = await snapshotTask(f.n, { id: "p", properties: {} });
   const r = await deleteMigrated(f.n, b);
-  assert.deepEqual(r, { deleted: ["a"], skipped: [] });
+  assert.deepEqual(r, { deleted: ["a"], skipped: [], notOwned: [] });
   assert.deepEqual(f.deleted, ["a"]);
 });
 
@@ -118,6 +118,69 @@ test("delete skips a comment that changed or vanished since the backup, and neve
   f.edit("a", "x".repeat(401));
   b.comments[1].migrate = true; // even a tampered backup must not delete a Status comment
   const r = await deleteMigrated(f.n, b);
-  assert.deepEqual(r, { deleted: [], skipped: ["a", "b"] });
+  assert.deepEqual(r, { deleted: [], skipped: ["a", "b"], notOwned: [] });
   assert.deepEqual(f.deleted, []);
+});
+
+test("a comment the integration doesn't own is reported, not an error, and the rest still go", async () => {
+  const f = commentsFake([...sample, { id: "e", text: "z".repeat(500) }]);
+  const del = f.n.comments.delete!;
+  f.n.comments.delete = async (args: any) => {
+    if (args.comment_id === "a") throw Object.assign(new Error("nope"), { code: "object_not_found" });
+    return del(args);
+  };
+  const b = await snapshotTask(f.n, { id: "p", properties: {} });
+  assert.deepEqual(await deleteMigrated(f.n, b), { deleted: ["e"], skipped: [], notOwned: ["a"] });
+});
+
+test("other delete errors stop the run", async () => {
+  const f = commentsFake(sample);
+  f.n.comments.delete = async () => {
+    throw Object.assign(new Error("rate"), { code: "rate_limited" });
+  };
+  const b = await snapshotTask(f.n, { id: "p", properties: {} });
+  await assert.rejects(deleteMigrated(f.n, b));
+});
+
+// ---- writing notes ----
+
+const ID = "429542b5-bc6e-81c3-819a-f50d238b211f";
+
+test("inline handles bold, code, mentions and splits long text", () => {
+  const parts = inline(`a **b** \`c\` {{mention:${ID}|T080}} ${"x".repeat(2500)}`);
+  assert.deepEqual(parts[1].annotations, { bold: true });
+  assert.deepEqual(parts[3].annotations, { code: true });
+  assert.equal(parts[5].mention.page.id, ID);
+  assert.deepEqual(parts.slice(6).map((p) => p.text.content.length), [2000, 501]);
+});
+
+test("toBlocks maps divider, heading, bullets and paragraphs", () => {
+  const types = toBlocks("---\n\n## Where it stands\n\nText\n\n## Decisions\n\n- one\n- **two** x").map((b) => b.type);
+  assert.deepEqual(types, ["divider", "heading_2", "paragraph", "heading_2", "bulleted_list_item", "bulleted_list_item"]);
+});
+
+test("parseProposal splits on === blocks", () => {
+  const t = parseProposal("intro\n\n=== p1 | Title | with bar\n---\n\n## Where it stands\n\nA\n\n=== p2 | Two\n---\nB\n");
+  assert.deepEqual(t.map((x) => [x.pageId, x.title]), [["p1", "Title | with bar"], ["p2", "Two"]]);
+  assert.ok(t[0].body.startsWith("---") && t[0].body.includes("Where it stands"));
+});
+
+test("writeNotes appends once and skips a page that already has notes", async () => {
+  const appended: any[] = [];
+  let existing: any[] = [{ type: "paragraph", paragraph: { rich_text: [] } }];
+  const n: NotionLike = {
+    dataSources: { async query() { return { results: [], has_more: false }; } },
+    comments: { async list() { return { results: [], has_more: false }; } },
+    blocks: {
+      children: {
+        async list() { return { results: existing, has_more: false }; },
+        async append(args: any) { appended.push(args); existing = [...existing, ...args.children.map((c: any) => ({ ...c, heading_2: c.heading_2 && { rich_text: c.heading_2.rich_text.map((t: any) => ({ plain_text: t.text.content })) } }))]; return {}; },
+      },
+    },
+  };
+  const t = { pageId: "p", title: "T", body: "---\n\n## Where it stands\n\nDone." };
+  assert.equal(await writeNotes(n, t), "written");
+  assert.equal(await writeNotes(n, t), "already there");
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].block_id, "p");
 });
