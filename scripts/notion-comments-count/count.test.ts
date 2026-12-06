@@ -67,3 +67,57 @@ test("never prints comment text", async () => {
   const { n } = fake({ t1: [["secret words here"]] });
   assert.ok(!summarize(await collect(n, "tasks", "projects")).join("\n").includes("secret"));
 });
+
+// ---- backup and delete ----
+import { backupToMarkdown, deleteMigrated, snapshotTask } from "./lib.ts";
+
+function commentsFake(initial: { id: string; text: string }[]) {
+  let live = [...initial];
+  const deleted: string[] = [];
+  const n: NotionLike = {
+    dataSources: { async query() { return { results: [], has_more: false }; } },
+    comments: {
+      async list() {
+        return { results: live.map((c) => ({ id: c.id, created_time: "2026-01-01T00:00:00Z", rich_text: rt(c.text) })), has_more: false };
+      },
+      async delete({ comment_id }) {
+        deleted.push(comment_id);
+        live = live.filter((c) => c.id !== comment_id);
+        return {};
+      },
+    },
+  };
+  return { n, deleted, edit: (id: string, text: string) => (live = live.map((c) => (c.id === id ? { ...c, text } : c))) };
+}
+
+const sample = [
+  { id: "a", text: "x".repeat(400) },
+  { id: "b", text: "Status: todo → done · 6 Dec 2026, 10:00 CET" },
+  { id: "c", text: "short event" },
+  { id: "d", text: "Status: " + "y".repeat(500) },
+];
+
+test("snapshot marks only long non-Status comments for migration", async () => {
+  const { n } = commentsFake(sample);
+  const b = await snapshotTask(n, { id: "p", properties: {} });
+  assert.deepEqual(b.comments.map((c) => [c.id, c.migrate]), [["a", true], ["b", false], ["c", false], ["d", false]]);
+  assert.ok(backupToMarkdown(b).includes("to migrate"));
+});
+
+test("delete removes only migrate comments", async () => {
+  const f = commentsFake(sample);
+  const b = await snapshotTask(f.n, { id: "p", properties: {} });
+  const r = await deleteMigrated(f.n, b);
+  assert.deepEqual(r, { deleted: ["a"], skipped: [] });
+  assert.deepEqual(f.deleted, ["a"]);
+});
+
+test("delete skips a comment that changed or vanished since the backup, and never touches Status", async () => {
+  const f = commentsFake(sample);
+  const b = await snapshotTask(f.n, { id: "p", properties: {} });
+  f.edit("a", "x".repeat(401));
+  b.comments[1].migrate = true; // even a tampered backup must not delete a Status comment
+  const r = await deleteMigrated(f.n, b);
+  assert.deepEqual(r, { deleted: [], skipped: ["a", "b"] });
+  assert.deepEqual(f.deleted, []);
+});

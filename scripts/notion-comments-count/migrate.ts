@@ -1,0 +1,70 @@
+// Backup and delete step of the comment migration (the condensed notes are written separately).
+// Node >= 22.18.
+//
+//   node migrate.ts backup <dir> <pageId...>   saves every page-level comment of each task to <dir>/<pageId>.json
+//                                              and a readable <pageId>.md (owner-only files); changes nothing in Notion
+//   node migrate.ts delete <dir>/<pageId>.json deletes only the comments marked "migrate" in that backup, after
+//                                              checking each still exists with the same text; Status: comments never
+//
+// Keep <dir> outside any repo: the backups hold real Notion content. The token is read from the
+// macOS Keychain and kept in memory only.
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import notionClient from "@notionhq/client";
+import { backupToMarkdown, deleteMigrated, snapshotTask, type Backup } from "./lib.ts";
+const { Client } = notionClient;
+
+const MIN_INTERVAL_MS = 350; // stay under ~3 requests/s
+let lastCall = 0;
+let callCount = 0;
+const throttledFetch: typeof fetch = async (input, init) => {
+  const wait = lastCall + MIN_INTERVAL_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastCall = Date.now();
+  callCount++;
+  return fetch(input, init);
+};
+
+function client() {
+  const token = execFileSync(
+    "security",
+    ["find-generic-password", "-s", "scorcio", "-a", process.env.USER ?? "", "-w"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  ).trim();
+  return new Client({ auth: token, notionVersion: "2026-03-11", fetch: throttledFetch });
+}
+
+function writePrivate(path: string, data: string) {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, data, { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
+const [mode, ...rest] = process.argv.slice(2);
+try {
+  if (mode === "backup" && rest.length >= 2) {
+    const [dir, ...ids] = rest;
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+    const notion = client();
+    for (const id of ids) {
+      const page: any = await notion.pages.retrieve({ page_id: id });
+      const b = await snapshotTask(notion, page);
+      writePrivate(join(dir, `${b.pageId}.json`), JSON.stringify(b, null, 2));
+      writePrivate(join(dir, `${b.pageId}.md`), backupToMarkdown(b));
+      console.log(`${b.pageId}: ${b.comments.length} comments, ${b.comments.filter((c) => c.migrate).length} to migrate`);
+    }
+  } else if (mode === "delete" && rest.length === 1) {
+    const b: Backup = JSON.parse(readFileSync(rest[0], "utf8"));
+    const { deleted, skipped } = await deleteMigrated(client(), b);
+    console.log(`${b.pageId}: deleted ${deleted.length}, skipped ${skipped.length}`);
+  } else {
+    console.error("Usage: node migrate.ts backup <dir> <pageId...> | node migrate.ts delete <backup.json>");
+    process.exitCode = 1;
+  }
+  console.log(`API calls: ${callCount}`);
+} catch (e: any) {
+  console.error(`Error: ${e.code ?? ""} ${e.status ?? ""} ${e.message} (API calls so far: ${callCount})`);
+  process.exitCode = 1;
+}
