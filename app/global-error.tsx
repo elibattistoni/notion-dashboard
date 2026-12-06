@@ -12,7 +12,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
   useStoredTheme()
   return (
     <RootDocument>
-      <title>Something went wrong · Notion Dashboard</title>
+      <title>Something went wrong · Scorcio</title>
       <ErrorView error={error} retry={retry} />
     </RootDocument>
   )

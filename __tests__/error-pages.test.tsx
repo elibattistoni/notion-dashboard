@@ -41,8 +41,9 @@ describe("app/error.tsx", () => {
 describe("app/global-error.tsx", () => {
   it("renders its own document with a title and no inline styles", () => {
     const html = renderToStaticMarkup(<GlobalError error={serverError} retry={() => {}} />)
-    expect(html).toMatch(/^<html lang="en">/)
-    expect(html).toContain("<title>Something went wrong · Notion Dashboard</title>")
+    // The class sets Sora's CSS variable (next/font; "variable" is Jest's stand-in for the generated name).
+    expect(html).toMatch(/^<html lang="en" class="[^"]+">/)
+    expect(html).toContain("<title>Something went wrong · Scorcio</title>")
     expect(html).toContain("Error 1234567890")
     expect(html).not.toMatch(/\sstyle=/)
     expect(html).not.toContain("<style")

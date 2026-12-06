@@ -4,43 +4,48 @@ import { formatDay, relativeDay } from "@/lib/data/format"
 import { isOpen, isOverdue } from "@/lib/data/tasks"
 import type { ChecklistProgress as Progress, DocType, Priority, Release, Status, Task } from "@/lib/data/types"
 
+/**
+ * Colours of each status (CSS variables in app/globals.css, one value per theme). `dot` is the dot in
+ * the pill and the legend square; `chart` the slice. Retired is an empty grey ring, and a light grey
+ * slice. Written out in full so Tailwind finds every class.
+ */
 export const STATUS_STYLE: Record<Status, { pill: string; dot: string; chart: string }> = {
   todo: {
-    pill: "bg-neutral-100 text-neutral-700 ring-neutral-300 dark:bg-neutral-800 dark:text-neutral-200 dark:ring-neutral-600",
-    dot: "bg-neutral-400",
-    chart: "#a3a3a3",
+    pill: "bg-(--st-todo-bg) text-(--st-todo-fg) ring-(--st-todo-line)",
+    dot: "bg-(--st-todo-dot)",
+    chart: "var(--st-todo-dot)",
   },
   "in progress": {
-    pill: "bg-blue-50 text-blue-800 ring-blue-200 dark:bg-blue-950 dark:text-blue-200 dark:ring-blue-800",
-    dot: "bg-blue-500",
-    chart: "#3b82f6",
+    pill: "bg-(--st-progress-bg) text-(--st-progress-fg) ring-(--st-progress-line)",
+    dot: "bg-(--st-progress-dot)",
+    chart: "var(--st-progress-dot)",
   },
   done: {
-    pill: "bg-green-50 text-green-800 ring-green-200 dark:bg-green-950 dark:text-green-200 dark:ring-green-800",
-    dot: "bg-green-500",
-    chart: "#22c55e",
+    pill: "bg-(--st-done-bg) text-(--st-done-fg) ring-(--st-done-line)",
+    dot: "bg-(--st-done-dot)",
+    chart: "var(--st-done-dot)",
   },
   merged: {
-    pill: "bg-violet-50 text-violet-800 ring-violet-200 dark:bg-violet-950 dark:text-violet-200 dark:ring-violet-800",
-    dot: "bg-violet-500",
-    chart: "#8b5cf6",
+    pill: "bg-(--st-merged-bg) text-(--st-merged-fg) ring-(--st-merged-line)",
+    dot: "bg-(--st-merged-dot)",
+    chart: "var(--st-merged-dot)",
   },
   released: {
-    pill: "bg-teal-50 text-teal-800 ring-teal-200 dark:bg-teal-950 dark:text-teal-200 dark:ring-teal-800",
-    dot: "bg-teal-500",
-    chart: "#14b8a6",
+    pill: "bg-(--st-released-bg) text-(--st-released-fg) ring-(--st-released-line)",
+    dot: "bg-(--st-released-dot)",
+    chart: "var(--st-released-dot)",
   },
   retired: {
-    pill: "bg-white text-neutral-500 ring-neutral-200 line-through dark:bg-neutral-900 dark:text-neutral-400 dark:ring-neutral-700",
-    dot: "bg-(--status-retired)",
-    chart: "var(--status-retired)",
+    pill: "bg-(--st-retired-bg) text-(--st-retired-fg) ring-(--st-retired-line)",
+    dot: "inset-ring-[1.5px] inset-ring-(--st-retired-dot)",
+    chart: "var(--st-retired-chart)",
   },
 }
 
 export function StatusPill({ status }: { status: Status }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset ${STATUS_STYLE[status].pill}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-[3px] text-xs font-medium whitespace-nowrap ring-1 ring-inset ${STATUS_STYLE[status].pill}`}
     >
       <span aria-hidden className={`size-1.5 rounded-full ${STATUS_STYLE[status].dot}`} />
       {status}
@@ -49,10 +54,10 @@ export function StatusPill({ status }: { status: Status }) {
 }
 
 const PRIORITY_COLOR: Record<Priority, string> = {
-  urgent: "text-red-600 dark:text-red-400",
-  high: "text-orange-500 dark:text-orange-400",
-  normal: "text-sky-500 dark:text-sky-400",
-  low: "text-neutral-400 dark:text-neutral-500",
+  urgent: "text-(--urgent)",
+  high: "text-(--high)",
+  normal: "text-(--normal)",
+  low: "text-neutral-400 dark:text-neutral-500", // an icon, kept light: low matters least
 }
 
 export function PriorityFlag({ priority, showLabel = false }: { priority: Priority | null; showLabel?: boolean }) {
@@ -74,6 +79,11 @@ export function PriorityFlag({ priority, showLabel = false }: { priority: Priori
   )
 }
 
+/** A small chip: due date, checklist, Blocked, Blocking. 3px above and below, like the pills. */
+const CHIP = "inline-flex items-center gap-1 rounded-md px-[7px] py-[3px] text-xs"
+/** The 1px outline of the checklist and due-date chips. */
+const OUTLINED = "ring-1 ring-(--outline-line) ring-inset"
+
 export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; today: string }) {
   if (!task.due) return null
   const overdue = isOverdue(task, today)
@@ -81,12 +91,12 @@ export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; t
   const dueToday = isOpen(task) && task.due === today
   return (
     <span
-      className={`inline-flex items-center gap-1 text-xs whitespace-nowrap ${
+      className={`${CHIP} whitespace-nowrap ${
         overdue
-          ? "rounded bg-red-50 px-1.5 py-0.5 font-medium text-red-700 dark:bg-red-950 dark:text-red-300"
+          ? "bg-(--danger-bg) font-medium text-(--danger-fg)"
           : dueToday
-            ? "font-medium text-amber-700 dark:text-amber-300"
-            : "text-neutral-500 dark:text-neutral-400"
+            ? `${OUTLINED} font-medium text-(--blocking-fg)`
+            : `${OUTLINED} text-(--outline-fg)`
       }`}
       title={`Due ${relativeDay(task.due, today)}`}
     >
@@ -105,7 +115,7 @@ export function ChecklistProgress({ progress }: { progress: Progress | null }) {
   const complete = progress.done === progress.total
   return (
     <span
-      className={`inline-flex items-center gap-1 text-xs tabular-nums ${complete ? "text-green-700 dark:text-green-400" : "text-neutral-500 dark:text-neutral-400"}`}
+      className={`${CHIP} ${OUTLINED} tabular-nums ${complete ? "text-(--st-done-fg)" : "text-(--outline-fg)"}`}
       title={`Checklist: ${progress.done} of ${progress.total} done`}
     >
       <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -119,8 +129,8 @@ export function ChecklistProgress({ progress }: { progress: Progress | null }) {
 }
 
 /**
- * Red "blocked" when a task it depends on is still open; grey "Blocked?" when none of the known
- * blockers is open but Notion returned only part of the list; amber "blocking N" (N+ when partial).
+ * Red "Blocked" chip when a task it depends on is still open; grey "Blocked?" when none of the known
+ * blockers is open but Notion returned only part of the list; amber "Blocking N" chip (N+ when partial).
  */
 export function DependencyBadge({
   blockedByOpen,
@@ -138,7 +148,7 @@ export function DependencyBadge({
     <>
       {blockedByOpen === 0 && blockedByPartial && (
         <span
-          className="inline-flex items-center gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+          className={`${CHIP} bg-(--tag-bg) font-medium text-(--tag-fg)`}
           title="Notion returned only part of the blockers: this task may still be blocked"
         >
           Blocked?
@@ -146,7 +156,7 @@ export function DependencyBadge({
       )}
       {blockedByOpen > 0 && (
         <span
-          className="inline-flex items-center gap-1 rounded bg-red-50 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-950 dark:text-red-300"
+          className={`${CHIP} bg-(--danger-bg) font-medium text-(--danger-fg)`}
           title={`Blocked by ${blockedByOpen} open task${blockedByOpen === 1 ? "" : "s"}`}
         >
           <svg
@@ -165,7 +175,7 @@ export function DependencyBadge({
       )}
       {blockingCount > 0 && (
         <span
-          className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400"
+          className={`${CHIP} bg-(--blocking-bg) font-medium text-(--blocking-fg)`}
           title={`Blocking ${blockingLabel} task${blockingCount === 1 && !blockingPartial ? "" : "s"}`}
         >
           <svg
@@ -193,7 +203,7 @@ export function ReleaseChip({ release, fixedWidth = true }: { release: Release |
   if (!release) return fixedWidth ? <span aria-hidden className="inline-block w-11" /> : null
   return (
     <span
-      className={`inline-block rounded border border-neutral-200 py-0.5 text-center text-[11px] text-neutral-600 tabular-nums dark:border-neutral-700 dark:text-neutral-300 ${fixedWidth ? "w-11" : "px-1.5"}`}
+      className={`inline-block rounded border border-(--outline-line) py-[3px] text-center text-[11px] text-(--outline-fg) tabular-nums ${fixedWidth ? "w-11" : "px-1.5"}`}
       title={`Release ${release}`}
     >
       <span className="sr-only">Release </span>
@@ -203,17 +213,13 @@ export function ReleaseChip({ release, fixedWidth = true }: { release: Release |
 }
 
 export function TagChip({ tag }: { tag: string }) {
-  return (
-    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-      #{tag}
-    </span>
-  )
+  return <span className="rounded bg-(--tag-bg) px-1.5 py-[3px] text-xs text-(--tag-fg)">#{tag}</span>
 }
 
 export function DocTypeChip({ type }: { type: DocType | null }) {
   if (!type) return null
   return (
-    <span className="shrink-0 rounded-full border border-neutral-200 px-2 py-0.5 text-[11px] text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
+    <span className="shrink-0 rounded-full border border-(--outline-line) px-2 py-[3px] text-[11px] text-(--outline-fg)">
       {type}
     </span>
   )
@@ -222,14 +228,14 @@ export function DocTypeChip({ type }: { type: DocType | null }) {
 export function TypeIcon({ type }: { type: Task["type"] }) {
   if (type === "task") return null
   return type === "bug" ? (
-    <span className="text-xs text-red-600 dark:text-red-400" title="Bug">
+    <span className="text-xs text-(--bug)" title="Bug">
       <svg aria-hidden viewBox="0 0 16 16" className="inline size-3.5" fill="currentColor">
         <path d="M8 3a3 3 0 0 1 3 3v.5h1.25a.75.75 0 0 1 0 1.5H11v1h1.25a.75.75 0 0 1 0 1.5H11A3 3 0 0 1 5 10.5H3.75a.75.75 0 0 1 0-1.5H5V8H3.75a.75.75 0 0 1 0-1.5H5V6a3 3 0 0 1 3-3Z" />
       </svg>
       <span className="sr-only">Bug</span>
     </span>
   ) : (
-    <span className="text-xs text-violet-600 dark:text-violet-400" title="Milestone">
+    <span className="text-xs text-(--milestone)" title="Milestone">
       <svg aria-hidden viewBox="0 0 16 16" className="inline size-3.5" fill="currentColor">
         <path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" />
       </svg>
