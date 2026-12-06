@@ -5,6 +5,8 @@
 //                                              and a readable <pageId>.md (owner-only files); changes nothing in Notion
 //   node migrate.ts write <proposal.md>        appends the approved notes (blocks "=== <pageId> | title") to each page,
 //                                              below a divider; skips a page that already has "Where it stands"
+//   node migrate.ts leftovers <dir>           writes <dir>/still-in-notion.md: migrated comments still in Notion, with
+//                                              task link, date, how each starts and a link to it (delete by hand)
 //   node migrate.ts delete <dir>/<pageId>.json deletes only the comments marked "migrate" in that backup, after
 //                                              checking each still exists with the same text, and only if the page has
 //                                              its notes; comments the integration didn't write are left; Status: never
@@ -12,10 +14,10 @@
 // Keep <dir> outside any repo: the backups hold real Notion content. The token is read from the
 // macOS Keychain and kept in memory only.
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import notionClient from "@notionhq/client";
-import { backupToMarkdown, deleteMigrated, hasNotes, parseProposal, snapshotTask, writeNotes, type Backup } from "./lib.ts";
+import { backupToMarkdown, deleteMigrated, hasNotes, leftovers, parseProposal, snapshotTask, writeNotes, type Backup } from "./lib.ts";
 const { Client } = notionClient;
 
 const MIN_INTERVAL_MS = 350; // stay under ~3 requests/s
@@ -63,6 +65,22 @@ try {
     for (const t of parseProposal(readFileSync(rest[0], "utf8"))) {
       console.log(`${t.pageId}: ${await writeNotes(notion, t)}`);
     }
+  } else if (mode === "leftovers" && rest.length === 1) {
+    // Writes <dir>/still-in-notion.md: migrated comments that are still in Notion (to delete by hand).
+    const dir = rest[0];
+    const notion = client();
+    const out = ["# Migrated comments still in Notion", "", `Made ${new Date().toISOString()}. Full texts are in the <pageId>.md files of this folder.`, ""];
+    let total = 0;
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
+      const b: Backup = JSON.parse(readFileSync(join(dir, f), "utf8"));
+      if (!(await hasNotes(notion, b.pageId))) continue; // notes not written yet: not a leftover
+      const lines = await leftovers(notion, b);
+      if (!lines.length) continue;
+      total += lines.length;
+      out.push(`## ${b.name}`, `[task](https://app.notion.com/p/${b.pageId.replace(/-/g, "")}) · backup: ${b.pageId}.md`, "", ...lines, "");
+    }
+    writePrivate(join(dir, "still-in-notion.md"), out.join("\n"));
+    console.log(`${total} migrated comments still in Notion, listed in ${join(dir, "still-in-notion.md")}`);
   } else if (mode === "delete" && rest.length === 1) {
     const b: Backup = JSON.parse(readFileSync(rest[0], "utf8"));
     const notion = client();

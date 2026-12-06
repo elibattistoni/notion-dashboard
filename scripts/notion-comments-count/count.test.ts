@@ -69,7 +69,7 @@ test("never prints comment text", async () => {
 });
 
 // ---- backup and delete ----
-import { backupToMarkdown, deleteMigrated, inline, parseProposal, snapshotTask, toBlocks, writeNotes } from "./lib.ts";
+import { backupToMarkdown, deleteMigrated, inline, leftovers, parseProposal, snapshotTask, toBlocks, writeNotes } from "./lib.ts";
 
 function commentsFake(initial: { id: string; text: string }[]) {
   let live = [...initial];
@@ -183,4 +183,15 @@ test("writeNotes appends once and skips a page that already has notes", async ()
   assert.equal(await writeNotes(n, t), "already there");
   assert.equal(appended.length, 1);
   assert.equal(appended[0].block_id, "p");
+});
+
+test("leftovers lists migrated comments still in Notion, not deleted or edited ones", async () => {
+  const f = commentsFake([...sample, { id: "e", text: "z".repeat(500) }, { id: "g", text: "w".repeat(450) }]);
+  const b = await snapshotTask(f.n, { id: "42c542b5-bc6e-81e4-9c24-e79443998419", properties: {} });
+  await f.n.comments.delete!({ comment_id: "e" }); // gone
+  f.edit("g", "w".repeat(451)); // edited since the backup
+  const lines = await leftovers(f.n, b);
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].includes("2026-01-01") && lines[0].includes("400 chars") && lines[0].includes("xxxxxxxx"));
+  assert.ok(lines[0].includes("https://app.notion.com/p/42c542b5bc6e81e49c24e79443998419"));
 });

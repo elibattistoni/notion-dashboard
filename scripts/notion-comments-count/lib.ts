@@ -219,3 +219,30 @@ export async function writeNotes(n: NotionLike, t: ProposalTask): Promise<"writt
   await n.blocks!.children.append({ block_id: t.pageId, children: toBlocks(t.body) });
   return "written";
 }
+
+// ---- list of migrated comments that are still in Notion ----
+
+const pageUrl = (id: string) => `https://app.notion.com/p/${id.replace(/-/g, "")}`;
+
+/**
+ * For one backup: the "migrate" comments that still exist in Notion with the same text, as markdown lines
+ * (task link, date, how the comment starts, length, a link to the comment). The full text stays in the backup.
+ */
+export async function leftovers(n: NotionLike, b: Backup, startChars = 90): Promise<string[]> {
+  const live = new Map<string, any>();
+  let cursor: string | undefined;
+  do {
+    const res = await n.comments.list({ block_id: b.pageId, page_size: 100, start_cursor: cursor });
+    for (const c of res.results) live.set(c.id, c);
+    cursor = res.has_more ? (res.next_cursor ?? undefined) : undefined;
+  } while (cursor);
+  const lines: string[] = [];
+  for (const c of b.comments.filter((x) => x.migrate)) {
+    const l = live.get(c.id);
+    if (!l || plain(l.rich_text) !== c.text) continue;
+    const start = c.text.replace(/\s+/g, " ").slice(0, startChars);
+    const link = l.discussion_id ? `${pageUrl(b.pageId)}?d=${String(l.discussion_id).replace(/-/g, "")}` : pageUrl(b.pageId);
+    lines.push(`- ${c.created.slice(0, 10)} · ${c.text.length} chars · "${start}…" · [open comment](${link})`);
+  }
+  return lines;
+}
