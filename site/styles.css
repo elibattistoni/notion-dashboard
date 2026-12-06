@@ -832,6 +832,19 @@ ol {
   font-size: 14px;
   color: var(--muted);
 }
+/* Underlined at rest: the link colour alone is too close to the grey text around it. */
+.footer-inner a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.footer-inner > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+}
 
 /* --- 404 --- */
 
