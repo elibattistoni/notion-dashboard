@@ -246,3 +246,16 @@ export async function leftovers(n: NotionLike, b: Backup, startChars = 90): Prom
   }
   return lines;
 }
+
+// ---- choosing the next batch ----
+
+export const STATUS_ORDER = ["todo", "merged", "done", "released", "retired", "in progress"];
+
+/** Tasks with a comment over LONG, minus the ones already backed up, in the agreed order, first n. */
+export function pickBatch(rows: TaskRow[], alreadyBackedUp: Set<string>, n: number): TaskRow[] {
+  const rank = (s: string) => (STATUS_ORDER.includes(s) ? STATUS_ORDER.indexOf(s) : STATUS_ORDER.length);
+  return rows
+    .filter((r) => r.comments.some((l) => l > LONG) && !alreadyBackedUp.has(r.id))
+    .sort((a, b) => rank(a.status) - rank(b.status) || a.project.localeCompare(b.project) || a.name.localeCompare(b.name))
+    .slice(0, n);
+}

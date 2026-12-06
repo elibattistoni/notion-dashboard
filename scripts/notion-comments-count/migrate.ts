@@ -5,6 +5,8 @@
 //                                              and a readable <pageId>.md (owner-only files); changes nothing in Notion
 //   node migrate.ts write <proposal.md>        appends the approved notes (blocks "=== <pageId> | title") to each page,
 //                                              below a divider; skips a page that already has "Where it stands"
+//   node migrate.ts select <dir> <n>          the next n tasks to migrate: long comments, no backup in <dir> yet, in the
+//                                              agreed order (todo, merged, done, released, retired, in progress)
 //   node migrate.ts leftovers <dir>           writes <dir>/still-in-notion.md: migrated comments still in Notion, with
 //                                              task link, date, how each starts and a link to it (delete by hand)
 //   node migrate.ts delete <dir>/<pageId>.json deletes only the comments marked "migrate" in that backup, after
@@ -17,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import notionClient from "@notionhq/client";
-import { backupToMarkdown, deleteMigrated, hasNotes, leftovers, parseProposal, snapshotTask, writeNotes, type Backup } from "./lib.ts";
+import { backupToMarkdown, collect, deleteMigrated, hasNotes, leftovers, pickBatch, parseProposal, snapshotTask, writeNotes, type Backup } from "./lib.ts";
 const { Client } = notionClient;
 
 const MIN_INTERVAL_MS = 350; // stay under ~3 requests/s
@@ -64,6 +66,17 @@ try {
     const notion = client();
     for (const t of parseProposal(readFileSync(rest[0], "utf8"))) {
       console.log(`${t.pageId}: ${await writeNotes(notion, t)}`);
+    }
+  } else if (mode === "select" && rest.length === 2) {
+    // Next batch: tasks with long comments that have no backup yet, in the agreed order. Prints id | status | project | name.
+    const [dir, count] = rest;
+    const backedUp = new Set(readdirSync(dir).filter((x) => x.endsWith(".json")).map((x) => x.replace(/\.json$/, "")));
+    const rows = await collect(client(), "425542b5-bc6e-8186-a312-000b31c26489", "425542b5-bc6e-81a0-8656-000b3f3bb4e5");
+    const left = pickBatch(rows, backedUp, Number.MAX_SAFE_INTEGER);
+    console.log(`tasks with long comments and no backup yet: ${left.length}`);
+    for (const r of left.slice(0, Number(count))) {
+      const long = r.comments.filter((l) => l > 300);
+      console.log(`${r.id} | ${r.status} | ${r.project} | ${r.name} | ${long.length} long, ${r.comments.reduce((a, b) => a + b, 0)} chars`);
     }
   } else if (mode === "leftovers" && rest.length === 1) {
     // Writes <dir>/still-in-notion.md: migrated comments that are still in Notion (to delete by hand).

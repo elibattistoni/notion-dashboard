@@ -69,7 +69,7 @@ test("never prints comment text", async () => {
 });
 
 // ---- backup and delete ----
-import { backupToMarkdown, deleteMigrated, inline, leftovers, parseProposal, snapshotTask, toBlocks, writeNotes } from "./lib.ts";
+import { backupToMarkdown, deleteMigrated, inline, leftovers, pickBatch, parseProposal, snapshotTask, toBlocks, writeNotes } from "./lib.ts";
 
 function commentsFake(initial: { id: string; text: string }[]) {
   let live = [...initial];
@@ -194,4 +194,19 @@ test("leftovers lists migrated comments still in Notion, not deleted or edited o
   assert.equal(lines.length, 1);
   assert.ok(lines[0].includes("2026-01-01") && lines[0].includes("400 chars") && lines[0].includes("xxxxxxxx"));
   assert.ok(lines[0].includes("https://app.notion.com/p/42c542b5bc6e81e49c24e79443998419"));
+});
+
+test("pickBatch orders by status then project and skips backed-up tasks and tasks without long comments", () => {
+  const row = (id: string, status: string, project: string, long = true) => ({ id, name: id, status, project, comments: [long ? 400 : 100] });
+  const rows = [
+    row("a", "in progress", "X"),
+    row("b", "merged", "B"),
+    row("c", "todo", "Z"),
+    row("d", "merged", "A"),
+    row("e", "done", "A"),
+    row("f", "merged", "A", false),
+    row("g", "merged", "A"),
+  ];
+  assert.deepEqual(pickBatch(rows, new Set(["g"]), 10).map((r) => r.id), ["c", "d", "b", "e", "a"]);
+  assert.equal(pickBatch(rows, new Set(), 2).length, 2);
 });
