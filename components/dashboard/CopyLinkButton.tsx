@@ -76,12 +76,12 @@ export function CopyLinkButton({
         }}
         aria-label={label}
         title={tooltip}
-        className={`rounded-md p-1.5 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 ${
+        className={`rounded-md p-1.5 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-blue-500 ${
           state.kind === "copied"
             ? "text-green-600 dark:text-green-400"
             : state.kind === "failed"
               ? "text-red-600 dark:text-red-400"
-              : "text-neutral-500"
+              : "text-muted"
         }`}
       >
         <svg

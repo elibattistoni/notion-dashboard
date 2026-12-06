@@ -4,6 +4,7 @@
 // tasks in the panel next to it), "High priority" and "Due soon" (overdue + next 7 days).
 
 import { useState } from "react"
+import { CARD_TITLE, PAGE_TITLE } from "@/components/typography"
 import { dueSoon, highPriority, isOverdue, statusCounts } from "@/lib/data/tasks"
 import type { Status, Task } from "@/lib/data/types"
 import { useData } from "./DataProvider"
@@ -42,7 +43,7 @@ export function Dashboard() {
   return (
     <div>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        <h1 className={PAGE_TITLE}>Dashboard</h1>
         <label className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
           Project
           <Select value={projectId} onChange={e => changeProject(e.target.value)}>
@@ -96,7 +97,7 @@ export function Dashboard() {
                       <LegendButton
                         label={status}
                         count={count}
-                        color={STATUS_STYLE[status].chart}
+                        status={status}
                         active={selectedStatus === status}
                         onClick={() => setSelected(status === selectedStatus ? null : status)}
                       />
@@ -107,13 +108,13 @@ export function Dashboard() {
               <div className="h-60 w-full max-w-3xl min-w-0 flex-1 basis-[28rem]">
                 {selectedStatus && (
                   <section
-                    className="flex h-full flex-col rounded-lg border border-neutral-200 dark:border-neutral-800"
+                    className="flex h-full flex-col rounded-lg border border-line bg-card"
                     aria-label={`Tasks with status ${selectedStatus}`}
                   >
-                    <div className="flex shrink-0 items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
+                    <div className="flex shrink-0 items-center justify-between border-b border-line-soft px-3 py-2">
                       <p className="flex items-center gap-2 text-sm">
                         <StatusPill status={selectedStatus} />
-                        <span className="text-neutral-500">
+                        <span className="text-muted">
                           {sliceTasks.length} task{sliceTasks.length === 1 ? "" : "s"}
                         </span>
                       </p>
@@ -133,24 +134,20 @@ export function Dashboard() {
               {high.length > 0 ? (
                 <TaskRows tasks={high} showProject={showProject} />
               ) : (
-                <p className="text-sm text-neutral-400">No open urgent or high-priority tasks.</p>
+                <p className="text-sm text-muted">No open urgent or high-priority tasks.</p>
               )}
             </Card>
             <Card title="Due soon" count={soon.length}>
-              {soon.length === 0 && (
-                <p className="text-sm text-neutral-400">Nothing overdue or due in the next 7 days.</p>
-              )}
+              {soon.length === 0 && <p className="text-sm text-muted">Nothing overdue or due in the next 7 days.</p>}
               {overdue.length > 0 && (
                 <>
-                  <h3 className="mb-1 text-xs font-medium text-red-700 dark:text-red-400">
-                    Overdue · {overdue.length}
-                  </h3>
+                  <h3 className="mb-1 text-xs font-medium text-(--danger-fg)">Overdue · {overdue.length}</h3>
                   <TaskRows tasks={overdue} showProject={showProject} />
                 </>
               )}
               {upcoming.length > 0 && (
                 <>
-                  <h3 className={`mb-1 text-xs font-medium text-neutral-500 ${overdue.length > 0 ? "mt-3" : ""}`}>
+                  <h3 className={`mb-1 text-xs font-medium text-muted ${overdue.length > 0 ? "mt-3" : ""}`}>
                     Next 7 days · {upcoming.length}
                   </h3>
                   <TaskRows tasks={upcoming} showProject={showProject} />
@@ -188,13 +185,13 @@ function TaskRows({
 function LegendButton({
   label,
   count,
-  color,
+  status,
   active,
   onClick,
 }: {
   label: string
   count: number
-  color: string
+  status: Status
   active: boolean
   onClick: () => void
 }) {
@@ -204,20 +201,34 @@ function LegendButton({
       aria-pressed={active}
       onClick={onClick}
       className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-        active ? "bg-neutral-100 font-medium dark:bg-neutral-800" : "hover:bg-neutral-50 dark:hover:bg-neutral-900"
+        active ? "bg-selected font-medium" : "hover:bg-hover"
       }`}
     >
-      {/* SVG fill, not a style attribute: the production CSP blocks inline style attributes. */}
+      {/* SVG fill, not a style attribute: the production CSP blocks inline style attributes.
+          Retired is an empty square (1.5px line), like its empty dot in the pill. */}
       <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 shrink-0">
-        <rect width="10" height="10" rx="2" fill={color} />
+        {status === "retired" ? (
+          <rect
+            x="0.75"
+            y="0.75"
+            width="8.5"
+            height="8.5"
+            rx="1.5"
+            fill="none"
+            stroke={STATUS_STYLE.retired.line}
+            strokeWidth="1.5"
+          />
+        ) : (
+          <rect width="10" height="10" rx="2" fill={STATUS_STYLE[status].chart} />
+        )}
       </svg>
       <span className="flex-1">{label}</span>
-      <span className="text-neutral-500 tabular-nums">{count}</span>
+      <span className="text-muted tabular-nums">{count}</span>
       {/* Arrow pointing right, towards the panel. Blue while this status is open. */}
       <svg
         aria-hidden
         viewBox="0 0 16 16"
-        className={`size-3.5 ${active ? "text-blue-600 dark:text-blue-400" : "text-neutral-400"}`}
+        className={`size-3.5 ${active ? "text-link" : "text-muted"}`}
         fill="none"
         stroke="currentColor"
         strokeWidth="1.6"
@@ -243,10 +254,10 @@ function Card({
   children: React.ReactNode
 }) {
   return (
-    <section className={`min-w-0 rounded-xl p-4 ${plain ? "" : "border border-neutral-200 dark:border-neutral-800"}`}>
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+    <section className={`min-w-0 rounded-xl p-4 ${plain ? "" : "border border-line bg-card"}`}>
+      <h2 className={`mb-3 flex items-center gap-2 ${CARD_TITLE}`}>
         {title}
-        {count !== undefined && <span className="text-xs font-normal text-neutral-500 tabular-nums">{count}</span>}
+        {count !== undefined && <span className="text-xs font-normal text-muted tabular-nums">{count}</span>}
       </h2>
       {children}
     </section>
@@ -363,17 +374,22 @@ export function StatusPie({
             aria-hidden
             d={arcPath(RING_RADIUS, ...turn(ring))}
             fill="none"
-            stroke={STATUS_STYLE[ring.status].chart}
+            stroke={STATUS_STYLE[ring.status].line}
             strokeWidth={2.5}
             strokeLinecap="round"
             pointerEvents="none"
           />
         )}
       </g>
-      <text x="80" y="80" textAnchor="middle" className="fill-neutral-900 text-2xl font-semibold dark:fill-neutral-100">
+      <text
+        x="80"
+        y="80"
+        textAnchor="middle"
+        className="fill-neutral-900 font-display text-[25px] font-semibold tracking-[-0.04em] dark:fill-neutral-100"
+      >
         {total}
       </text>
-      <text x="80" y="96" textAnchor="middle" className="fill-neutral-500 text-[9px]">
+      <text x="80" y="96" textAnchor="middle" className="fill-muted text-[9px]">
         tasks
       </text>
     </svg>
@@ -387,7 +403,7 @@ function CloseButton({ label, onClick }: { label: string; onClick: () => void })
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="rounded-md p-1 text-neutral-500 outline-none hover:bg-neutral-100 hover:text-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+      className="rounded-md p-1 text-muted outline-none hover:bg-hover hover:text-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-neutral-200"
     >
       <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75">
         <path d="m4 4 8 8M12 4l-8 8" />

@@ -11,25 +11,149 @@
   color-scheme: dark;
 }
 
-/* Tree connectors for grouped lists (status group → tasks → subtasks):
-   ├ for every row, └ for the last one. Row height is about 38px, so the elbow meets the row at 19px,
-   and it ends 2px before the row so the gap to the content stays small. */
+/* Colours from design task 32 (artboards S3 stone and graphite, C1 colours, on the design canvas).
+   Each one is a CSS variable with a light and a dark value. The @theme block below turns the shared
+   ones into Tailwind colours (bg-page, border-line, text-link, …); the others are used as
+   bg-(--st-done-bg) and so on. Text greys stay Tailwind's neutral scale. */
 :root {
-  --tree-line: #d4d4d4;
+  /* Surfaces: stone */
+  --page: #f4f4f3;
+  --sidebar: #ececea;
+  --card: #ffffff;
+  --line: #dededb;
+  --line-soft: #e9e9e6; /* between rows */
+  --selected: #dfdfdc; /* the active link, the pressed legend item */
+  --hover: rgb(0 0 0 / 4%); /* works on any surface */
+  /* Secondary text (labels, counts, project names). #5f5f5f reaches 4.5:1 on every light surface,
+     the selected row (#dfdfdc) included; the artboards' #666666 doesn't there. */
+  --muted: #5f5f5f;
+
+  /* Statuses: pill background, text, outline, and the dot (also the chart slice and legend square) */
+  --st-todo-bg: #f2f2f1;
+  --st-todo-fg: #454545;
+  --st-todo-line: #dadad7;
+  --st-todo-dot: #9a9a9a;
+  --st-progress-bg: #eef3fb;
+  --st-progress-fg: #2a4a8f;
+  --st-progress-line: #c9d8f0;
+  --st-progress-dot: #5b8def;
+  --st-done-bg: #eef7f0;
+  --st-done-fg: #23643a;
+  --st-done-line: #c5e3cd;
+  --st-done-dot: #4cb26e;
+  --st-merged-bg: #f3f0fa;
+  --st-merged-fg: #5a3c9e;
+  --st-merged-line: #d9d0f0;
+  --st-merged-dot: #9477e0;
+  --st-released-bg: #edf7f5;
+  --st-released-fg: #1f625c;
+  --st-released-line: #c2e2dc;
+  --st-released-dot: #45afa2;
+  /* Retired: an empty grey ring in the pill and the legend, a light grey slice in the chart. */
+  --st-retired-bg: #f2f2f1;
+  --st-retired-fg: #5c5c5c;
+  --st-retired-line: #dadad7;
+  --st-retired-dot: #8a8a8a;
+  --st-retired-chart: #c9c9c5;
+
+  /* Chips and coloured text */
+  --blocking-fg: #8f5218;
+  --blocking-bg: #faefdd;
+  --danger-fg: #b4322e; /* overdue, Blocked */
+  --danger-bg: #fbefee;
+  --outline-fg: #525252; /* checklist and due date */
+  --outline-line: #d2d2ce;
+  --tag-fg: #525252;
+  --tag-bg: #f0f0ee;
+  --urgent: #d9534f;
+  --high: #e0853a;
+  --normal: #5aa7dc;
+  --bug: #d2504a;
+  --milestone: #8566d6;
+  --fresh: #4cb26e; /* the "Updated just now" dot */
+  --link: #2f62c9;
+  --demo-fg: #8a5a12;
+  --demo-bg: #fbf1d0;
+
+  /* Tree connectors (below) */
+  --tree-line: #d2d2ce;
 }
 :root.dark {
+  /* Surfaces: graphite */
+  --page: #161616;
+  --sidebar: #1c1c1c;
+  --card: #1e1e1e;
+  --line: #303030;
+  --line-soft: #282828;
+  --selected: #2c2c2c;
+  --hover: rgb(255 255 255 / 5%);
+  --muted: #999999; /* 4.5:1 on the selected row (#2c2c2c) too */
+
+  --st-todo-bg: #2a2a2a;
+  --st-todo-fg: #cfcfcf;
+  --st-todo-line: #474747;
+  --st-todo-dot: #9a9a9a;
+  --st-progress-bg: #1d2a45;
+  --st-progress-fg: #b9cff5;
+  --st-progress-line: #2f4675;
+  --st-progress-dot: #6c9bf2;
+  --st-done-bg: #17301f;
+  --st-done-fg: #b4dfc1;
+  --st-done-line: #275238;
+  --st-done-dot: #57b878;
+  --st-merged-bg: #2a2145;
+  --st-merged-fg: #d2c6f3;
+  --st-merged-line: #453674;
+  --st-merged-dot: #9f86e6;
+  --st-released-bg: #14302d;
+  --st-released-fg: #acddd6;
+  --st-released-line: #24524d;
+  --st-released-dot: #4fb5a9;
+  --st-retired-bg: #2a2a2a;
+  --st-retired-fg: #a8a8a8;
+  --st-retired-line: #474747;
+  --st-retired-dot: #9a9a9a;
+  --st-retired-chart: #5a5a5a;
+
+  --blocking-fg: #e0a95a;
+  --blocking-bg: #3a2a14;
+  --danger-fg: #f0a9a4;
+  --danger-bg: #3d1f1d;
+  --outline-fg: #a1a1a1;
+  --outline-line: #404040;
+  --tag-fg: #cfcfcf;
+  --tag-bg: #2c2c2c;
+  --urgent: #e8605b;
+  --high: #ee9a52;
+  --normal: #6db5e6;
+  --bug: #e8706a;
+  --milestone: #a892ea;
+  --fresh: #57b878;
+  --link: #7fa8f5;
+  --demo-fg: #ebc56a;
+  --demo-bg: #3a2c10;
+
   --tree-line: #404040;
 }
 
-/* Retired: brown like in Notion, one shade per theme. The chart slice, its legend square and the
-   pill dot all use this variable, so they always match. */
-:root {
-  --status-retired: #9f6b53;
-}
-:root.dark {
-  --status-retired: #ba856f;
+@theme inline {
+  /* Sora (app/fonts/fonts.ts) for titles: font-display. */
+  --font-display: var(--font-sora), system-ui, sans-serif;
+
+  --color-page: var(--page);
+  --color-sidebar: var(--sidebar);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-selected: var(--selected);
+  --color-hover: var(--hover);
+  --color-link: var(--link);
+  --color-muted: var(--muted);
 }
 
+/* Tree connectors for grouped lists (status group → tasks → subtasks):
+   ├ for every row, └ for the last one. Row height is about 38px, so the elbow meets the row at 19px,
+   and it ends 2px before the row so the gap to the content stays small. */
 .tree {
   --tree-indent: 14px;
   --tree-mid: 19px;

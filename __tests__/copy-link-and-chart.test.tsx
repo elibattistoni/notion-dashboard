@@ -239,12 +239,21 @@ describe("Status chart", () => {
     fireEvent.click(await screen.findByTestId("slice-merged")) // the selection ring too
     expect(screen.getByTestId("ring-merged")).toHaveAttribute("pointer-events", "none")
     expect(screen.getByTestId("slice-merged")).toHaveAttribute("pointer-events", "stroke")
-    expect(container.querySelector('rect[fill="var(--status-retired)"]')).toBeInTheDocument() // legend swatch
+    expect(container.querySelector('rect[fill="var(--st-merged-dot)"]')).toBeInTheDocument() // legend swatch
+    // Retired is an empty square in the legend, like its empty dot in the pill.
+    expect(container.querySelector('rect[fill="none"][stroke="var(--st-retired-dot)"]')).toBeInTheDocument()
     expect(container.querySelectorAll("[style]")).toHaveLength(0)
   })
 
-  it("uses the theme's retired colour for the slice", async () => {
+  it("uses the theme's colours for the slices (light grey for retired)", async () => {
     renderWithData(<Dashboard />)
-    expect(await screen.findByTestId("slice-retired")).toHaveAttribute("stroke", "var(--status-retired)")
+    expect(await screen.findByTestId("slice-retired")).toHaveAttribute("stroke", "var(--st-retired-chart)")
+    expect(screen.getByTestId("slice-merged")).toHaveAttribute("stroke", "var(--st-merged-dot)")
+  })
+
+  it("marks a selected retired slice with the darker dot grey, so the ring shows next to the pale slice", async () => {
+    renderWithData(<Dashboard />)
+    fireEvent.click(await screen.findByTestId("slice-retired"))
+    expect(screen.getByTestId("ring-retired")).toHaveAttribute("stroke", "var(--st-retired-dot)")
   })
 })

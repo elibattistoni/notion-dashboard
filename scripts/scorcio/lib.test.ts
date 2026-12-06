@@ -176,16 +176,26 @@ describe("URLs", () => {
 describe("findAppWindow", () => {
   it("finds the app window by its title, not a normal Chrome window", () => {
     const list = [
-      "0x02a00007  0 host Notion Dashboard - Google Chrome",
-      "0x03c00004  0 host Docs · Notion Dashboard",
-      "0x03c00009 -1 host Notion Dashboard",
+      "0x02a00007  0 host Scorcio - Google Chrome",
+      "0x03c00004  0 host Docs · Scorcio",
+      "0x03c00009 -1 host Scorcio",
     ].join("\n");
     assert.equal(findAppWindow(list), "0x03c00004");
   });
 
   it("finds nothing in an empty list or the demo", () => {
     assert.equal(findAppWindow(""), null);
-    assert.equal(findAppWindow("0x01 0 host Notion Dashboard (demo)"), null);
+    assert.equal(findAppWindow("0x01 0 host Scorcio (demo)"), null);
+  });
+
+  it("skips demo pages and the product page listed before the local app", () => {
+    const list = [
+      "0x01 0 host Project · Scorcio (demo)", // every demo title ends in "(demo)" (title template)
+      "0x02 0 host Docs · Scorcio (demo)",
+      "0x03 0 host Not found · Scorcio - Google Chrome", // the product page's 404 in a normal window
+      "0x04 0 host Project · Scorcio",
+    ].join("\n");
+    assert.equal(findAppWindow(list), "0x04");
   });
 });
 

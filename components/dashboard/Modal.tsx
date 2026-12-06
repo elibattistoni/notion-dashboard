@@ -53,7 +53,7 @@ export function Modal({ children, labelledBy }: { children: React.ReactNode; lab
         aria-labelledby={labelledBy}
         tabIndex={-1}
         // Fixed size: opening or closing side panels never resizes the window; its columns scroll instead.
-        className="flex h-[min(52rem,calc(100vh-2rem))] w-[min(76rem,calc(100vw-2rem))] overflow-hidden rounded-xl bg-white shadow-2xl outline-none dark:bg-neutral-900 dark:ring-1 dark:ring-neutral-800"
+        className="flex h-[min(52rem,calc(100vh-2rem))] w-[min(76rem,calc(100vw-2rem))] overflow-hidden rounded-xl bg-card shadow-2xl outline-none dark:ring-1 dark:ring-line"
       >
         {children}
       </div>

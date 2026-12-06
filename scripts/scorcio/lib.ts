@@ -10,7 +10,7 @@ export const BASE_URL = `http://${HOST}:${PORT}`;
 /** What GET /api/health answers in this app (app/api/health/route.local.ts). */
 export const APP_ID = "scorcio";
 /** Every page title of the app ends with this (the window title on Linux). */
-export const TITLE_SUFFIX = "Notion Dashboard";
+export const TITLE_SUFFIX = "Scorcio";
 
 /** A problem the user can fix: its message is printed without a stack. */
 export class UserError extends Error {
@@ -159,7 +159,7 @@ export function projectUrl(id: string, base = BASE_URL): string {
 
 /**
  * The first Chrome app window of the dashboard in `wmctrl -l` output (Linux, X11). Each line is
- * "<window id> <desktop> <host> <title>"; the app's titles end with "Notion Dashboard", which a
+ * "<window id> <desktop> <host> <title>"; the app's titles end with "Scorcio", which a
  * normal Chrome window's title doesn't ("… - Google Chrome").
  */
 export function findAppWindow(wmctrlList: string): string | null {

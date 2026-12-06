@@ -116,11 +116,7 @@ export function ThemeToggle() {
   }, [choice])
 
   return (
-    <div
-      role="group"
-      aria-label="Theme"
-      className="inline-flex rounded-lg border border-neutral-200 p-0.5 dark:border-neutral-700"
-    >
+    <div role="group" aria-label="Theme" className="inline-flex rounded-lg border border-line p-0.5">
       {OPTIONS.map(o => (
         <button
           key={o.value}
@@ -130,8 +126,8 @@ export function ThemeToggle() {
           onClick={() => setChoice(o.value)}
           className={`rounded-md p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
             choice === o.value
-              ? "bg-neutral-200 text-neutral-900 dark:bg-neutral-700 dark:text-neutral-50"
-              : "text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+              ? "bg-selected text-neutral-900 dark:text-neutral-50"
+              : "text-muted hover:text-neutral-800 dark:hover:text-neutral-200"
           }`}
         >
           <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.4">

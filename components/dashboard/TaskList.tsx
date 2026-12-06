@@ -67,11 +67,7 @@ export function TaskList({ projectId }: { projectId: string }) {
           Hide done
         </label>
         {hasActiveFilters(filters) && (
-          <button
-            type="button"
-            onClick={() => setFilters(NO_FILTERS)}
-            className="text-sm text-blue-700 hover:underline dark:text-blue-400"
-          >
+          <button type="button" onClick={() => setFilters(NO_FILTERS)} className="text-sm text-link hover:underline">
             Clear filters
           </button>
         )}
@@ -92,11 +88,7 @@ export function TaskList({ projectId }: { projectId: string }) {
         </EmptyState>
       ) : groups.length === 0 ? (
         <EmptyState title="No tasks match these filters">
-          <button
-            type="button"
-            onClick={() => setFilters(NO_FILTERS)}
-            className="text-blue-700 hover:underline dark:text-blue-400"
-          >
+          <button type="button" onClick={() => setFilters(NO_FILTERS)} className="text-link hover:underline">
             Clear filters
           </button>
         </EmptyState>
@@ -109,7 +101,7 @@ export function TaskList({ projectId }: { projectId: string }) {
             <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
               <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
                 <StatusPill status={g.status} />
-                <span className="text-xs text-neutral-500 tabular-nums">{g.rows.length}</span>
+                <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
               </h2>
               {/* .tree draws the connector lines (globals.css). */}
               <ul className="tree">
@@ -194,7 +186,7 @@ function MultiSelect<T extends string>({
         className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
           active
             ? "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200"
-            : "border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+            : "border-line bg-card text-neutral-700 hover:bg-hover dark:text-neutral-300"
         }`}
       >
         {label}
@@ -208,14 +200,11 @@ function MultiSelect<T extends string>({
       {open && (
         <fieldset
           id={panelId}
-          className="absolute left-0 z-20 mt-1 min-w-40 rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+          className="absolute left-0 z-20 mt-1 min-w-40 rounded-lg border border-line bg-card p-1.5 shadow-lg"
         >
           <legend className="sr-only">{label}</legend>
           {options.map(o => (
-            <label
-              key={o}
-              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
-            >
+            <label key={o} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-hover">
               <input
                 type="checkbox"
                 checked={selected.includes(o)}

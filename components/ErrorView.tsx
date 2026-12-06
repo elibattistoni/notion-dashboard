@@ -1,5 +1,7 @@
 "use client"
 
+import { PAGE_TITLE } from "./typography"
+
 // What app/error.tsx and app/global-error.tsx show. Styled with classes only: Next.js's built-in error
 // pages use style attributes and an inline <style> without the nonce, which the production CSP blocks.
 
@@ -13,7 +15,7 @@ export function ErrorView({ error, retry }: { error: unknown; retry: () => void 
   const digest = errorDigest(error)
   return (
     <main className="mx-auto max-w-2xl px-6 py-16">
-      <h1 className="text-2xl font-semibold">Something went wrong</h1>
+      <h1 className={PAGE_TITLE}>Something went wrong</h1>
       <p className="mt-2 text-neutral-600 dark:text-neutral-400">
         {digest ? "A server error occurred." : "This page couldn't be shown."} Try again, or go back to the dashboard.
       </p>
@@ -27,11 +29,11 @@ export function ErrorView({ error, retry }: { error: unknown; retry: () => void 
         </button>
         {/* A full page load on purpose, not client navigation (<Link>): the router may be what broke. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/" className="text-blue-700 underline-offset-2 hover:underline dark:text-blue-400">
+        <a href="/" className="text-link underline-offset-2 hover:underline">
           Back to the dashboard
         </a>
       </div>
-      {digest && <p className="mt-10 font-mono text-xs text-neutral-500">Error {digest}</p>}
+      {digest && <p className="mt-10 font-mono text-xs text-muted">Error {digest}</p>}
     </main>
   )
 }

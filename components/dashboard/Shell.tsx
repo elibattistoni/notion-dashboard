@@ -8,6 +8,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { relativeTime, timeOrDateTime } from "@/lib/data/format"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
+import { WORDMARK } from "@/components/typography"
 import { APP_FRAME_ID } from "@/lib/dom"
 import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
 import { ThemeToggle } from "../ThemeToggle"
@@ -21,7 +22,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div id={APP_FRAME_ID} className="flex min-h-screen flex-col md:flex-row">
-        <aside className="shrink-0 border-b border-neutral-200 bg-neutral-50 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-neutral-800 dark:bg-neutral-900/60">
+        <aside className="shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0">
           <Sidebar />
         </aside>
         <div className="min-w-0 flex-1">
@@ -46,9 +47,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 export function ShellPlaceholder() {
   return (
     <div className="flex min-h-screen flex-col md:flex-row" aria-busy="true">
-      <aside className="shrink-0 border-b border-neutral-200 bg-neutral-50 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0 dark:border-neutral-800 dark:bg-neutral-900/60">
+      <aside className="shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0">
         <div className="flex flex-col gap-6 p-3">
-          <p className="px-2.5 pt-1 text-xs font-medium text-neutral-500">Notion Dashboard</p>
+          <p className={`px-2.5 pt-1 ${WORDMARK}`}>Scorcio</p>
           <div aria-hidden className="space-y-2 px-2.5">
             {[0, 1, 2].map(i => (
               <Skeleton key={i} className="h-4 w-3/4" />
@@ -58,7 +59,7 @@ export function ShellPlaceholder() {
       </aside>
       <div className="min-w-0 flex-1">
         <div className="flex justify-end px-6 pt-4 md:px-10">
-          <p className="flex items-center gap-2 text-xs text-neutral-500" role="status">
+          <p className="flex items-center gap-2 text-xs text-muted" role="status">
             <span aria-hidden className="size-2 animate-pulse rounded-full bg-neutral-400" />
             Loading…
           </p>
@@ -103,7 +104,7 @@ function LoadError() {
 }
 
 /** Small-caps label above a group of sidebar links (an Area, or "Projects" while loading). */
-const SECTION_LABEL = "px-2.5 pb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase"
+const SECTION_LABEL = "px-2.5 pb-1 text-xs font-medium tracking-wide text-muted uppercase"
 
 export function Sidebar() {
   const pathname = usePathname()
@@ -112,18 +113,18 @@ export function Sidebar() {
   const linkClass = (active: boolean) =>
     `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
       active
-        ? "bg-neutral-200/70 font-medium text-neutral-900 dark:bg-neutral-800 dark:text-neutral-50"
-        : "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800/60"
+        ? "bg-selected font-medium text-neutral-900 dark:text-neutral-50"
+        : "text-neutral-600 hover:bg-hover dark:text-neutral-400"
     }`
   const onHome = pathname === HOME
 
   return (
     <nav aria-label="Projects" className="flex h-full flex-col gap-6 p-3">
       <div className="px-2.5 pt-1">
-        <p className="text-xs font-medium text-neutral-500">Notion Dashboard</p>
+        <p className={WORDMARK}>Scorcio</p>
         {source === "demo" && (
           <>
-            <p className="mt-0.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            <p className="mt-2 inline-flex rounded bg-(--demo-bg) px-1.5 py-[3px] text-[11px] font-medium text-(--demo-fg)">
               Demo · made-up data
             </p>
             {/* The product page at the site root, outside the demo's basePath: a plain <a>, since
@@ -131,7 +132,7 @@ export function Sidebar() {
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a
               href="/"
-              className="mt-1.5 block rounded text-xs text-blue-700 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
+              className="mt-1.5 block rounded text-xs text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               ← About Scorcio
             </a>
@@ -171,7 +172,7 @@ export function Sidebar() {
                           aria-current={active ? "page" : undefined}
                         >
                           <span className="truncate">{p.name}</span>
-                          <span className="text-xs text-neutral-400 tabular-nums" aria-label={`${open} open tasks`}>
+                          <span className="text-xs text-muted tabular-nums" aria-label={`${open} open tasks`}>
                             {open}
                           </span>
                         </Link>
@@ -218,7 +219,7 @@ export function UpdatedIndicator() {
   if (status === "error") return null
   if (status === "loading" || lastSync === null) {
     return (
-      <p className="flex items-center gap-2 text-xs text-neutral-500" role="status">
+      <p className="flex items-center gap-2 text-xs text-muted" role="status">
         <span aria-hidden className="size-2 animate-pulse rounded-full bg-neutral-400" />
         {source === "notion" ? "Loading from Notion…" : "Loading demo data…"}
       </p>
@@ -226,14 +227,18 @@ export function UpdatedIndicator() {
   }
   // A load newer than the last tick reads as "just now" right away.
   const label = relativeTime(lastSync, Math.max(now, lastSync))
-  const dot = refreshError ? "bg-amber-500" : label === "just now" ? "bg-green-500" : "bg-neutral-300"
+  const dot = refreshError
+    ? "bg-amber-500"
+    : label === "just now"
+      ? "bg-(--fresh)"
+      : "bg-neutral-300 dark:bg-neutral-600"
   const announcement = refreshError ? `Couldn't update: ${refreshError}` : recovered ? "Updated again" : ""
   return (
-    <div className="flex items-start gap-2 text-xs text-neutral-500">
+    <div className="flex items-start gap-2 text-xs text-muted">
       <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full ${dot}`} />
       {refreshError ? (
         <p data-testid="updated-indicator">
-          <span className="text-amber-700 dark:text-amber-400">Couldn&apos;t update: {refreshError}</span> · Data from{" "}
+          <span className="text-(--blocking-fg)">Couldn&apos;t update: {refreshError}</span> · Data from{" "}
           {timeOrDateTime(lastSync, Math.max(now, lastSync))}
         </p>
       ) : (
