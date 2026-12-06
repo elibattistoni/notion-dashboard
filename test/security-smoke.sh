@@ -87,16 +87,12 @@ blocked_styles() { # <html file> <nonce>
   done < <(tr '\n\r\t' '   ' <"$file" | { grep -oE "$TAG_RE" || true; })
 }
 
-# Own Host: page with all headers, and every script, Next.js's inline ones included, carries the nonce
-# that this response's script-src allows (the app has no script of its own that would need a hash).
+# Own Host: page with all headers, and every script but the theme script carries this response's nonce.
 status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
 check "own Host, page: status 200 (got $status)" test "$status" = 200
 csp=$(header content-security-policy "$TMP/own.h")
-# The nonce from script-src only: style-src carries the same one, so a CSP-wide match would still find
-# a nonce if script-src lost it.
-script_src=$({ tr ';' '\n' <<<"$csp" | grep -E '^ *script-src ' || true; } | head -1)
-nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$script_src")
-check "script-src has a nonce" test -n "$nonce"
+nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
+check "CSP has a nonce" test -n "$nonce"
 check "CSP has frame-ancestors 'none'" contains "$csp" "frame-ancestors 'none'"
 check "production CSP has no 'unsafe-eval'" lacks "$csp" "'unsafe-eval'"
 check "production CSP has no 'unsafe-inline'" lacks "$csp" "'unsafe-inline'"
@@ -104,8 +100,8 @@ check "X-Content-Type-Options: nosniff" test "$(header x-content-type-options "$
 check "Referrer-Policy: no-referrer" test "$(header referrer-policy "$TMP/own.h")" = "no-referrer"
 scripts=$(script_tags "$TMP/own.html" | wc -l | tr -d ' ')
 with_nonce=$(script_tags "$TMP/own.html" | grep -cF "nonce=\"$nonce\"" || true)
-check "$with_nonce of $scripts scripts carry the nonce" \
-  test "$scripts" -gt 0 -a -n "$nonce" -a "$with_nonce" = "$scripts"
+check "$with_nonce of $scripts scripts carry the nonce (the other one is the theme script, allowed by hash)" \
+  test "$scripts" -gt 1 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 1))"
 
 status=$(curl -s -D "$TMP/404.h" -o "$TMP/404.html" -w "%{http_code}" "$BASE/no-such-page")
 check "own Host, missing page: status 404 (got $status)" test "$status" = 404

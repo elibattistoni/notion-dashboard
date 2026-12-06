@@ -51,9 +51,9 @@ function Group({ group }: { group: Group }) {
                     checked={item.checked}
                     readOnly
                     disabled
-                    className="mt-1 size-4 shrink-0 accent-accent"
+                    className="mt-1 size-4 shrink-0 accent-blue-600"
                   />
-                  <span className={item.checked ? "text-muted line-through" : ""}>
+                  <span className={item.checked ? "text-neutral-500 line-through" : ""}>
                     <Rich spans={item.text} />
                   </span>
                 </label>
@@ -98,7 +98,7 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
         // Folded like in Notion: the heading is the summary, its children open under it.
         return (
           <details>
-            <summary className="cursor-pointer rounded pt-2 outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <summary className="cursor-pointer rounded pt-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               <H className={`inline ${HEADING_CLASS[block.level]}`}>
                 <Rich spans={block.text} />
               </H>
@@ -127,14 +127,14 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
       )
     case "quote":
       return (
-        <blockquote className="border-l-2 border-accent-line pl-3 text-ink-2">
+        <blockquote className="border-l-2 border-neutral-300 pl-3 text-neutral-700 dark:border-neutral-600 dark:text-neutral-300">
           <Rich spans={block.text} />
           <Nested blocks={block.children} />
         </blockquote>
       )
     case "callout":
       return (
-        <div className="rounded-lg bg-raised px-3 py-2">
+        <div className="rounded-md bg-neutral-100 px-3 py-2 dark:bg-neutral-800">
           <Rich spans={block.text} />
           <Nested blocks={block.children} />
         </div>
@@ -142,7 +142,7 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
     case "toggle":
       return (
         <details>
-          <summary className="cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <summary className="cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
             <Rich spans={block.text} />
           </summary>
           <Nested blocks={block.children} />
@@ -152,11 +152,9 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
       return (
         <figure>
           {block.language && block.language !== "plain text" && (
-            <figcaption className="mb-1 font-mono text-[11px] tracking-[0.08em] text-muted uppercase">
-              {block.language}
-            </figcaption>
+            <figcaption className="mb-1 text-xs text-neutral-500">{block.language}</figcaption>
           )}
-          <pre className="overflow-x-auto rounded-lg border border-line-soft bg-ground p-3 font-mono text-xs leading-5">
+          <pre className="overflow-x-auto rounded-md bg-neutral-100 p-3 text-xs leading-5 dark:bg-neutral-800">
             <code>{block.code}</code>
           </pre>
         </figure>
@@ -164,10 +162,10 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
     case "table":
       return <Table block={block} />
     case "divider":
-      return <hr className="border-line" />
+      return <hr className="border-neutral-200 dark:border-neutral-800" />
     case "unsupported":
       return (
-        <p className="text-xs text-faint italic">
+        <p className="text-xs text-neutral-400 italic">
           {unsupportedLabel(block.type)} isn&apos;t shown here: open the task in Notion to see it.
         </p>
       )
@@ -178,12 +176,12 @@ function Table({ block }: { block: Extract<BodyBlock, { kind: "table" }> }) {
   const [head, ...rest] = block.rows
   const body = block.columnHeader ? rest : block.rows
   // The outer border and its rounded corners are on the wrapper; cells draw only the inner lines.
-  const cell = "border-r border-b border-line px-2 py-1 text-left align-top"
+  const cell = "border-r border-b border-neutral-200 px-2 py-1 text-left align-top dark:border-neutral-700"
   return (
-    <div className="w-fit max-w-full overflow-x-auto rounded-lg border border-line">
+    <div className="w-fit max-w-full overflow-x-auto rounded-md border border-neutral-200 dark:border-neutral-700">
       <table className="border-collapse text-sm [&_tbody_tr:last-child>*]:border-b-0 [&_tr>*:last-child]:border-r-0">
         {block.columnHeader && head && (
-          <thead className="bg-raised">
+          <thead className="bg-neutral-50 dark:bg-neutral-800/60">
             <tr>
               {head.map((c, i) => (
                 <th key={i} scope="col" className={`${cell} font-medium`}>
@@ -219,7 +217,8 @@ function Table({ block }: { block: Extract<BodyBlock, { kind: "table" }> }) {
 export function Rich({ spans }: { spans: RichSpan[] }) {
   return spans.map((s, i) => {
     let node: React.ReactNode = s.text
-    if (s.code) node = <code className="rounded bg-raised px-1.5 py-0.5 font-mono text-[0.85em]">{node}</code>
+    if (s.code)
+      node = <code className="rounded bg-neutral-100 px-1.5 py-0.5 text-[0.85em] dark:bg-neutral-800">{node}</code>
     if (s.bold) node = <strong className="font-semibold">{node}</strong>
     if (s.italic) node = <em>{node}</em>
     if (s.strikethrough) node = <s>{node}</s>
@@ -230,7 +229,7 @@ export function Rich({ spans }: { spans: RichSpan[] }) {
           href={s.href}
           target="_blank"
           rel="noreferrer"
-          className="rounded text-accent underline underline-offset-2 outline-none hover:text-accent-hi focus-visible:ring-2 focus-visible:ring-accent"
+          className="rounded text-blue-700 underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
         >
           {node}
         </a>

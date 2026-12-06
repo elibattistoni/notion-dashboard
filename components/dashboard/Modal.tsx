@@ -41,7 +41,7 @@ export function Modal({ children, labelledBy }: { children: React.ReactNode; lab
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-ground/80 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-neutral-950/40 p-4 backdrop-blur-[1px]"
       onMouseDown={e => {
         if (e.target === e.currentTarget) close()
       }}
@@ -53,7 +53,7 @@ export function Modal({ children, labelledBy }: { children: React.ReactNode; lab
         aria-labelledby={labelledBy}
         tabIndex={-1}
         // Fixed size: opening or closing side panels never resizes the window; its columns scroll instead.
-        className="flex h-[min(52rem,calc(100vh-2rem))] w-[min(76rem,calc(100vw-2rem))] overflow-hidden rounded-[18px] bg-panel shadow-2xl ring-1 shadow-black/60 ring-line-strong outline-none"
+        className="flex h-[min(52rem,calc(100vh-2rem))] w-[min(76rem,calc(100vw-2rem))] overflow-hidden rounded-xl bg-white shadow-2xl outline-none dark:bg-neutral-900 dark:ring-1 dark:ring-neutral-800"
       >
         {children}
       </div>

@@ -57,12 +57,12 @@ export function TaskList({ projectId }: { projectId: string }) {
           selected={filters.tags}
           onChange={tags => setFilters({ ...filters, tags })}
         />
-        <label className="ml-1 flex items-center gap-1.5 text-sm text-ink-2">
+        <label className="ml-1 flex items-center gap-1.5 text-sm text-neutral-700 dark:text-neutral-300">
           <input
             type="checkbox"
             checked={filters.hideDone}
             onChange={e => setFilters({ ...filters, hideDone: e.target.checked })}
-            className="size-4 accent-accent"
+            className="size-4 accent-blue-600"
           />
           Hide done
         </label>
@@ -70,12 +70,12 @@ export function TaskList({ projectId }: { projectId: string }) {
           <button
             type="button"
             onClick={() => setFilters(NO_FILTERS)}
-            className="text-sm text-accent hover:text-accent-hi hover:underline"
+            className="text-sm text-blue-700 hover:underline dark:text-blue-400"
           >
             Clear filters
           </button>
         )}
-        <label className="ml-auto flex items-center gap-2 text-sm text-ink-2">
+        <label className="ml-auto flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
           Sort by
           <Select value={sortBy} onChange={e => setSortBy(e.target.value as SortBy)}>
             <option value="priority">Priority</option>
@@ -95,7 +95,7 @@ export function TaskList({ projectId }: { projectId: string }) {
           <button
             type="button"
             onClick={() => setFilters(NO_FILTERS)}
-            className="text-accent hover:text-accent-hi hover:underline"
+            className="text-blue-700 hover:underline dark:text-blue-400"
           >
             Clear filters
           </button>
@@ -109,7 +109,7 @@ export function TaskList({ projectId }: { projectId: string }) {
             <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
               <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
                 <StatusPill status={g.status} />
-                <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
+                <span className="text-xs text-neutral-500 tabular-nums">{g.rows.length}</span>
               </h2>
               {/* .tree draws the connector lines (globals.css). */}
               <ul className="tree">
@@ -191,17 +191,15 @@ function MultiSelect<T extends string>({
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(o => !o)}
-        className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
           active
-            ? "border-accent-line bg-accent-bg text-accent-hi"
-            : "border-line-strong text-ink-2 hover:bg-hover hover:text-ink"
+            ? "border-blue-300 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200"
+            : "border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
         }`}
       >
         {label}
         {active && (
-          <span className="rounded-full bg-accent px-1.5 text-[11px] leading-4 font-medium text-ground">
-            {selected.length}
-          </span>
+          <span className="rounded-full bg-blue-600 px-1.5 text-[11px] leading-4 text-white">{selected.length}</span>
         )}
         <svg aria-hidden viewBox="0 0 16 16" className="size-3" fill="currentColor">
           <path d="M4 6h8l-4 4.5Z" />
@@ -210,19 +208,19 @@ function MultiSelect<T extends string>({
       {open && (
         <fieldset
           id={panelId}
-          className="absolute left-0 z-20 mt-1 min-w-40 rounded-xl border border-line-strong bg-panel p-1.5 shadow-lg shadow-black/50"
+          className="absolute left-0 z-20 mt-1 min-w-40 rounded-lg border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
         >
           <legend className="sr-only">{label}</legend>
           {options.map(o => (
             <label
               key={o}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-hover"
+              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
             >
               <input
                 type="checkbox"
                 checked={selected.includes(o)}
                 onChange={e => onChange(e.target.checked ? [...selected, o] : selected.filter(s => s !== o))}
-                className="size-4 accent-accent"
+                className="size-4 accent-blue-600"
               />
               {o}
             </label>

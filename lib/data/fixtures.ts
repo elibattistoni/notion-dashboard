@@ -158,7 +158,7 @@ export function buildFixtures(today: string): Fixtures {
       comments: [
         statusComment(-4, "09:10", "todo", "in progress"),
         comment(-3, "17:45", "Month grid works; bars overlap when two windows share a week. Stacking them for now."),
-        comment(-1, "11:20", "Opened the PR. Print styles can move to a follow-up if needed.", "Claude Code"),
+        comment(-1, "11:20", "Opened the PR. Print styles can move to a follow-up if needed.", "Notion Dashboard"),
       ],
       blocking: ["g4"],
       lastEdited: at(-1, "11:20"),

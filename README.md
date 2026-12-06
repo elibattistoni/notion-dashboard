@@ -1,6 +1,6 @@
 # notion-dashboard
 
-**Scorcio** (Italian for "a glimpse"): a local dashboard that works with Notion (Work Hub): projects, tasks, comments and docs, with live updates while Claude Code and Codex sessions change the data. The repo keeps its old name for now; the product isn't called "Notion …", because Notion's brand rules don't allow it in a product name.
+A local dashboard on top of Notion (Work Hub): projects, tasks, comments and docs, with live updates while Claude Code and Codex sessions change the data.
 
 - Stack: Next.js (App Router) + TypeScript + Tailwind CSS; route handlers are the local backend.
 - Notion is the only database. The Notion token stays server-side and is read from the macOS Keychain (service `notion-dashboard`), never from `.env` files.
@@ -8,7 +8,7 @@
 - Every request that `proxy.local.ts` handles must be addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and gets a strict Content-Security-Policy and other security headers (`lib/security.ts`). That covers pages, data requests and static files. Next.js answers two kinds of request before the proxy runs:
   - Path-cleanup redirects (a trailing or double slash, e.g. `/project/`): they carry no page content and point to the same origin, where the check applies. `npm run test:smoke` checks this on the build.
   - In `next dev` only, the hot-reload websocket: Next.js blocks it for other origins itself.
-- In production the CSP has no `'unsafe-inline'`: scripts and `<style>` tags need the request's nonce, and `style` attributes are blocked. Style with classes or SVG attributes; ESLint forbids the `style` prop. `app/error.tsx` and `app/global-error.tsx` replace Next.js's built-in error pages, which use inline styles. Next.js still builds its own static 500 page, but no request tried so far serves it: `/500` is the app's 404 (`npm run test:smoke` checks it), a failing proxy answers a plain-text 500, and page and layout errors get the app's pages.
+- In production the CSP has no `'unsafe-inline'`: scripts and `<style>` tags need the request's nonce (the theme script is allowed by its hash), and `style` attributes are blocked. Style with classes or SVG attributes; ESLint forbids the `style` prop. `app/error.tsx` and `app/global-error.tsx` replace Next.js's built-in error pages, which use inline styles. Next.js still builds its own static 500 page, but no request tried so far serves it: `/500` is the app's 404 (`npm run test:smoke` checks it), a failing proxy answers a plain-text 500, and page and layout errors get the app's pages.
 
 Current release: **R0.0, design and proof of concept** (see [CHANGELOG.md](CHANGELOG.md)). On `main`, R0.1 is in progress: the approved prototype's screens now read Notion through a data layer, and the same app also builds as a static demo with made-up data.
 
@@ -36,21 +36,13 @@ The public site is **Scorcio**: a product page at `/` (`site/`) and the demo at 
 
 ## Screenshots
 
-The demo build in the Departures theme, with made-up data: dashboard, a project's task list, and a task window.
+The approved R0.0 prototype, with made-up data: dashboard, a project's task list, and a task window.
 
-![Dashboard: tasks by status as a ring with its legend; High priority and Due soon lists](docs/screenshots/dashboard.png)
+![Dashboard: tasks by status, with the "in progress" tasks open next to the chart; High priority and Due soon lists](docs/screenshots/dashboard-light.png)
 
-![A project's task list, grouped by status, with subtasks drawn as a tree](docs/screenshots/project-list.png)
+![A project's task list, grouped by status, with subtasks drawn as a tree](docs/screenshots/project-list-light.png)
 
-![Task window with the comments panel open](docs/screenshots/task-window.png)
-
-## Look: the Departures theme
-
-Dark only, graphite black with one soft yellow accent (`#D6BA62`), designed together with the product page (design canvas, artboards G1 and G2). The product page uses the brighter `#FFD21F`; the dashboard uses a softer yellow because it stays open for hours.
-
-- Colours are named tokens in `app/globals.css` (Tailwind `@theme`): components use `bg-panel`, `text-muted`, `ring-accent` and so on, never hex values. Status colours (pill, dot, chart slice) are in `STATUS_STYLE` in `components/dashboard/TaskBits.tsx`. Every text colour is at least 4.5:1 on its background.
-- Fonts: Geist (text), Big Shoulders 800 uppercase (wordmark, titles, the chart's total) and DM Mono (small labels, code). They are self-hosted from `app/fonts/` with `next/font/local`, each with its OFL licence file: the CSP allows fonts from the app's own origin only, and nothing is fetched from Google, at build or at run time.
-- No light theme and no theme switch, so the app's own pre-paint theme script is gone and `script-src` needs no hash. In the local production build, every script Next.js adds (its inline ones too) carries the CSP nonce; the demo export is static, has no CSP and no nonces.
+![Task window in dark mode, with the comments panel open](docs/screenshots/task-window-dark.png)
 
 ## Requirements
 

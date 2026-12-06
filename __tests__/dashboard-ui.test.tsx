@@ -13,7 +13,7 @@ import { fixedSource, navigation, renderWithData } from "@/test/render-with-data
 
 jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
 
-// jsdom has no matchMedia (the task window reads it when a side panel opens).
+// jsdom has no matchMedia (the theme toggle in the sidebar reads it).
 beforeAll(() => {
   window.matchMedia = jest.fn().mockReturnValue({
     matches: false,
