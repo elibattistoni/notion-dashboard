@@ -1,4 +1,4 @@
-# notion-dashboard: project instructions for coding agents
+# Scorcio: project instructions for coding agents
 
 This is the single instruction file for every coding agent (Codex reads it directly,
 Claude Code reads it through `CLAUDE.md`). Keep agent-specific files as thin pointers.
@@ -8,7 +8,7 @@ Claude Code reads it through `CLAUDE.md`). Keep agent-specific files as thin poi
 Elisa's own interface on top of Notion (Work Hub): projects, tasks, comments and docs,
 updated live while Claude Code and Codex sessions change the data. Also a portfolio project.
 Plan, decisions and releases: the "Project brief" in the Notion Documents database
-(project "Notion Dashboard").
+(project "Scorcio").
 
 ## Tech stack
 
@@ -25,7 +25,7 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
 
 ## Notion rules
 
-- The token comes only from the macOS Keychain (service `notion-dashboard`) through
+- The token comes only from the macOS Keychain (service `scorcio`) through
   `lib/notion/token.ts`. Never read it from `.env`; never log it, print it, write it to a file
   or send it to the browser. Code that talks to Notion imports `server-only`.
 - The server listens on `127.0.0.1` only. Don't change the host.
@@ -52,8 +52,8 @@ Plan, decisions and releases: the "Project brief" in the Notion Documents databa
 
 ## Security
 
-- The repo is private, but treat it as if it could become public: no secrets or real Notion
-  content (task text, comments) in commits, fixtures or tests. Use made-up data.
+- The repo is public: no secrets or real Notion content (task text, comments) in commits,
+  fixtures or tests. Use made-up data.
 - The pre-commit hook (`.githooks/pre-commit`, switched on once per clone by `npm run hooks`) runs gitleaks, ESLint
   and Prettier on the staged files. Never bypass it with `--no-verify`; fix the finding.
 - Workflows: minimal permissions per job, every action pinned to a full commit SHA with a
