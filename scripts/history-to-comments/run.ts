@@ -35,7 +35,7 @@ const throttledFetch: typeof fetch = async (input, init) => {
 function client() {
   const token = execFileSync(
     "security",
-    ["find-generic-password", "-s", "notion-dashboard", "-a", process.env.USER ?? "", "-w"],
+    ["find-generic-password", "-s", "scorcio", "-a", process.env.USER ?? "", "-w"],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   ).trim();
   return new Client({ auth: token, notionVersion: "2026-03-11", fetch: throttledFetch });

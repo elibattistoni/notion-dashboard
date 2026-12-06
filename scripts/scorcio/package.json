@@ -1,0 +1,12 @@
+{
+  "name": "scorcio",
+  "private": true,
+  "type": "module",
+  "description": "The scorcio command: starts the local dashboard server if needed and opens or focuses its Chrome app window",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test lib.test.ts"
+  }
+}

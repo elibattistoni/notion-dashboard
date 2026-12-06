@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-commit checks for notion-dashboard. Git runs this before every commit.
+# Pre-commit checks for scorcio. Git runs this before every commit.
 # Turn it on once per clone with `npm run hooks` (sets core.hooksPath; see .githooks/install.sh).
 # Skipping it once is possible with `git commit --no-verify`, but CI runs the same kind of checks.
 set -u -o pipefail # pipefail: a failed `git show` in a pipeline fails the check too

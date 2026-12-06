@@ -1,4 +1,4 @@
-// project-dashboard: starts the dashboard server in the background if it isn't running, then opens
+// scorcio: starts the dashboard server in the background if it isn't running, then opens
 // the dashboard's Chrome app window or brings it to the front. Never reads the Notion token: the
 // server reads it itself (lib/notion/token.ts). See README.md, "Launcher".
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
@@ -57,7 +57,7 @@ import {
 
 const run = promisify(execFile);
 
-/** The checkout this file lives in (the symlink on PATH is resolved): scripts/project-dashboard/../.. */
+/** The checkout this file lives in (the symlink on PATH is resolved): scripts/scorcio/../.. */
 const REPO = realpathSync(join(import.meta.dirname, "..", ".."));
 const START_TIMEOUT_MS = 15_000;
 const STOP_TIMEOUT_MS = 5_000;
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     return;
   }
   if (process.platform !== "darwin" && process.platform !== "linux") {
-    throw new UserError(`project-dashboard runs on macOS and Linux, not on ${process.platform}.`);
+    throw new UserError(`scorcio runs on macOS and Linux, not on ${process.platform}.`);
   }
   const paths = statePaths(process.platform, process.env, homedir());
 
@@ -141,7 +141,7 @@ async function main(): Promise<void> {
 function somethingElseOnPort(): UserError {
   return new UserError(
     `Something else answers on ${BASE_URL}: another program, or a dashboard server from a branch without ` +
-      `/api/health. Stop it and run project-dashboard again.`,
+      `/api/health. Stop it and run scorcio again.`,
   );
 }
 
@@ -290,7 +290,7 @@ function warnIfStale(buildTimeMs: number): void {
     const moved = parseReflogTime(readGit(["reflog", "-1", "--date=unix", "--format=%gd", "HEAD"]));
     const headTime = moved ?? Number(readGit(["log", "-1", "--format=%ct", "HEAD"]));
     if (isBuildStale(buildTimeMs, headTime)) {
-      console.warn(`Note: ${REPO} changed after its build. To update: \`npm ci && npm run build\` there, then \`project-dashboard --restart\`.`);
+      console.warn(`Note: ${REPO} changed after its build. To update: \`npm ci && npm run build\` there, then \`scorcio --restart\`.`);
     }
   } catch {
     // not a git checkout, or no git: skip the check
@@ -493,6 +493,6 @@ main().catch((e: unknown) => {
     process.exitCode = e.exitCode;
     return;
   }
-  console.error(e instanceof Error ? `project-dashboard failed: ${e.message}` : e);
+  console.error(e instanceof Error ? `scorcio failed: ${e.message}` : e);
   process.exitCode = 1;
 });

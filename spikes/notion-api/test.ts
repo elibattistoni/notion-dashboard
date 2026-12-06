@@ -10,13 +10,13 @@ const { Client, isFullBlock, isFullPage } = notionClient;
 const NOTION_VERSION = "2026-03-11";
 const PROJECTS_DS = "425542b5-bc6e-81a0-8656-000b3f3bb4e5";
 const TASKS_DS = "425542b5-bc6e-8186-a312-000b31c26489";
-const PROJECT_PAGE = "425542b5bc6e81c8aeb4e7a2afb1e571"; // Notion Dashboard
+const PROJECT_PAGE = "425542b5bc6e81c8aeb4e7a2afb1e571"; // Scorcio
 const TEST_TASK = "425542b5bc6e81c0bf99c430f6bc253e"; // Test the Notion API for the dashboard
 
 function readToken(): string {
   return execFileSync(
     "security",
-    ["find-generic-password", "-s", "notion-dashboard", "-a", process.env.USER ?? "", "-w"],
+    ["find-generic-password", "-s", "scorcio", "-a", process.env.USER ?? "", "-w"],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   ).trim();
 }
@@ -103,7 +103,7 @@ async function read() {
   }
 
   const children = await notion.blocks.children.list({ block_id: PROJECT_PAGE, page_size: 100 });
-  console.log("\nNotion Dashboard project page, child pages/databases:");
+  console.log("\nScorcio project page, child pages/databases:");
   for (const b of children.results)
     if (isFullBlock(b) && (b.type === "child_page" || b.type === "child_database"))
       console.log(`  ${b.type}: ${b.type === "child_page" ? b.child_page.title : b.child_database.title}`);

@@ -24,12 +24,12 @@ describe("readNotionToken", () => {
   })
   afterAll(() => Object.defineProperty(process, "platform", { value: platform }))
 
-  it("reads the token from the Keychain service notion-dashboard", async () => {
+  it("reads the token from the Keychain service scorcio", async () => {
     keychainReturns(FAKE + "\n")
     await expect(readNotionToken()).resolves.toBe(FAKE)
     const [cmd, args] = mockExecFile.mock.calls[0]
     expect(cmd).toBe("security")
-    expect(args).toEqual(expect.arrayContaining(["find-generic-password", "-s", "notion-dashboard", "-w"]))
+    expect(args).toEqual(expect.arrayContaining(["find-generic-password", "-s", "scorcio", "-w"]))
   })
 
   it("reads the Keychain only once", async () => {
