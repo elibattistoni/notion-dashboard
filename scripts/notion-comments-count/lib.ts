@@ -162,7 +162,7 @@ export function inline(text: string): any[] {
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index > last) push(text.slice(last, m.index));
-    if (m[1] !== undefined) push(m[1], { bold: true });
+    if (m[1] !== undefined) push(m[1].replace(/`/g, ""), { bold: true }); // code inside bold: plain bold
     else if (m[2] !== undefined) push(m[2], { code: true });
     else out.push({ type: "mention", mention: { type: "page", page: { id: m[3] } } });
     last = m.index + m[0].length;
