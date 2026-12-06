@@ -155,3 +155,13 @@ Changes made in Notion or by an agent show up in an open window within about 20 
 - Read-only: no editing, search or keyboard shortcuts yet.
 - Content-Security-Policy: inline `style` attributes are still allowed, and Next.js's built-in 500 page loses its dark-mode styling (own error pages come in R0.1).
 - No static export yet (`proxy.ts` and per-request rendering need a server), so no hosted demo.
+
+## Licence
+
+Scorcio (this repo) is licensed under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md) (FSL-1.1-ALv2), from [fsl.software](https://fsl.software). You may use, copy, change and share it for any purpose except a Competing Use: offering it, or something with the same or very similar features, in a commercial product or service. Using it at work to see your own Notion workspace is allowed. Two years after each version is released, that version is also available under the Apache License 2.0.
+
+Copyright 2026 Elisa Battistoni.
+
+- The fonts in `site/fonts/` keep their own licence, the SIL Open Font License 1.1 (the `*-OFL.txt` file next to each font). npm dependencies keep their own licences (e.g. `@notionhq/client`, MIT).
+- Notion is a trademark of Notion Labs, Inc. Scorcio works with Notion through its public API and is not affiliated with, endorsed or sponsored by Notion Labs. Each user connects it with their own Notion integration token, under Notion's own terms.
+- Pull requests from outside the project aren't accepted for now, so the code keeps a single copyright holder.
