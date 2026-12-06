@@ -14,27 +14,24 @@ export function ErrorView({ error, retry }: { error: unknown; retry: () => void 
   return (
     <main className="mx-auto max-w-2xl px-6 py-16">
       <h1 className="text-2xl font-semibold">Something went wrong</h1>
-      <p className="mt-2 text-ink-2">
+      <p className="mt-2 text-neutral-600 dark:text-neutral-400">
         {digest ? "A server error occurred." : "This page couldn't be shown."} Try again, or go back to the dashboard.
       </p>
       <div className="mt-10 flex items-center gap-4 text-sm">
         <button
           type="button"
           onClick={retry}
-          className="rounded-lg bg-accent px-3 py-1.5 font-medium text-ground outline-none hover:bg-accent-hi focus-visible:ring-2 focus-visible:ring-accent-hi"
+          className="rounded-md bg-neutral-900 px-3 py-1.5 font-medium text-white outline-none hover:bg-neutral-700 focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300"
         >
           Try again
         </button>
         {/* A full page load on purpose, not client navigation (<Link>): the router may be what broke. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a
-          href="/"
-          className="rounded text-accent underline-offset-2 outline-none hover:text-accent-hi hover:underline focus-visible:ring-2 focus-visible:ring-accent"
-        >
+        <a href="/" className="text-blue-700 underline-offset-2 hover:underline dark:text-blue-400">
           Back to the dashboard
         </a>
       </div>
-      {digest && <p className="mt-10 font-mono text-xs text-muted">Error {digest}</p>}
+      {digest && <p className="mt-10 font-mono text-xs text-neutral-500">Error {digest}</p>}
     </main>
   )
 }
