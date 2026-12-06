@@ -391,11 +391,11 @@ function TaskBody({ content }: { content: ContentResult }) {
       </div>
     )
   }
-  const { body, checklist, bodyTruncated } = content.content
+  const { body, checklist, bodyTruncated, bodyReadFailed } = content.content
   const progress = checklistProgress(checklist)
   return (
     <>
-      {bodyTruncated && <Truncated what="page" />}
+      {bodyTruncated && <Truncated what={bodyReadFailed ? "unread page" : "page"} />}
       {progress && (
         <p className="mb-3 flex items-center gap-2 text-xs text-neutral-500">
           {/* The chip says "Checklist" to assistive technology itself. */}
@@ -661,13 +661,22 @@ function TaskRef({ task, today, compact = false }: { task: Task; today?: string 
   )
 }
 
-/** Said when Notion had more than a source reads (see bodyTruncated / commentsTruncated). */
-function Truncated({ what }: { what: "page" | "comments" }) {
+const TRUNCATED: Record<"page" | "unread page" | "comments", string> = {
+  page: "This page is longer than the dashboard reads: the description and checklist are incomplete. Open the task in Notion for the rest.",
+  "unread page":
+    "Part of this page couldn't be read from Notion: the description and checklist are incomplete. Open the task in Notion for the rest.",
+  comments:
+    "This task has more comments than the dashboard reads: some comments and status changes are missing. Open the task in Notion for the rest.",
+}
+
+/**
+ * Said when Notion had more than a source reads (see bodyTruncated / commentsTruncated), or when a
+ * read failed or ran out of time partway ("unread page", see bodyReadFailed).
+ */
+function Truncated({ what }: { what: keyof typeof TRUNCATED }) {
   return (
     <p className="mb-3 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-      {what === "page"
-        ? "This page is longer than the dashboard reads: the description and checklist are incomplete. Open the task in Notion for the rest."
-        : "This task has more comments than the dashboard reads: some comments and status changes are missing. Open the task in Notion for the rest."}
+      {TRUNCATED[what]}
     </p>
   )
 }

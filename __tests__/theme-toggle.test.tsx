@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
-import { ThemeToggle } from "@/components/ThemeToggle"
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react"
+import { ThemeToggle, useStoredTheme } from "@/components/ThemeToggle"
 import { THEME_SCRIPT } from "@/lib/theme"
 
 // jsdom has no matchMedia; pretend the system is in light mode.
@@ -76,5 +76,13 @@ describe("ThemeToggle", () => {
     expect(document.documentElement).toHaveClass("dark")
     expect(screen.getByRole("button", { name: "Dark" })).toHaveAttribute("aria-pressed", "true")
     setItem.mockRestore()
+  })
+})
+
+describe("useStoredTheme", () => {
+  it("applies the stored choice where the theme script didn't run (the global error page)", () => {
+    localStorage.setItem("theme", "dark")
+    renderHook(() => useStoredTheme())
+    expect(document.documentElement).toHaveClass("dark")
   })
 })

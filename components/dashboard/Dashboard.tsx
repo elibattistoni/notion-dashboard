@@ -207,7 +207,10 @@ function LegendButton({
         active ? "bg-neutral-100 font-medium dark:bg-neutral-800" : "hover:bg-neutral-50 dark:hover:bg-neutral-900"
       }`}
     >
-      <span aria-hidden className="size-2.5 rounded-sm" style={{ background: color }} />
+      {/* SVG fill, not a style attribute: the production CSP blocks inline style attributes. */}
+      <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 shrink-0">
+        <rect width="10" height="10" rx="2" fill={color} />
+      </svg>
       <span className="flex-1">{label}</span>
       <span className="text-neutral-500 tabular-nums">{count}</span>
       {/* Arrow pointing right, towards the panel. Blue while this status is open. */}
@@ -346,7 +349,7 @@ export function StatusPie({
               strokeWidth={STROKE}
               opacity={selected && !isSelected ? 0.35 : 1}
               className="cursor-pointer transition-opacity"
-              style={{ pointerEvents: "stroke" }}
+              pointerEvents="stroke"
               onClick={() => onSelect(s.status)}
             >
               {/* One string: several text children in <title> break hydration. */}
@@ -363,7 +366,7 @@ export function StatusPie({
             stroke={STATUS_STYLE[ring.status].chart}
             strokeWidth={2.5}
             strokeLinecap="round"
-            style={{ pointerEvents: "none" }}
+            pointerEvents="none"
           />
         )}
       </g>
