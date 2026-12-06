@@ -81,12 +81,47 @@ npm run test:smoke    # after a build: Host check, security headers and no block
 
 CI runs the same checks on every pull request (the smoke check right after the build, then the demo build), plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
 
+## Launcher: `project-dashboard`
+
+One command, from any folder: it starts the server in the background if it isn't running, then brings the dashboard's Chrome app window (no tabs, no address bar) to the front, or opens one.
+
+```sh
+project-dashboard                   # open or focus the dashboard
+project-dashboard --project garden  # open a project: exact name or unique start, any case, leading emoji ignored
+project-dashboard --restart         # after a new build: restart the server, then open
+project-dashboard --stop            # stop the server, open nothing
+```
+
+**Install** (once per computer, from the main checkout, which must stay on `main`: the command runs the build of the checkout it lives in, never a feature worktree):
+
+```sh
+npm ci && npm run build
+ln -s "$PWD/scripts/project-dashboard/project-dashboard" ~/.local/bin/project-dashboard
+```
+
+`~/.local/bin` must be on `PATH`. No install scripts: the link is the whole installation, so `git pull` updates the command too.
+
+**Node:** the command itself runs on any `node` on `PATH` that runs TypeScript without a flag (22.18+ in the 22 line, 23.6+, or 24 and later). The server needs Node >=26.13.1 <27 (`package.json` "engines"): the command uses its own Node if it fits, otherwise nvm's install of the `.nvmrc` version (`$NVM_DIR` or `~/.nvm`; `.nvmrc` must hold an exact version such as `26.13.1`, not an alias like `lts/*`). So it also works from a shell without nvm loaded, e.g. a script or an agent's command, where `node` may be Homebrew's. If neither fits, it says so before starting or stopping anything.
+
+**After a merge:** `git pull && npm ci && npm run build`, then `project-dashboard --restart`. When the checkout changed after its build (a pull or a checkout, from git's reflog), the command says so when it starts the server.
+
+**How it works** (`scripts/project-dashboard/`: `cli.ts` runs the processes, `lib.ts` holds the logic, `node --test lib.test.ts` tests it):
+
+- **Is it running?** `GET http://127.0.0.1:4310/api/health` (500 ms timeout). The route answers `{"app":"notion-dashboard"}` without reading Notion, so the command can tell the dashboard from another program on the port. If something else answers, it stops and says so, instead of opening a window on it. Any dashboard server that has this route counts as running, including `npm start` or `npm run dev` in another worktree: the command then opens that server, and `--stop` and `--restart` refuse to touch it.
+- **Starting:** `next start` on 127.0.0.1:4310, in its own process group so it keeps running after the command ends. It gets only the environment it needs (`PATH`, `HOME`, user, locale, temp folder; on Linux the session bus) plus `NODE_ENV=production` and `DATA_SOURCE=notion`: no secrets exported in the shell, no `NODE_OPTIONS` (e.g. a debugger port). The command never reads the Notion token: the server reads it from the Keychain itself. It waits up to 15 s for the health check.
+- **State files:** the server's output goes to `~/Library/Logs/notion-dashboard/server.log`; the process ID and its start time to `server.pid`, and a lock while a run starts the server to `server.starting`, both in `~/Library/Application Support/notion-dashboard/`. On Linux all three are in `$XDG_STATE_HOME/notion-dashboard/` (when set to an absolute path), else `~/.local/state/notion-dashboard/`. Checks: the last folder must be yours and not writable by others (the folders above it are not checked: they are in your home folder); the files are never opened through a symlink, never block on a special file, and must be regular files of yours that others can't write to, checked before a file is emptied. A file that fails a check stops the command with a message.
+- **One starter:** of two runs at the same moment, only the one holding the lock starts the server, after checking again that nothing answers; the other waits for it. The process ID is recorded only once the server answers and the process is still running; if `ps` gives no start time, the command says that `--stop` won't manage this server. Not covered: a server started by hand that takes the port in the few milliseconds between the check and the start, or the command being killed between starting the server and recording it.
+- **Stopping:** `--stop` and `--restart` signal the recorded process group only if its process still has the recorded start time (read in UTC and the C locale, so the shell's time zone and language don't matter), still leads its own process group, and is a Next.js process running from this checkout. That makes a process ID reused after a reboot very unlikely to pass; the check and the signal are separate steps, a few milliseconds apart. They wait until the process has exited (Next.js closes the port first and finishes its requests after); if the process can't be checked, or doesn't exit within 5 s, the PID file stays for another try. The PID file is removed only if it still holds the stopped record, so a server started meanwhile by another run keeps its own. `--restart` checks first that a new server can start (build, dependencies, Node).
+- **The window, macOS:** AppleScript looks for a Chrome window whose page is the dashboard and brings it to the front (with `--project`, it also moves it to that project). The first run asks to let the terminal control Google Chrome (System Settings > Privacy & Security > Automation); without it, every run opens a new window. No window found: `open -n -a "Google Chrome" --args --app=<url>`.
+- **The window, Linux:** with `wmctrl` installed and an X11 session, the window is found by its title (every page title ends with "Notion Dashboard") and focused. On Wayland, or without `wmctrl`, or with `--project` (wmctrl can't change a window's page), it opens a new window with `google-chrome` (or `chromium`) `--app=<url>`. A Chrome that can't be started is reported; one that starts and exits at once (e.g. no display) isn't detected yet. The server can't read the token on Linux yet (macOS Keychain only), so the dashboard shows the token error there.
+- **Timing** (this Mac, measured once): focus 0.2 s, cold start with the server 0.5–0.6 s, `--project` 1.2 s (it reads the project list from the server).
+
 ## Folders
 
 - `app/`: routes. `(dashboard)/` holds the pages shared by both builds; `api/` (local build only) reads Notion.
 - `components/dashboard/`: the views; `components/sources/`: which data source a build uses.
 - `lib/data/`: the data model, the data-source interface, the demo source and the pure task logic; `lib/notion/`: server-only Notion reads.
-- `spikes/`, `scripts/`: standalone Node scripts (R0.0 API test, one-time data migration), each with its own `package.json`. They are not part of the app's checks. The migration (`scripts/history-to-comments`) ran once on 27 Nov 2026; its `apply` command is disabled, so it can't run again.
+- `spikes/`, `scripts/`: standalone Node scripts (R0.0 API test, one-time data migration, the `project-dashboard` launcher), each with its own `package.json`. They are not part of the app's checks. The migration (`scripts/history-to-comments`) ran once on 27 Nov 2026; its `apply` command is disabled, so it can't run again.
 
 ## Reading a task's page
 

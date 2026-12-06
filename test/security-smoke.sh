@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the request boundary on the built app (run `npm run build` first): Host check and security
 # headers as a browser would see them. Starts `next start` on 127.0.0.1:4310 and stops it at the end.
-# Requests only pages and static files, never the API routes, so it needs no Notion token and never
-# reads Notion (the pages load their data in the browser, which curl doesn't run).
+# Requests only pages, static files and the health route (which never reads Notion), so it needs no
+# Notion token and never reads Notion (the pages load their data in the browser, which curl doesn't
+# run). The other API routes are requested only with a foreign Host, which never reaches them.
 set -euo pipefail
 
 BASE="http://127.0.0.1:4310"
@@ -135,6 +136,11 @@ expect_status "foreign Host, POST" 403 -X POST -H "$FOREIGN" "$BASE/"
 expect_status "foreign Host, workspace API" 403 -H "$FOREIGN" "$BASE/api/workspace"
 expect_status "foreign Host, task content API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/content"
 expect_status "foreign Host, task comments API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/comments"
+expect_status "own Host, health API" 200 "$BASE/api/health"
+curl -s -D "$TMP/health.h" -o /dev/null "$BASE/api/health"
+check "health API has a CSP" test -n "$(header content-security-policy "$TMP/health.h")"
+check "health API is never cached" test "$(header cache-control "$TMP/health.h")" = "no-store"
+expect_status "foreign Host, health API" 403 -H "$FOREIGN" "$BASE/api/health"
 
 # Known exception: Next.js's path-cleanup redirects (trailing or double slash) answer before proxy.ts.
 # They must carry no page content, and point back to the same origin, where the check applies.

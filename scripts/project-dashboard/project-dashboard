@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+// The project-dashboard command. Plain JavaScript, so any Node can run it and say what it needs;
+// the logic is TypeScript (cli.ts), which Node runs directly (no flag) from 22.18 in the 22 line and
+// from 23.6 on. Install: a symlink to this file in a folder on PATH (README.md, "Launcher").
+const [major, minor] = process.versions.node.split(".").map(Number)
+if (major < 22 || (major === 22 && minor < 18) || (major === 23 && minor < 6)) {
+  console.error(`project-dashboard needs Node 22.18+ (22 line), 23.6+ or 24 and later; this is Node ${process.versions.node}.`)
+  process.exit(1)
+}
+// Some Node versions print an ExperimentalWarning for type stripping when they load cli.ts. Drop
+// exactly that warning, only while cli.ts loads; every other warning passes.
+const TYPE_STRIPPING = "Type Stripping is an experimental feature and might change at any time"
+const emitWarning = process.emitWarning
+process.emitWarning = function (warning, ...rest) {
+  const type = typeof rest[0] === "string" ? rest[0] : rest[0]?.type
+  if (warning === TYPE_STRIPPING && type === "ExperimentalWarning") return
+  return emitWarning.call(process, warning, ...rest)
+}
+import("./cli.ts").finally(() => {
+  process.emitWarning = emitWarning
+})

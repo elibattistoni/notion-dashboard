@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { GET as getHealth } from "@/app/api/health/route.local"
 import { GET as getComments } from "@/app/api/tasks/[taskId]/comments/route.local"
 import { GET as getContent } from "@/app/api/tasks/[taskId]/content/route.local"
 import { loadTaskComments, loadTaskContent } from "@/lib/notion/content"
@@ -47,6 +48,15 @@ describe("GET /api/tasks/[taskId]/content", () => {
     const request = new Request("http://127.0.0.1:4310/")
     await getContent(request, { params: Promise.resolve({ taskId: "00000000000040008000000000000001" }) })
     expect(mockContent).toHaveBeenCalledWith("00000000000040008000000000000001", request.signal)
+  })
+})
+
+describe("GET /api/health", () => {
+  it("names the app, never cached", async () => {
+    const res = getHealth()
+    expect(res.status).toBe(200)
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(await res.json()).toEqual({ app: "notion-dashboard" })
   })
 })
 
