@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
 
-export const metadata: Metadata = { title: "Project · Scorcio" }
+export const metadata: Metadata = { title: "Project" }
 
 // /project?id=<project id>: the project's List tab.
 export default function ProjectListPage() {

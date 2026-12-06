@@ -187,6 +187,16 @@ describe("findAppWindow", () => {
     assert.equal(findAppWindow(""), null);
     assert.equal(findAppWindow("0x01 0 host Scorcio (demo)"), null);
   });
+
+  it("skips demo pages and the product page listed before the local app", () => {
+    const list = [
+      "0x01 0 host Project · Scorcio (demo)", // every demo title ends in "(demo)" (title template)
+      "0x02 0 host Docs · Scorcio (demo)",
+      "0x03 0 host Not found · Scorcio - Google Chrome", // the product page's 404 in a normal window
+      "0x04 0 host Project · Scorcio",
+    ].join("\n");
+    assert.equal(findAppWindow(list), "0x04");
+  });
 });
 
 describe("statePaths", () => {
