@@ -34,12 +34,15 @@ const NOTION_MARKERS = ["api/workspace", "api/tasks", "notionhq", "api.notion.co
 
 /**
  * Each figure on the page, with what the README must still say for it. The README is the source:
- * when a figure changes there, this check fails until the page follows.
+ * when a figure changes there, this check fails until the page follows. `page` is text, or a pattern
+ * when a figure alone isn't unique on the page (the 3 must sit next to its own caption).
  */
 const FIGURES = [
   { page: "~20 s", readme: /within about 20 s/ },
-  { page: "3</span>", readme: /a check is 3 requests/ },
-  { page: "A typical check is 3 requests", readme: /a check is 3 requests/ },
+  {
+    page: /<span class="h figure-n">3<\/span>\s*<span class="figure-label">requests per check<\/span>/,
+    readme: /a check is 3 requests/,
+  },
   { page: "0.7 s", readme: /all 119 tasks load in 2 requests, about 0\.7 s/ },
   { page: "to load 119 tasks, in 2 requests", readme: /all 119 tasks load in 2 requests/ },
   { page: "any other Host header gets 403", readme: /any other `Host` gets 403/ },
@@ -168,7 +171,8 @@ for (const file of files.filter(f => f.endsWith(".woff2") && dirname(f) === join
 const readme = await readFile(join(root, "README.md"), "utf8")
 const index = await readFile(join(OUT, "index.html"), "utf8")
 for (const { page, readme: backing } of FIGURES) {
-  if (!index.includes(page)) fail(`index.html: "${page}" not found (update FIGURES in site/build.mjs)`)
+  const found = typeof page === "string" ? index.includes(page) : page.test(index)
+  if (!found) fail(`index.html: "${page}" not found (update FIGURES in site/build.mjs)`)
   if (!backing.test(readme)) fail(`README.md no longer says ${backing} for "${page}" on the page`)
 }
 const { dependencies } = JSON.parse(await readFile(join(root, "package.json"), "utf8"))

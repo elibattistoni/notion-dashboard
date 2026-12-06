@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#0E0E0C"/>
-  <rect x="6" y="6" width="9" height="9" fill="#FFD21F"/>
-  <rect x="17" y="6" width="9" height="9" fill="#4A4A42"/>
-  <rect x="6" y="17" width="9" height="9" fill="#4A4A42"/>
-  <rect x="17" y="17" width="9" height="9" fill="#FFD21F"/>
+  <!-- A ring in the status colours, in lifecycle order from the top: todo, in progress, done, merged, released. -->
+  <g fill="none" stroke-width="6" transform="rotate(-90 16 16)">
+    <circle cx="16" cy="16" r="11" pathLength="100" stroke="#9A9A9A" stroke-dasharray="18 82"/>
+    <circle cx="16" cy="16" r="11" pathLength="100" stroke="#5B8DEF" stroke-dasharray="18 82" stroke-dashoffset="-20"/>
+    <circle cx="16" cy="16" r="11" pathLength="100" stroke="#4CB26E" stroke-dasharray="18 82" stroke-dashoffset="-40"/>
+    <circle cx="16" cy="16" r="11" pathLength="100" stroke="#9477E0" stroke-dasharray="18 82" stroke-dashoffset="-60"/>
+    <circle cx="16" cy="16" r="11" pathLength="100" stroke="#45AFA2" stroke-dasharray="18 82" stroke-dashoffset="-80"/>
+  </g>
 </svg>

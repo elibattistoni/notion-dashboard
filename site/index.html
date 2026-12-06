@@ -10,283 +10,311 @@
       content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
     <meta name="referrer" content="no-referrer" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0E0E0C" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#F4F4F3" />
     <title>Scorcio · Every project, on one board</title>
     <meta
       name="description"
-      content="A dashboard on top of Notion for work you share with AI agents. Claude Code and Codex change a task; the board shows it within about 20 seconds. The token stays on your Mac."
+      content="Project management without the clutter, on top of your own Notion. Built for the work you share with AI agents: when Claude Code or Codex changes a task, the board shows it within about 20 seconds."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preload" href="/fonts/big-shoulders-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/geist-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/sora-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
 
     <header class="site-header wrap">
-      <a class="brand" href="#top">
-        <span class="mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
-        Scorcio
-      </a>
-      <nav class="site-nav mono" aria-label="Main">
+      <a class="brand" href="#top">Scorcio</a>
+      <nav class="site-nav" aria-label="Main">
         <a href="#board">The board</a>
         <a href="#live">Live</a>
         <a href="#security">Security</a>
-        <a class="nav-demo" href="/demo/">Live demo</a>
+        <a class="button button-primary button-small" href="/demo/">Live demo</a>
       </nav>
     </header>
 
     <main id="main">
-      <!-- 2 · Hero -->
+      <!-- Hero. The status chart uses made-up demo data. -->
       <section id="top" class="hero wrap" aria-labelledby="hero-title">
-        <div class="hero-title">
-          <p class="eyebrow mono">Live from your Notion</p>
-          <h1 id="hero-title" class="h h-1">Every project,<br />on one board.</h1>
-        </div>
-        <div class="hero-text">
-          <p>
-            A dashboard on top of Notion for work you share with AI agents. Claude Code and Codex change a task; the
-            board shows it within about 20 seconds.
+        <div>
+          <h1 id="hero-title" class="h h-1">Every project, on one board.</h1>
+          <p class="hero-text">
+            Project management without the clutter, on top of your own Notion. Built for the work you share with AI
+            agents.
           </p>
           <div class="actions">
             <a class="button button-primary" href="/demo/">Open the live demo →</a>
-            <a class="button button-ghost" href="#security">Where the token lives</a>
+            <span class="button soon">Download <span class="soon-tag">coming soon</span></span>
           </div>
         </div>
-      </section>
-
-      <!-- 3 · The board: drawn in HTML and CSS, made-up demo data only. -->
-      <section id="board" class="board wrap" aria-label="Latest changes on the board">
-        <div class="panel">
-          <div class="board-scroll" tabindex="0" role="region" aria-label="Latest changes, scrolls sideways">
-            <div class="board-head mono">
-              <span>All projects · latest changes</span>
-              <span class="board-updated">Updated 18:05</span>
+        <div class="chart">
+          <div class="donut" role="img" aria-label="Donut chart: 26 tasks by status (made-up data)">
+            <div class="donut-hole">
+              <span class="h donut-n">26</span>
+              <span class="donut-label">tasks</span>
             </div>
-            <table class="board-table">
-              <caption class="visually-hidden">
-                Latest changes across all projects (made-up data)
-              </caption>
-              <colgroup>
-                <col class="col-time" />
-                <col />
-                <col class="col-project" />
-                <col class="col-due" />
-                <col class="col-status" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">Changed</th>
-                  <th scope="col">Task</th>
-                  <th scope="col">Project</th>
-                  <th scope="col">Due</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="row-hot">
-                  <td class="cell-time">18:05</td>
-                  <td class="cell-task">Planting calendar view</td>
-                  <td class="cell-project">Garden Planner</td>
-                  <td class="cell-due">30 Nov</td>
-                  <td><span class="chip chip-in-progress">in progress</span></td>
-                </tr>
-                <tr>
-                  <td class="cell-time">18:04</td>
-                  <td class="cell-task">Import recipes from a JSON export</td>
-                  <td class="cell-project">Recipe Box</td>
-                  <td class="cell-due">27 Nov</td>
-                  <td><span class="chip chip-in-progress">in progress</span></td>
-                </tr>
-                <tr>
-                  <td class="cell-time">17:52</td>
-                  <td class="cell-task">Opening hours page</td>
-                  <td class="cell-project">Bakery website</td>
-                  <td class="cell-due">28 Nov</td>
-                  <td><span class="chip chip-in-progress">in progress</span></td>
-                </tr>
-                <tr>
-                  <td class="cell-time">17:40</td>
-                  <td class="cell-task">Search by ingredient</td>
-                  <td class="cell-project">Recipe Box</td>
-                  <td class="cell-due"></td>
-                  <td><span class="chip chip-merged">merged</span></td>
-                </tr>
-                <tr>
-                  <td class="cell-time">16:15</td>
-                  <td class="cell-task">Fix watering reminders sent twice</td>
-                  <td class="cell-project">Garden Planner</td>
-                  <td class="cell-due">26 Nov</td>
-                  <td><span class="chip chip-todo">todo</span></td>
-                </tr>
-                <tr>
-                  <td class="cell-time">15:30</td>
-                  <td class="cell-task">Back up the NAS to an external disk</td>
-                  <td class="cell-project">Home lab</td>
-                  <td class="cell-due"></td>
-                  <td><span class="chip chip-done">done</span></td>
-                </tr>
-              </tbody>
-            </table>
           </div>
+          <ul class="legend" role="list">
+            <li><span class="dot dot-in-progress"></span><span class="legend-name">in progress</span><span>4</span></li>
+            <li><span class="dot dot-todo"></span><span class="legend-name">todo</span><span>13</span></li>
+            <li><span class="dot dot-done"></span><span class="legend-name">done</span><span>5</span></li>
+            <li><span class="dot dot-merged"></span><span class="legend-name">merged</span><span>2</span></li>
+            <li><span class="dot dot-released"></span><span class="legend-name">released</span><span>1</span></li>
+            <li><span class="dot dot-retired"></span><span class="legend-name">retired</span><span>1</span></li>
+          </ul>
         </div>
-        <p class="board-note">
-          An illustration with made-up tasks from the demo. The real one reads your own workspace.
-        </p>
       </section>
 
-      <!-- 4 · Figures: each must match the README (checked by site/build.mjs). -->
-      <section class="figures" aria-label="In figures">
-        <ul class="figures-list wrap">
-          <li class="figure">
-            <span class="h figure-n">~20 s</span>
-            <span class="figure-label">from a change in Notion to your screen</span>
-          </li>
-          <li class="figure">
-            <span class="h figure-n">3</span>
-            <span class="figure-label">requests per check</span>
-          </li>
-          <li class="figure">
-            <span class="h figure-n">0.7 s</span>
-            <span class="figure-label">to load 119 tasks, in 2 requests</span>
-          </li>
-        </ul>
-      </section>
+      <!-- The sections follow the task statuses down a tree line. -->
+      <div class="wrap">
+        <div class="spine">
+          <!-- todo · Four views, drawn as small pieces of the app (made-up data). -->
+          <section id="board" class="node" aria-labelledby="board-title">
+            <p class="node-status">
+              <span class="pill pill-lg pill-todo"><span class="dot"></span>todo</span>
+            </p>
+            <h2 id="board-title" class="h h-2">Four views. One source of truth: your Notion.</h2>
+            <ol class="views" role="list">
+              <li>
+                <div class="snip" aria-hidden="true">
+                  <p class="snip-head">Due soon <span class="snip-count">10</span></p>
+                  <p class="due-row">
+                    <span class="due-task">Fix watering reminders sent twice</span>
+                    <span class="due-date due-overdue">26 Nov</span>
+                    <svg class="i flag flag-urgent" viewBox="0 0 14 14"><path d="M3 13V2h8L8.8 5 11 8H3" /></svg>
+                  </p>
+                  <p class="due-row">
+                    <span class="due-task">Opening hours page</span>
+                    <span class="due-date">28 Nov</span>
+                    <svg class="i flag flag-high" viewBox="0 0 14 14"><path d="M3 13V2h8L8.8 5 11 8H3" /></svg>
+                  </p>
+                  <p class="due-row">
+                    <span class="due-task">Frost date markers</span>
+                    <span class="due-date">29 Nov</span>
+                    <svg class="i flag flag-normal" viewBox="0 0 14 14"><path d="M3 13V2h8L8.8 5 11 8H3" /></svg>
+                  </p>
+                </div>
+                <h3 class="h h-3">Dashboard</h3>
+                <p class="view-body">Status, priority and due dates, across projects.</p>
+              </li>
+              <li>
+                <div class="snip" aria-hidden="true">
+                  <p>
+                    <span class="pill pill-in-progress"><span class="dot"></span>in progress</span>
+                  </p>
+                  <ul class="tree">
+                    <li>Planting calendar view</li>
+                    <li>Frost date markers</li>
+                    <li>Opening hours page</li>
+                  </ul>
+                </div>
+                <h3 class="h h-3">Projects</h3>
+                <p class="view-body">List and board, grouped by status.</p>
+              </li>
+              <li>
+                <div class="snip" aria-hidden="true">
+                  <p class="snip-head">
+                    Checklist
+                    <span class="tag">
+                      <svg class="i" viewBox="0 0 14 14">
+                        <rect x="2" y="2" width="10" height="10" rx="2.5" />
+                        <path d="m4.8 7.2 1.6 1.6 3-3.4" />
+                      </svg>
+                      2/3
+                    </span>
+                  </p>
+                  <p class="check check-done">
+                    <span class="box box-on"
+                      ><svg viewBox="0 0 14 14"><path d="m3.2 7.4 2.5 2.5 5-5.6" /></svg
+                    ></span>
+                    Month grid layout
+                  </p>
+                  <p class="check check-done">
+                    <span class="box box-on"
+                      ><svg viewBox="0 0 14 14"><path d="m3.2 7.4 2.5 2.5 5-5.6" /></svg
+                    ></span>
+                    Sowing and harvest bars
+                  </p>
+                  <p class="check"><span class="box"></span>Print styles</p>
+                </div>
+                <h3 class="h h-3">Task window</h3>
+                <p class="view-body">Page body, comments and dependencies.</p>
+              </li>
+              <li>
+                <div class="snip" aria-hidden="true">
+                  <p class="doc">
+                    <svg class="i" viewBox="0 0 14 14">
+                      <path d="M3.5 1.5h5l2.5 2.5v8.5h-7.5zM8.5 1.5V4H11M5.5 7h3.5M5.5 9.5h3.5" />
+                    </svg>
+                    Project brief
+                  </p>
+                  <p class="doc">
+                    <svg class="i" viewBox="0 0 14 14">
+                      <path d="M3.5 1.5h5l2.5 2.5v8.5h-7.5zM8.5 1.5V4H11M5.5 7h3.5M5.5 9.5h3.5" />
+                    </svg>
+                    Decisions
+                  </p>
+                  <p class="doc">
+                    <svg class="i" viewBox="0 0 14 14">
+                      <path d="M3.5 1.5h5l2.5 2.5v8.5h-7.5zM8.5 1.5V4H11M5.5 7h3.5M5.5 9.5h3.5" />
+                    </svg>
+                    Notes
+                  </p>
+                </div>
+                <h3 class="h h-3">Docs</h3>
+                <p class="view-body">Briefs, decisions and notes, next to the tasks.</p>
+              </li>
+            </ol>
+            <p class="read-only">
+              <span><strong>Read-only.</strong> To change anything (a task, a status, a doc), open it in Notion.</span>
+              <span class="tag tag-panel" aria-hidden="true">
+                <svg class="i" viewBox="0 0 14 14"><path d="M6 3H3v8h8V8M8.5 2.5h3v3M11.5 2.5 6.5 7.5" /></svg>
+                Open in Notion
+              </span>
+            </p>
+          </section>
 
-      <!-- 5 · Four views -->
-      <section id="views" class="views wrap" aria-labelledby="views-title">
-        <h2 id="views-title" class="h h-2">Four views. One source of truth: your Notion.</h2>
-        <ol class="views-list">
-          <li class="view">
-            <span class="view-n" aria-hidden="true">01</span>
-            <div>
-              <h3 class="view-title">Dashboard</h3>
-              <p class="view-body">Tasks by status, high priority and due soon, for every project or just one.</p>
+          <!-- in progress · Live updates. Figures: each must match the README (checked by site/build.mjs). -->
+          <section id="live" class="node" aria-labelledby="live-title">
+            <p class="node-status">
+              <span class="pill pill-lg pill-in-progress"><span class="dot"></span>in progress</span>
+            </p>
+            <div class="live">
+              <h2 id="live-title" class="h h-2">Agents work. The board keeps up.</h2>
+              <ol class="log" role="list" aria-label="Activity log (made-up data)">
+                <li>
+                  <span class="log-time">18:04</span>
+                  <span class="log-who">Codex</span>
+                  <span class="log-what">Planting calendar view: todo → in progress</span>
+                </li>
+                <li>
+                  <span class="log-time">18:05</span>
+                  <span class="log-who">Claude Code</span>
+                  <span class="log-what">Comment on Import recipes: “PR opened, checks green”</span>
+                </li>
+                <li>
+                  <span class="log-time">18:05</span>
+                  <span class="log-who log-who-app">Scorcio</span>
+                  <span class="log-what">Board updated · 2 changes</span>
+                </li>
+                <li>
+                  <span class="log-time">18:06</span>
+                  <span class="log-who log-who-app">Scorcio</span>
+                  <span class="log-what">Checked · nothing new</span>
+                </li>
+              </ol>
             </div>
-          </li>
-          <li class="view">
-            <span class="view-n" aria-hidden="true">02</span>
-            <div>
-              <h3 class="view-title">Projects</h3>
-              <p class="view-body">
-                List and board, grouped by status, with subtasks, blockers and releases in each row.
-              </p>
+            <ul class="figures" role="list">
+              <li>
+                <span class="h figure-n">~20 s</span>
+                <span class="figure-label">from a change in Notion to your screen</span>
+              </li>
+              <li>
+                <span class="h figure-n">3</span>
+                <span class="figure-label">requests per check</span>
+              </li>
+              <li>
+                <span class="h figure-n">0.7 s</span>
+                <span class="figure-label">to load 119 tasks, in 2 requests</span>
+              </li>
+            </ul>
+          </section>
+
+          <!-- done · Security: each claim matches the README. -->
+          <section id="security" class="node" aria-labelledby="security-title">
+            <p class="node-status">
+              <span class="pill pill-lg pill-done"><span class="dot"></span>done</span>
+            </p>
+            <h2 id="security-title" class="h h-2">The token stays on your Mac.</h2>
+            <ul class="claims" role="list">
+              <li>
+                <span class="tick" aria-hidden="true"
+                  ><svg viewBox="0 0 14 14"><path d="m3.2 7.4 2.5 2.5 5-5.6" /></svg
+                ></span>
+                <div>
+                  <h3 class="claim-title">Token in the macOS Keychain</h3>
+                  <p>Never logged, saved to a file or sent to the browser.</p>
+                </div>
+              </li>
+              <li>
+                <span class="tick" aria-hidden="true"
+                  ><svg viewBox="0 0 14 14"><path d="m3.2 7.4 2.5 2.5 5-5.6" /></svg
+                ></span>
+                <div>
+                  <h3 class="claim-title">Reachable from your machine only</h3>
+                  <p>Bound to 127.0.0.1; any other Host header gets 403.</p>
+                </div>
+              </li>
+              <li>
+                <span class="tick" aria-hidden="true"
+                  ><svg viewBox="0 0 14 14"><path d="m3.2 7.4 2.5 2.5 5-5.6" /></svg
+                ></span>
+                <div>
+                  <h3 class="claim-title">A strict Content-Security-Policy</h3>
+                  <p>On every page of the local app, checked on each build.</p>
+                </div>
+              </li>
+              <li>
+                <span class="tick" aria-hidden="true"
+                  ><svg viewBox="0 0 14 14"><path d="m3.2 7.4 2.5 2.5 5-5.6" /></svg
+                ></span>
+                <div>
+                  <h3 class="claim-title">A demo with no Notion code</h3>
+                  <p>A separate build on made-up data.</p>
+                </div>
+              </li>
+              <li>
+                <span class="tick" aria-hidden="true"
+                  ><svg viewBox="0 0 14 14"><path d="m3.2 7.4 2.5 2.5 5-5.6" /></svg
+                ></span>
+                <div>
+                  <h3 class="claim-title">Scanned on every change</h3>
+                  <p>TruffleHog, Semgrep and npm audit in CI.</p>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <!-- merged · How it's built, as a service -->
+          <section id="built" class="node" aria-label="About">
+            <p class="node-status">
+              <span class="pill pill-lg pill-merged"><span class="dot"></span>merged</span>
+            </p>
+            <div class="about">
+              <div>
+                <h2 class="h h-about">How it's built</h2>
+                <p>
+                  Next.js 16, React 19, TypeScript and Tailwind. One codebase, two builds: the local app and a static
+                  demo.
+                </p>
+              </div>
+              <div>
+                <h2 class="h h-about">As a service</h2>
+                <p>A board on your team's Notion, delivered with tests and a security review.</p>
+                <a class="text-link" href="mailto:hello@develysverse.com">hello@develysverse.com →</a>
+              </div>
             </div>
-          </li>
-          <li class="view">
-            <span class="view-n" aria-hidden="true">03</span>
-            <div>
-              <h3 class="view-title">Task window</h3>
-              <p class="view-body">Page body, comments and dependencies, read from Notion when you open it.</p>
+          </section>
+
+          <!-- released · Demo -->
+          <section id="demo" class="node" aria-labelledby="demo-title">
+            <p class="node-status">
+              <span class="pill pill-lg pill-released"><span class="dot"></span>released</span>
+            </p>
+            <h2 id="demo-title" class="h h-demo">See it move.</h2>
+            <p class="demo-text">The demo is the same app on made-up data, in your browser. The app is coming soon.</p>
+            <div class="actions">
+              <a class="button button-primary" href="/demo/">Open the live demo →</a>
+              <span class="button soon">Download <span class="soon-tag">coming soon</span></span>
             </div>
-          </li>
-          <li class="view">
-            <span class="view-n" aria-hidden="true">04</span>
-            <div>
-              <h3 class="view-title">Docs</h3>
-              <p class="view-body">Each project's briefs, decisions and notes, next to its tasks.</p>
-            </div>
-          </li>
-        </ol>
-      </section>
-
-      <!-- 6 · Live -->
-      <section id="live" class="live wrap" aria-labelledby="live-title">
-        <div>
-          <h2 id="live-title" class="h h-2">Agents work.<br />The board keeps up.</h2>
-          <p class="lead">
-            No reload, no page-hopping. A typical check is 3 requests, well under Notion's rate limit, and checks pause
-            while the tab is hidden.
-          </p>
+          </section>
         </div>
-        <ol class="log panel" aria-label="Activity log (made-up data)">
-          <li class="log-entry">
-            <span class="log-time">18:04</span>
-            <span class="log-who mono">Codex</span>
-            <span class="log-what">Planting calendar view: todo → in progress</span>
-          </li>
-          <li class="log-entry">
-            <span class="log-time">18:05</span>
-            <span class="log-who mono">Claude Code</span>
-            <span class="log-what">Comment on Import recipes: “PR opened, checks green”</span>
-          </li>
-          <li class="log-entry">
-            <span class="log-time">18:05</span>
-            <span class="log-who log-who-app mono">Scorcio</span>
-            <span class="log-what">Board updated · 2 changes</span>
-          </li>
-          <li class="log-entry">
-            <span class="log-time">18:06</span>
-            <span class="log-who log-who-app mono">Scorcio</span>
-            <span class="log-what">Checked · nothing new</span>
-          </li>
-        </ol>
-      </section>
-
-      <!-- 7 · Security: each claim matches the README. -->
-      <section id="security" class="security wrap" aria-labelledby="security-title">
-        <h2 id="security-title" class="h h-2">The token stays on your Mac.</h2>
-        <p class="lead">Security came before features. Each claim has code or a CI check behind it.</p>
-        <dl class="claims">
-          <div class="claim">
-            <dt>Token in the macOS Keychain</dt>
-            <dd>Read on the server only. Never logged, written to a file or sent to the browser.</dd>
-          </div>
-          <div class="claim">
-            <dt>Reachable from your machine only</dt>
-            <dd>Bound to 127.0.0.1; any other Host header gets 403, which blocks DNS rebinding.</dd>
-          </div>
-          <div class="claim">
-            <dt>A strict Content-Security-Policy</dt>
-            <dd>On every page, data request and static file, checked by a smoke test on each build.</dd>
-          </div>
-          <div class="claim">
-            <dt>A demo with no Notion code</dt>
-            <dd>A separate static build on made-up data. The deploy stops if Notion code gets in.</dd>
-          </div>
-          <div class="claim">
-            <dt>Scanned on every change</dt>
-            <dd>TruffleHog, Semgrep and npm audit run in CI on each pull request.</dd>
-          </div>
-        </dl>
-      </section>
-
-      <!-- 8 · Yellow band -->
-      <section class="band" aria-labelledby="band-title">
-        <div class="band-inner wrap">
-          <h2 id="band-title" class="h h-band">See it move.</h2>
-          <div class="band-text">
-            <p>The demo is the same app on made-up data, running in your browser. No sign-in.</p>
-            <a class="button button-dark" href="/demo/">Open the live demo →</a>
-          </div>
-        </div>
-      </section>
-
-      <!-- 9 · How it's built, as a service -->
-      <section class="about wrap" aria-label="About">
-        <div>
-          <h2 class="label mono">How it's built</h2>
-          <p>
-            Next.js 16, React 19, TypeScript and Tailwind. One codebase, two builds: the local app reads Notion on a
-            server bound to 127.0.0.1; the demo is a static export with no Notion code.
-          </p>
-        </div>
-        <div>
-          <h2 class="label mono">As a service</h2>
-          <p>
-            Want a board on your team's Notion? The views your team uses, on the workspace you already have, delivered
-            with tests and a security review.
-          </p>
-          <a href="mailto:hello@develysverse.com">hello@develysverse.com →</a>
-        </div>
-      </section>
+      </div>
     </main>
 
-    <!-- 10 · Footer -->
     <footer class="site-footer">
-      <div class="footer-inner wrap mono">
+      <div class="footer-inner wrap">
         <span>Elisa Battistoni · <a href="https://develysverse.com">develysverse.com</a></span>
         <span>Not affiliated with Notion Labs</span>
       </div>
