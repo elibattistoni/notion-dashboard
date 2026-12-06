@@ -6,6 +6,7 @@ import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { notionPageUrl } from "@/lib/data/links"
 import type { DataSource } from "@/lib/data/source"
+import { demoUrl } from "@/components/dashboard/CopyLinkButton"
 import { DataProvider } from "@/components/dashboard/DataProvider"
 import { SourceProvider } from "@/components/sources/SourceContext"
 import { navigation, renderWithData } from "@/test/render-with-data"
@@ -33,6 +34,25 @@ describe("notionPageUrl", () => {
       "https://app.notion.com/p/426542b5bc6e81a3badfcd3070836a32",
     )
     expect(notionPageUrl("garden")).toBe("https://app.notion.com/p/garden")
+  })
+})
+
+describe("demoUrl", () => {
+  const origin = "https://example.test"
+
+  it("puts the demo's base path in front of the app path, keeping query and anchor", () => {
+    expect(demoUrl("/project/?id=garden&task=g1", origin, "/demo")).toBe(
+      "https://example.test/demo/project/?id=garden&task=g1",
+    )
+    expect(demoUrl("/project/docs?id=garden#doc-1", origin, "/demo")).toBe(
+      "https://example.test/demo/project/docs/?id=garden#doc-1",
+    )
+    expect(demoUrl("/?task=g1", origin, "/demo")).toBe("https://example.test/demo/?task=g1")
+  })
+
+  it("works without a base path", () => {
+    expect(demoUrl("/project?id=garden", origin, "")).toBe("https://example.test/project/?id=garden")
+    expect(demoUrl("/", origin, "")).toBe("https://example.test/")
   })
 })
 

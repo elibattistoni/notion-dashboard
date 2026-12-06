@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react"
 import { notionPageUrl } from "@/lib/data/links"
+import { BASE_PATH } from "@/lib/routes"
 import { useData } from "./DataProvider"
 
 /** The result of the last copy, with the name it was for: a later prop change can't relabel it. */
@@ -13,12 +14,13 @@ type CopyState = { kind: "idle" } | { kind: "copied" | "failed"; name: string }
 const IDLE: CopyState = { kind: "idle" }
 
 /**
- * The demo's absolute link for an app path. The export serves every page as <route>/index.html
- * (trailingSlash), so the path ends in "/": a static host doesn't have to redirect, and the query
- * string and #anchor stay as they are.
+ * The demo's absolute link for an app path. The demo is served under its base path (/demo), which
+ * next/link adds on its own but a URL built here must add itself. The export serves every page as
+ * <route>/index.html (trailingSlash), so the path ends in "/": a static host doesn't have to
+ * redirect, and the query string and #anchor stay as they are.
  */
-export function demoUrl(href: string, origin: string): string {
-  const url = new URL(href, origin)
+export function demoUrl(href: string, origin: string, basePath: string = BASE_PATH): string {
+  const url = new URL(basePath + href, origin)
   if (!url.pathname.endsWith("/")) url.pathname += "/"
   return url.href
 }

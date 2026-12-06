@@ -22,7 +22,17 @@ One codebase, two builds, chosen by `DATA_SOURCE` (see `next.config.ts`):
 | Data     | Notion, read on the server through `app/api/` (token from the Keychain) | Made-up data built in the browser after load (`lib/data/fixtures.ts`) |
 | Server   | `127.0.0.1:4310`, Host check and CSP with a nonce (`proxy.local.ts`)    | None: plain HTML, CSS and JS                                          |
 
-The views read only through the data layer (`lib/data/source.ts`), so they don't know which source they run on. Files that belong to one build end in `.local.ts(x)` or `.demo.ts(x)`; Next.js picks up a route file only with an extension listed for that build, so the demo build contains no proxy, no API routes and no Notion code. URLs work without a server: `/`, `/project?id=…`, `/project/docs?id=…`, and `?task=…` on any page opens the task window.
+The views read only through the data layer (`lib/data/source.ts`), so they don't know which source they run on. Files that belong to one build end in `.local.ts(x)` or `.demo.ts(x)`; Next.js picks up a route file only with an extension listed for that build, so the demo build contains no proxy, no API routes and no Notion code. URLs work without a server: `/`, `/project?id=…`, `/project/docs?id=…`, and `?task=…` on any page opens the task window (the demo serves them under `/demo/`).
+
+## Product page and deploy
+
+The public site is **Scorcio**: a product page at `/` (`site/`) and the demo at `/demo/`, on GitHub Pages at `scorcio.develysverse.com` (the custom domain and its DNS record are set by hand in the repo's Pages settings and the DNS provider). "Notion" stays out of the product and domain name, as Notion's brand rules ask; "works with Notion" wording is fine.
+
+- **Page** (`site/`): plain HTML and CSS, no JavaScript and no build tool. Design D3 "Departures" from the design canvas (graphite black, signal yellow `#FFD21F`). Fonts are self-hosted in `site/fonts/` (Big Shoulders 800, Geist 400/500, DM Mono 400/500, latin, woff2, copied from the Fontsource npm packages 5.3.0 as files, not dependencies), each with its SIL OFL 1.1 licence next to it. A Content-Security-Policy `<meta>` tag (GitHub Pages sends no headers) allows only this site's styles, fonts and images. `site/404.html` is what Pages serves for any missing path, the demo's included.
+- **Demo**: the same demo build with `basePath: "/demo"` (`next.config.ts`), so `npm run dev:demo` serves it at http://127.0.0.1:4311/demo/. `next/link` and the router add the prefix themselves; URLs built by hand use `BASE_PATH` (`lib/routes.ts`), as the demo's "Copy link" does. The sidebar links back to the product page with a plain `<a href="/">`; it works only where the page and the demo are served together (on Pages, or the `build:pages` preview below), so in `dev:demo` it ends on a 404.
+- **`npm run build:pages`**: `build:demo`, then `test:demo` (no Notion code, every `_next/` path under `/demo/` and in the export), then `site/build.mjs`, which copies the page's files (an allowlist) and `out/` into `dist-pages/` (page at `/`, demo at `/demo/`) and checks the folder: only plain files of known types (no symbolic links: the Pages upload follows them), no Notion code or source maps anywhere; on the page no `<script>`, no inline styles, exactly the expected policy before anything loads, every link and asset present, links out only to develysverse.com and the contact address; every demo path under `/demo/` and present. It also checks that the page's figures and claims (about 20 s, 3 requests per check, 0.7 s for 119 tasks in 2 requests, the Host check, the CI scanners) still match this README, and the Next.js and React major versions match `package.json`: when one changes, update `site/index.html` and the lists at the top of `site/build.mjs` together.
+- **Deploy** (`.github/workflows/pages.yml`): on a published release (only while it is the latest release) or by hand (workflow_dispatch). It runs the tests and `build:pages`, then publishes `dist-pages/`. The Pages environment accepts only `main` and `v*` tags.
+- To look at the result locally: `npm run build:pages`, then serve `dist-pages/` with any static server bound to 127.0.0.1 (e.g. `python3 -m http.server 4312 --bind 127.0.0.1 --directory dist-pages`).
 
 ## Screenshots
 
@@ -59,7 +69,7 @@ The approved R0.0 prototype, with made-up data: dashboard, a project's task list
    security add-generic-password -U -s notion-dashboard -a "$USER" -w
    ```
 
-4. `npm run dev` and open http://127.0.0.1:4310. Without a token, the dashboard says how to store one; `npm run dev:demo` (http://127.0.0.1:4311) runs on made-up data without one.
+4. `npm run dev` and open http://127.0.0.1:4310. Without a token, the dashboard says how to store one; `npm run dev:demo` (http://127.0.0.1:4311/demo/) runs on made-up data without one.
 
 ## Commands
 
@@ -69,8 +79,9 @@ npm run hooks         # once per clone: turn on the pre-commit hook (.githooks/)
 npm run dev           # dev server on http://127.0.0.1:4310
 npm run build         # production build
 npm start             # serve the build on http://127.0.0.1:4310
-npm run dev:demo      # demo (made-up data) on http://127.0.0.1:4311
+npm run dev:demo      # demo (made-up data) on http://127.0.0.1:4311/demo/
 npm run build:demo    # static demo export in out/ (overwrites .next/, so run it after test:smoke)
+npm run build:pages   # product page + demo in dist-pages/, checked (runs build:demo and test:demo)
 
 npm run format:check  # Prettier
 npm run typecheck     # TypeScript
@@ -79,7 +90,7 @@ npm test              # Jest
 npm run test:smoke    # after a build: Host check, security headers and no blocked inline styles on the running app
 ```
 
-CI runs the same checks on every pull request (the smoke check right after the build, then the demo build), plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
+CI runs the same checks on every pull request (the smoke check right after the build, then `build:pages`), plus a security workflow: TruffleHog and Semgrep on the PR's changes, and `npm audit` on the whole lockfile.
 
 ## Launcher: `project-dashboard`
 
@@ -118,6 +129,7 @@ ln -s "$PWD/scripts/project-dashboard/project-dashboard" ~/.local/bin/project-da
 
 ## Folders
 
+- `site/`: the Scorcio product page (static HTML and CSS, fonts) and `build.mjs`, which puts it together with the demo for GitHub Pages.
 - `app/`: routes. `(dashboard)/` holds the pages shared by both builds; `api/` (local build only) reads Notion.
 - `components/dashboard/`: the views; `components/sources/`: which data source a build uses.
 - `lib/data/`: the data model, the data-source interface, the demo source and the pure task logic; `lib/notion/`: server-only Notion reads.

@@ -2,6 +2,13 @@
 // query string instead of the path: /project?id=…, /project/docs?id=…, and ?task=… on any page for
 // the task modal.
 
+/**
+ * Where the app is served on its host: "/demo" for the demo export (the product page owns "/"),
+ * "" for the local app. Set in next.config.ts (basePath and env.BASE_PATH). next/link and the
+ * router add it on their own; only URLs built by hand need it (e.g. a link copied to the clipboard).
+ */
+export const BASE_PATH = process.env.BASE_PATH ?? ""
+
 export const HOME = "/"
 export const PROJECT_LIST = "/project"
 export const PROJECT_DOCS = "/project/docs"
