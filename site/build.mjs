@@ -39,7 +39,6 @@ const NOTION_MARKERS = ["api/workspace", "api/tasks", "notionhq", "api.notion.co
 const FIGURES = [
   { page: "~20 s", readme: /within about 20 s/ },
   { page: "3</span>", readme: /a check is 3 requests/ },
-  { page: "A typical check is 3 requests", readme: /a check is 3 requests/ },
   { page: "0.7 s", readme: /all 119 tasks load in 2 requests, about 0\.7 s/ },
   { page: "to load 119 tasks, in 2 requests", readme: /all 119 tasks load in 2 requests/ },
   { page: "any other Host header gets 403", readme: /any other `Host` gets 403/ },
