@@ -69,12 +69,12 @@ describe("parseOptions", () => {
 
 describe("checkHealth", () => {
   it("is ours when the app names itself", async () => {
-    assert.equal(await checkHealth(await base(200, '{"app":"notion-dashboard"}')), "ours");
+    assert.equal(await checkHealth(await base(200, '{"app":"scorcio"}')), "ours");
   });
 
   it("is other for another app, an error status or a body that isn't JSON", async () => {
     assert.equal(await checkHealth(await base(200, '{"app":"something-else"}')), "other");
-    assert.equal(await checkHealth(await base(404, '{"app":"notion-dashboard"}')), "other");
+    assert.equal(await checkHealth(await base(404, '{"app":"scorcio"}')), "other");
     assert.equal(await checkHealth(await base(200, "<html>")), "other");
   });
 
@@ -192,16 +192,16 @@ describe("findAppWindow", () => {
 describe("statePaths", () => {
   it("uses ~/Library on macOS", () => {
     assert.deepEqual(statePaths("darwin", {}, "/Users/u"), {
-      logFile: "/Users/u/Library/Logs/notion-dashboard/server.log",
-      pidFile: "/Users/u/Library/Application Support/notion-dashboard/server.pid",
-      lockFile: "/Users/u/Library/Application Support/notion-dashboard/server.starting",
+      logFile: "/Users/u/Library/Logs/scorcio/server.log",
+      pidFile: "/Users/u/Library/Application Support/scorcio/server.pid",
+      lockFile: "/Users/u/Library/Application Support/scorcio/server.starting",
     });
   });
 
   it("uses XDG_STATE_HOME on Linux, or ~/.local/state when it's unset or relative", () => {
-    assert.equal(statePaths("linux", { XDG_STATE_HOME: "/s" }, "/home/u").logFile, "/s/notion-dashboard/server.log");
-    assert.equal(statePaths("linux", { XDG_STATE_HOME: "rel" }, "/home/u").pidFile, "/home/u/.local/state/notion-dashboard/server.pid");
-    assert.equal(statePaths("linux", {}, "/home/u").logFile, "/home/u/.local/state/notion-dashboard/server.log");
+    assert.equal(statePaths("linux", { XDG_STATE_HOME: "/s" }, "/home/u").logFile, "/s/scorcio/server.log");
+    assert.equal(statePaths("linux", { XDG_STATE_HOME: "rel" }, "/home/u").pidFile, "/home/u/.local/state/scorcio/server.pid");
+    assert.equal(statePaths("linux", {}, "/home/u").logFile, "/home/u/.local/state/scorcio/server.log");
   });
 });
 
@@ -226,7 +226,7 @@ describe("parseReflogTime", () => {
 
 describe("parseLsofCwd", () => {
   it("reads the folder line", () => {
-    assert.equal(parseLsofCwd("p123\nfcwd\nn/Users/u/dev/notion-dashboard\n"), "/Users/u/dev/notion-dashboard");
+    assert.equal(parseLsofCwd("p123\nfcwd\nn/Users/u/dev/scorcio\n"), "/Users/u/dev/scorcio");
   });
 
   it("is null without a folder line", () => {
@@ -235,7 +235,7 @@ describe("parseLsofCwd", () => {
 });
 
 describe("findOnPath", () => {
-  const dir = mkdtempSync(join(tmpdir(), "project-dashboard-"));
+  const dir = mkdtempSync(join(tmpdir(), "scorcio-"));
   after(() => rmSync(dir, { recursive: true, force: true }));
 
   it("returns the first executable of the names, and skips files that aren't executable", () => {

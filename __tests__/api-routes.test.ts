@@ -56,7 +56,7 @@ describe("GET /api/health", () => {
     const res = getHealth()
     expect(res.status).toBe(200)
     expect(res.headers.get("cache-control")).toBe("no-store")
-    expect(await res.json()).toEqual({ app: "notion-dashboard" })
+    expect(await res.json()).toEqual({ app: "scorcio" })
   })
 })
 

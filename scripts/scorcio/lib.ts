@@ -8,7 +8,7 @@ export const HOST = "127.0.0.1";
 export const PORT = 4310;
 export const BASE_URL = `http://${HOST}:${PORT}`;
 /** What GET /api/health answers in this app (app/api/health/route.local.ts). */
-export const APP_ID = "notion-dashboard";
+export const APP_ID = "scorcio";
 /** Every page title of the app ends with this (the window title on Linux). */
 export const TITLE_SUFFIX = "Notion Dashboard";
 
@@ -22,7 +22,7 @@ export class UserError extends Error {
   }
 }
 
-export const USAGE = `Usage: project-dashboard [--project <name>] [--restart] [--stop]
+export const USAGE = `Usage: scorcio [--project <name>] [--restart] [--stop]
 
 Starts the local dashboard server (${BASE_URL}) if it isn't running, then opens the
 dashboard's Chrome app window, or brings it to the front if it's already open.
@@ -181,13 +181,13 @@ export interface StatePaths {
 export function statePaths(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): StatePaths {
   if (platform === "darwin") {
     return {
-      logFile: join(home, "Library", "Logs", "notion-dashboard", "server.log"),
-      pidFile: join(home, "Library", "Application Support", "notion-dashboard", "server.pid"),
-      lockFile: join(home, "Library", "Application Support", "notion-dashboard", "server.starting"),
+      logFile: join(home, "Library", "Logs", "scorcio", "server.log"),
+      pidFile: join(home, "Library", "Application Support", "scorcio", "server.pid"),
+      lockFile: join(home, "Library", "Application Support", "scorcio", "server.starting"),
     };
   }
   const state = env.XDG_STATE_HOME?.startsWith("/") ? env.XDG_STATE_HOME : join(home, ".local", "state");
-  const dir = join(state, "notion-dashboard");
+  const dir = join(state, "scorcio");
   return { logFile: join(dir, "server.log"), pidFile: join(dir, "server.pid"), lockFile: join(dir, "server.starting") };
 }
 
