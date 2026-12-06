@@ -6,39 +6,47 @@ import type { ChecklistProgress as Progress, DocType, Priority, Release, Status,
 
 /**
  * Colours of each status (CSS variables in app/globals.css, one value per theme). `dot` is the dot in
- * the pill and the legend square; `chart` the slice. Retired is an empty grey ring, and a light grey
- * slice. Written out in full so Tailwind finds every class.
+ * the pill and the legend square; `chart` the slice; `line` the lines that mark it (the chart's
+ * selection ring, retired's empty legend square). Retired is an empty grey ring and a light grey
+ * slice; its line uses the darker dot grey, so the ring stays visible (3:1) next to the pale slice.
+ * Written out in full so Tailwind finds every class.
  */
-export const STATUS_STYLE: Record<Status, { pill: string; dot: string; chart: string }> = {
+export const STATUS_STYLE: Record<Status, { pill: string; dot: string; chart: string; line: string }> = {
   todo: {
     pill: "bg-(--st-todo-bg) text-(--st-todo-fg) ring-(--st-todo-line)",
     dot: "bg-(--st-todo-dot)",
     chart: "var(--st-todo-dot)",
+    line: "var(--st-todo-dot)",
   },
   "in progress": {
     pill: "bg-(--st-progress-bg) text-(--st-progress-fg) ring-(--st-progress-line)",
     dot: "bg-(--st-progress-dot)",
     chart: "var(--st-progress-dot)",
+    line: "var(--st-progress-dot)",
   },
   done: {
     pill: "bg-(--st-done-bg) text-(--st-done-fg) ring-(--st-done-line)",
     dot: "bg-(--st-done-dot)",
     chart: "var(--st-done-dot)",
+    line: "var(--st-done-dot)",
   },
   merged: {
     pill: "bg-(--st-merged-bg) text-(--st-merged-fg) ring-(--st-merged-line)",
     dot: "bg-(--st-merged-dot)",
     chart: "var(--st-merged-dot)",
+    line: "var(--st-merged-dot)",
   },
   released: {
     pill: "bg-(--st-released-bg) text-(--st-released-fg) ring-(--st-released-line)",
     dot: "bg-(--st-released-dot)",
     chart: "var(--st-released-dot)",
+    line: "var(--st-released-dot)",
   },
   retired: {
     pill: "bg-(--st-retired-bg) text-(--st-retired-fg) ring-(--st-retired-line)",
     dot: "inset-ring-[1.5px] inset-ring-(--st-retired-dot)",
     chart: "var(--st-retired-chart)",
+    line: "var(--st-retired-dot)",
   },
 }
 

@@ -215,7 +215,7 @@ function LegendButton({
             height="8.5"
             rx="1.5"
             fill="none"
-            stroke="var(--st-retired-dot)"
+            stroke={STATUS_STYLE.retired.line}
             strokeWidth="1.5"
           />
         ) : (
@@ -374,7 +374,7 @@ export function StatusPie({
             aria-hidden
             d={arcPath(RING_RADIUS, ...turn(ring))}
             fill="none"
-            stroke={STATUS_STYLE[ring.status].chart}
+            stroke={STATUS_STYLE[ring.status].line}
             strokeWidth={2.5}
             strokeLinecap="round"
             pointerEvents="none"

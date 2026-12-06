@@ -250,4 +250,10 @@ describe("Status chart", () => {
     expect(await screen.findByTestId("slice-retired")).toHaveAttribute("stroke", "var(--st-retired-chart)")
     expect(screen.getByTestId("slice-merged")).toHaveAttribute("stroke", "var(--st-merged-dot)")
   })
+
+  it("marks a selected retired slice with the darker dot grey, so the ring shows next to the pale slice", async () => {
+    renderWithData(<Dashboard />)
+    fireEvent.click(await screen.findByTestId("slice-retired"))
+    expect(screen.getByTestId("ring-retired")).toHaveAttribute("stroke", "var(--st-retired-dot)")
+  })
 })
