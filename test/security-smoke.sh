@@ -64,6 +64,27 @@ header() { # <name> <headers file>; empty when the header is missing (no exit un
 contains() { grep -qF -- "$2" <<<"$1"; } # <text> <fixed string>
 lacks() { ! contains "$1" "$2"; }
 script_tags() { grep -o '<script[^>]*>' "$1" || true; } # <html file>
+# Inline styles the production CSP blocks: style attributes on any tag, and <style> tags without the
+# response's nonce. Prints them, one per line; empty output means none. Reads tags the way HTML allows
+# them, not only the way React writes them: across lines, any letter case, spaces around "=", values in
+# double, single or no quotes, a ">" inside a quoted value. A missing or empty file is reported too.
+TAG_RE="<[a-zA-Z]([^>\"']|\"[^\"]*\"|'[^']*')*>"
+NONCE_ATTR_RE="[[:space:]]nonce[[:space:]]*=[[:space:]]*(\"[^\"]*\"|'[^']*'|[^[:space:]>\"']+)"
+blocked_styles() { # <html file> <nonce>
+  local file=$1 nonce=$2 tag value
+  if [ ! -s "$file" ]; then
+    echo "no HTML in $file"
+    return
+  fi
+  while IFS= read -r tag; do
+    if grep -qiE '[[:space:]]style[[:space:]]*=' <<<"$tag"; then
+      echo "${tag:0:120}"
+    elif grep -qiE '^<style([[:space:]/>])' <<<"$tag"; then
+      value=$({ grep -oiE "$NONCE_ATTR_RE" <<<"$tag" || true; } | head -1 | sed -E "s/^[^=]*=[[:space:]]*//; s/^[\"']//; s/[\"']\$//")
+      if [ -z "$nonce" ] || [ "$value" != "$nonce" ]; then echo "${tag:0:120}"; fi
+    fi
+  done < <(tr '\n\r\t' '   ' <"$file" | { grep -oE "$TAG_RE" || true; })
+}
 
 # Own Host: page with all headers, and every script but the theme script carries this response's nonce.
 status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
@@ -73,6 +94,7 @@ nonce=$(sed -n "s/.*'nonce-\([^']*\)'.*/\1/p" <<<"$csp")
 check "CSP has a nonce" test -n "$nonce"
 check "CSP has frame-ancestors 'none'" contains "$csp" "frame-ancestors 'none'"
 check "production CSP has no 'unsafe-eval'" lacks "$csp" "'unsafe-eval'"
+check "production CSP has no 'unsafe-inline'" lacks "$csp" "'unsafe-inline'"
 check "X-Content-Type-Options: nosniff" test "$(header x-content-type-options "$TMP/own.h")" = "nosniff"
 check "Referrer-Policy: no-referrer" test "$(header referrer-policy "$TMP/own.h")" = "no-referrer"
 scripts=$(script_tags "$TMP/own.html" | wc -l | tr -d ' ')
@@ -80,9 +102,26 @@ with_nonce=$(script_tags "$TMP/own.html" | grep -cF "nonce=\"$nonce\"" || true)
 check "$with_nonce of $scripts scripts carry the nonce (the other one is the theme script, allowed by hash)" \
   test "$scripts" -gt 1 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 1))"
 
-status=$(curl -s -D "$TMP/404.h" -o /dev/null -w "%{http_code}" "$BASE/no-such-page")
+status=$(curl -s -D "$TMP/404.h" -o "$TMP/404.html" -w "%{http_code}" "$BASE/no-such-page")
 check "own Host, missing page: status 404 (got $status)" test "$status" = 404
 check "404 page has a CSP" test -n "$(header content-security-policy "$TMP/404.h")"
+
+# Next.js builds its own static 500 page, with inline styles the CSP blocks. /500 must stay the app's 404.
+status=$(curl -s -o "$TMP/500.html" -w "%{http_code}" "$BASE/500")
+check "/500 is the app's 404 page, not Next.js's static 500 page (status $status)" \
+  test "$status" = 404 -a "$(grep -c "Page not found" "$TMP/500.html" || true)" -gt 0
+
+# No inline styles the CSP would block, on every page (each response has its own nonce).
+for path in / /project /project/docs /no-such-page /500; do
+  curl -s -D "$TMP/page.h" -o "$TMP/page.html" "$BASE$path"
+  page_nonce=$(header content-security-policy "$TMP/page.h" | sed -n "s/.*'nonce-\([^']*\)'.*/\1/p")
+  blocked=$(blocked_styles "$TMP/page.html" "$page_nonce")
+  if [ -n "$page_nonce" ] && [ -z "$blocked" ]; then
+    pass "$path: no style attributes, every <style> carries the nonce"
+  else
+    fail "$path: nonce '$page_nonce', inline styles the CSP blocks: $(head -c 200 <<<"$blocked")"
+  fi
+done
 
 # Foreign Host: 403 on pages, RSC requests and static files.
 chunk=$({ grep -o '/_next/static/[^"]*\.js' "$TMP/own.html" || true; } | head -1)

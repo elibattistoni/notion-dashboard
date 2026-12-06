@@ -90,6 +90,13 @@ const OPTIONS: { value: ThemeChoice; label: string; icon: React.ReactNode }[] = 
   },
 ]
 
+/** Applies the stored choice to <html>, for pages without the toggle whose theme script didn't run (app/global-error.tsx). */
+export function useStoredTheme() {
+  useEffect(() => {
+    applyTheme(readChoice())
+  }, [])
+}
+
 export function ThemeToggle() {
   const choice = useSyncExternalStore(subscribe, readChoice, () => "system" as ThemeChoice)
 
