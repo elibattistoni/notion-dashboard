@@ -2,7 +2,7 @@ import "server-only"
 import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
 import { checklistOf, spanText } from "@/lib/data/tasks"
-import type { BodyBlock, Comment, RichSpan, TaskContent, TextBlockKind } from "@/lib/data/types"
+import type { BodyBlock, Comment, RichSpan, TaskComments, TaskContent, TextBlockKind } from "@/lib/data/types"
 import { readWithNotion } from "./client"
 import { paceBlockRead, type Pacer } from "./pacing"
 import { withReadSignal } from "./read-signal"
@@ -169,22 +169,26 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
  * block deleted meanwhile, a timeout, a rate limit the SDK's retries didn't clear) leaves that block
  * without children instead of failing the task: the page, the other blocks and the comments are
  * already read. `truncated` says something was left unread. Once `signal` is aborted (the window
- * closed), no further read starts.
+ * closed, or the time for nested reads is up), no further read starts.
+ * `failed` says part of it was left unread because a read failed or was stopped (reading again may
+ * complete it), not because of the limits above (reading again changes nothing).
  */
 export async function loadChildren(
   top: BlockLike[],
   list: ChildList,
   { pace = paceBlockRead, signal }: { pace?: Pacer; signal?: AbortSignal } = {},
-): Promise<{ children: Map<string, BlockLike[]>; truncated: boolean }> {
+): Promise<{ children: Map<string, BlockLike[]>; truncated: boolean; failed: boolean }> {
   const children = new Map<string, BlockLike[]>()
   let truncated = false
+  let failed = false
   let requests = 0
   let level = top.filter(readsChildren)
   for (let depth = 0; level.length > 0; depth++) {
-    if (depth >= MAX_DEPTH) return { children, truncated: true }
+    if (depth >= MAX_DEPTH) return { children, truncated: true, failed }
     const next: BlockLike[] = []
     for (const block of level) {
-      if (requests >= MAX_CHILD_LISTS || signal?.aborted) return { children, truncated: true }
+      if (signal?.aborted) return { children, truncated: true, failed: true }
+      if (requests >= MAX_CHILD_LISTS) return { children, truncated: true, failed }
       requests++
       try {
         const page = await pace(() =>
@@ -195,11 +199,12 @@ export async function loadChildren(
         next.push(...page.results.filter(readsChildren))
       } catch {
         truncated = true
+        failed = true
       }
     }
     level = next
   }
-  return { children, truncated }
+  return { children, truncated, failed }
 }
 
 export function mapComments(comments: CommentLike[]): Comment[] {
@@ -250,20 +255,25 @@ export function isTaskPage(page: ParentLike): boolean {
  * shared with the same integration). The page is fetched in parallel with the lists, so the check adds
  * a request but no waiting. The page check decides first: a page that isn't a task is null whatever
  * the other two reads did, and nothing they read is returned.
+ * Every request stops when `signal` aborts (the window closed or another task opened), the page and
+ * list reads and their next pages included.
  * The ID's format is checked by the caller (see isCompactId).
  */
 export async function loadTaskContent(pageId: string, signal?: AbortSignal): Promise<TaskContent | null> {
-  const [page, blocks, comments] = await readWithNotion(async (notion: Client) => {
-    const reads = [
-      listAll(cursor => notion.blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
-      listAll(cursor => notion.comments.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
-    ] as const
-    // Settled now, so a list error while the page check runs is never an unhandled rejection.
-    for (const r of reads) r.catch(() => {})
-    const page = await notion.pages.retrieve({ page_id: pageId }) // its error (e.g. 404) is the answer
-    if (!isFullPage(page) || !isTaskPage(page as ParentLike)) return [null, null, null] as const
-    return [page, await reads[0], await reads[1]] as const
-  })
+  const scoped = <T>(read: () => Promise<T>) => (signal ? withReadSignal(signal, read) : read())
+  const [page, blocks, comments] = await scoped(() =>
+    readWithNotion(async (notion: Client) => {
+      const reads = [
+        listAll(cursor => notion.blocks.children.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
+        listAll(cursor => notion.comments.list({ block_id: pageId, page_size: 100, start_cursor: cursor })),
+      ] as const
+      // Settled now, so a list error while the page check runs is never an unhandled rejection.
+      for (const r of reads) r.catch(() => {})
+      const page = await notion.pages.retrieve({ page_id: pageId }) // its error (e.g. 404) is the answer
+      if (!isFullPage(page) || !isTaskPage(page as ParentLike)) return [null, null, null] as const
+      return [page, await reads[0], await reads[1]] as const
+    }),
+  )
   if (!page || !blocks || !comments) return null
   const top = blocks.items as BlockLike[]
   // loadChildren keeps what it could read, so an error there (even a 401) leaves the body partial.
@@ -292,6 +302,26 @@ export async function loadTaskContent(pageId: string, signal?: AbortSignal): Pro
     checklist: checklistOf(body),
     comments: mapComments(comments.items as CommentLike[]),
     bodyTruncated: blocks.truncated || nested.truncated,
+    bodyReadFailed: nested.failed,
     commentsTruncated: comments.truncated,
   }
+}
+
+/**
+ * The page-level comments of a task alone, for an open window's comment poll, or null when the ID is
+ * not a Tasks row: the same check as loadTaskContent, on the page's current parent (a page moved out of
+ * Tasks stops being served at once). The page is read first and the comments only for a task, so no
+ * other page's comments are ever read: 2 requests (comments up to MAX_PAGES for a task with more than
+ * 100, like the window's first load). The requests stop when `signal` aborts (the window closed).
+ */
+export async function loadTaskComments(pageId: string, signal?: AbortSignal): Promise<TaskComments | null> {
+  const read = () =>
+    readWithNotion(async (notion: Client) => {
+      const page = await notion.pages.retrieve({ page_id: pageId }) // its error (e.g. 404) is the answer
+      if (!isFullPage(page) || !isTaskPage(page as ParentLike)) return null
+      return listAll(cursor => notion.comments.list({ block_id: pageId, page_size: 100, start_cursor: cursor }))
+    })
+  const comments = await (signal ? withReadSignal(signal, read) : read())
+  if (!comments) return null
+  return { comments: mapComments(comments.items as CommentLike[]), commentsTruncated: comments.truncated }
 }
