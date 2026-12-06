@@ -1,9 +1,11 @@
 /** @jest-environment node */
 import { APIErrorCode, APIResponseError } from "@notionhq/client"
 import { readWithNotion } from "@/lib/notion/client"
+import { currentReadSignal } from "@/lib/notion/read-signal"
 import {
   isTaskPage,
   loadChildren,
+  loadTaskComments,
   loadTaskContent,
   mapBlocks,
   mapComments,
@@ -594,6 +596,7 @@ describe("loadTaskContent", () => {
       checklist: [],
       comments: [],
       bodyTruncated: false,
+      bodyReadFailed: false,
       commentsTruncated: false,
     })
 
@@ -618,7 +621,7 @@ describe("loadTaskContent", () => {
     )
     const content = await loadTaskContent(compactId(ID(1)))
     expect(blocks).toHaveBeenCalledTimes(MAX_PAGES)
-    expect(content).toMatchObject({ bodyTruncated: true, commentsTruncated: false })
+    expect(content).toMatchObject({ bodyTruncated: true, bodyReadFailed: false, commentsTruncated: false })
     expect(content?.body).toHaveLength(MAX_PAGES)
   })
 
@@ -660,6 +663,7 @@ describe("loadTaskContent", () => {
       await jest.advanceTimersByTimeAsync(NESTED_BUDGET_MS)
       const content = await loading
       expect(content?.bodyTruncated).toBe(true)
+      expect(content?.bodyReadFailed).toBe(true) // out of time: reading again may complete it
       expect(content?.body).toMatchObject([{ kind: "toggle", children: [] }])
       expect(content?.comments).toHaveLength(1)
     } finally {
@@ -683,9 +687,98 @@ describe("loadTaskContent", () => {
     await expect(loadTaskContent(compactId(ID(1)))).rejects.toThrow("upstream error")
   })
 
+  // That an aborted signal stops a request in flight and sends no later one: notion-review.test.ts
+  // ("stops a request when the read signal aborts"); that closing the window aborts: live-updates.test.tsx.
+  it("sends every request of the window under its abort signal: page, lists and nested blocks", async () => {
+    const controller = new AbortController()
+    /** The read signal each request was sent under. */
+    const seen: (AbortSignal | undefined)[] = []
+    const page = (results: unknown[]) => ({ results, has_more: false, next_cursor: null })
+    const blocks = jest.fn(async ({ block_id }: { block_id: string }) => {
+      seen.push(currentReadSignal())
+      return block_id === compactId(ID(1))
+        ? page([{ id: "t", type: "toggle", has_children: true, toggle: { rich_text: text("More") } }])
+        : page([])
+    })
+    const notion = notionWith({ type: "data_source_id", data_source_id: TASKS_DS }, blocks)
+    for (const read of [notion.pages.retrieve, notion.comments.list]) {
+      const answer = read.getMockImplementation()!
+      read.mockImplementation((...args: unknown[]) => (seen.push(currentReadSignal()), answer(...args)))
+    }
+    mockedRead.mockImplementation(read => read(notion as never))
+    await loadTaskContent(compactId(ID(1)), controller.signal)
+    expect(seen).toHaveLength(4) // page, top-level blocks, comments, the toggle's children
+    // The nested read runs under a signal joined with its time budget: it aborts with the window's.
+    expect(seen.every(s => s !== undefined && !s.aborted)).toBe(true)
+    controller.abort()
+    expect(seen.every(s => s?.aborted)).toBe(true)
+  })
+
   it("isTaskPage accepts the data source ID with or without dashes", () => {
     expect(isTaskPage({ parent: { type: "data_source_id", data_source_id: compactId(TASKS_DS) } })).toBe(true)
     expect(isTaskPage({})).toBe(false)
+  })
+})
+
+describe("loadTaskComments", () => {
+  const page = (results: unknown[], has_more = false) => ({ results, has_more, next_cursor: has_more ? "next" : null })
+  const notionWith = (parent: unknown, list: jest.Mock) => ({
+    pages: { retrieve: jest.fn().mockResolvedValue({ object: "page", id: ID(1), url: "", properties: {}, parent }) },
+    blocks: { children: { list: jest.fn() } },
+    comments: { list },
+  })
+  const TASK_PARENT = { type: "data_source_id", data_source_id: TASKS_DS }
+
+  it("checks the page is a task, then reads its comments in one request, oldest first", async () => {
+    const list = jest.fn().mockResolvedValue(
+      page([
+        { id: ID(9), created_time: "2026-11-27T11:00:00.000Z", rich_text: text("Later") },
+        { id: ID(8), created_time: "2026-11-27T10:00:00.000Z", rich_text: text("Earlier") },
+      ]),
+    )
+    const notion = notionWith(TASK_PARENT, list)
+    mockedRead.mockImplementation(read => read(notion as never))
+    const result = await loadTaskComments(compactId(ID(1)))
+    expect(notion.pages.retrieve).toHaveBeenCalledWith({ page_id: compactId(ID(1)) })
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledWith({ block_id: compactId(ID(1)), page_size: 100, start_cursor: undefined })
+    expect(notion.blocks.children.list).not.toHaveBeenCalled()
+    expect(result?.commentsTruncated).toBe(false)
+    expect(result?.comments.map(c => c.text)).toEqual(["Earlier", "Later"])
+  })
+
+  it("answers null for a page that isn't a task, e.g. one moved out of Tasks, without reading its comments", async () => {
+    for (const parent of [
+      { type: "data_source_id", data_source_id: DOCUMENTS_DS },
+      { type: "page_id", page_id: ID(2) },
+    ]) {
+      const list = jest.fn()
+      mockedRead.mockImplementation(read => read(notionWith(parent, list) as never))
+      expect(await loadTaskComments(compactId(ID(1)))).toBeNull()
+      expect(list).not.toHaveBeenCalled()
+    }
+  })
+
+  it("stops after 5 pages, like the window's first load, and says the comments are incomplete", async () => {
+    const list = jest
+      .fn()
+      .mockResolvedValue(page([{ id: ID(9), created_time: "2026-11-27T10:00:00.000Z", rich_text: text("Hi") }], true))
+    mockedRead.mockImplementation(read => read(notionWith(TASK_PARENT, list) as never))
+    const result = await loadTaskComments(compactId(ID(1)))
+    expect(list).toHaveBeenCalledTimes(MAX_PAGES)
+    expect(result).toMatchObject({ commentsTruncated: true })
+  })
+
+  it("passes on a read error, and stops its requests when the window closes", async () => {
+    const list = jest.fn().mockRejectedValue(new Error("upstream error"))
+    const controller = new AbortController()
+    let seen: AbortSignal | undefined
+    mockedRead.mockImplementation(read => {
+      seen = currentReadSignal()
+      return read(notionWith(TASK_PARENT, list) as never)
+    })
+    await expect(loadTaskComments(compactId(ID(1)), controller.signal)).rejects.toThrow("upstream error")
+    expect(seen).toBe(controller.signal)
   })
 })
 
@@ -702,18 +795,20 @@ describe("loadChildren", () => {
   it("stops at MAX_CHILD_LISTS requests and says the body is incomplete", async () => {
     const list = jest.fn(async () => ({ results: [], has_more: false, next_cursor: null }))
     const top = Array.from({ length: MAX_CHILD_LISTS + 2 }, (_, i) => parent(`b${i}`))
-    const { children, truncated } = await loadChildren(top, list, noPace)
+    const { children, truncated, failed } = await loadChildren(top, list, noPace)
     expect(list).toHaveBeenCalledTimes(MAX_CHILD_LISTS)
     expect(children.size).toBe(MAX_CHILD_LISTS)
     expect(truncated).toBe(true)
+    expect(failed).toBe(false) // a limit: reading again changes nothing
   })
 
   it("reads MAX_DEPTH levels below the page, then says the body is incomplete", async () => {
     let n = 0
     const list = jest.fn(async () => ({ results: [parent(`c${++n}`)], has_more: false, next_cursor: null }))
-    const { truncated } = await loadChildren([parent("top")], list, noPace)
+    const { truncated, failed } = await loadChildren([parent("top")], list, noPace)
     expect(list).toHaveBeenCalledTimes(MAX_DEPTH)
     expect(truncated).toBe(true)
+    expect(failed).toBe(false)
   })
 
   it("reads nothing for blocks without children, and flags a list with more than one page", async () => {
@@ -721,8 +816,9 @@ describe("loadChildren", () => {
     expect(await loadChildren([{ id: "p", type: "paragraph", paragraph: {} }], list, noPace)).toEqual({
       children: new Map(),
       truncated: false,
+      failed: false,
     })
-    expect((await loadChildren([parent("t")], list, noPace)).truncated).toBe(true)
+    expect(await loadChildren([parent("t")], list, noPace)).toMatchObject({ truncated: true, failed: false })
     // Sub-pages and columns aren't drawn, so their children aren't read.
     await loadChildren([{ id: "c", type: "child_page", has_children: true, child_page: {} }], list, noPace)
     expect(list).toHaveBeenCalledTimes(1)
@@ -733,10 +829,11 @@ describe("loadChildren", () => {
       if (id === "a") throw new Error("object_not_found")
       return { results: [{ id: `${id}-child`, type: "paragraph", paragraph: {} }], has_more: false, next_cursor: null }
     })
-    const { children, truncated } = await loadChildren([parent("a"), parent("b")], list, noPace)
+    const { children, truncated, failed } = await loadChildren([parent("a"), parent("b")], list, noPace)
     expect(children.has("a")).toBe(false)
     expect(children.get("b")).toHaveLength(1)
     expect(truncated).toBe(true)
+    expect(failed).toBe(true) // reading again may complete it
   })
 
   it("starts no read once the window has closed", async () => {
@@ -750,7 +847,7 @@ describe("loadChildren", () => {
       signal: controller.signal,
     })
     expect(list).toHaveBeenCalledTimes(1)
-    expect(result.truncated).toBe(true)
+    expect(result).toMatchObject({ truncated: true, failed: true })
   })
 
   it("starts each read through the pacer", async () => {

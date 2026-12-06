@@ -123,9 +123,17 @@ export interface TaskContent {
   comments: Comment[]
   /** True when the page has more blocks than a source reads (body and checklist are partial). */
   bodyTruncated: boolean
+  /**
+   * True when part of the body couldn't be read (a nested read failed or ran out of time), not because
+   * of a size limit: reading again may complete it. bodyTruncated is true too.
+   */
+  bodyReadFailed: boolean
   /** True when the page has more comments than a source reads (comments and status history are partial). */
   commentsTruncated: boolean
 }
+
+/** A task's page-level comments alone: an open task window polls them, as they don't change Last edited. */
+export type TaskComments = Pick<TaskContent, "comments" | "commentsTruncated">
 
 export interface Project {
   id: string

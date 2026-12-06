@@ -134,6 +134,7 @@ expect_status "foreign Host, POST" 403 -X POST -H "$FOREIGN" "$BASE/"
 # The API routes read Notion: the Host check runs before them, so they never start for a foreign Host.
 expect_status "foreign Host, workspace API" 403 -H "$FOREIGN" "$BASE/api/workspace"
 expect_status "foreign Host, task content API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/content"
+expect_status "foreign Host, task comments API" 403 -H "$FOREIGN" "$BASE/api/tasks/00000000000040008000000000000001/comments"
 
 # Known exception: Next.js's path-cleanup redirects (trailing or double slash) answer before proxy.ts.
 # They must carry no page content, and point back to the same origin, where the check applies.
