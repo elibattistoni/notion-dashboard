@@ -3,7 +3,7 @@
 A local dashboard on top of Notion (Work Hub): projects, tasks, comments and docs, with live updates while Claude Code and Codex sessions change the data.
 
 - Stack: Next.js (App Router) + TypeScript + Tailwind CSS; route handlers are the local backend.
-- Notion is the only database. The Notion token stays server-side and is read from the macOS Keychain (service `notion-dashboard`), never from `.env` files.
+- Notion is the only database. The Notion token stays server-side and is read from the macOS Keychain (service `scorcio`), never from `.env` files.
 - The server listens on `127.0.0.1:4310` only, so it isn't reachable from the network.
 - Every request that `proxy.local.ts` handles must be addressed to `127.0.0.1:4310` or `localhost:4310` (any other `Host` gets 403, against DNS rebinding) and gets a strict Content-Security-Policy and other security headers (`lib/security.ts`). That covers pages, data requests and static files. Next.js answers two kinds of request before the proxy runs:
   - Path-cleanup redirects (a trailing or double slash, e.g. `/project/`): they carry no page content and point to the same origin, where the check applies. `npm run test:smoke` checks this on the build.
@@ -66,7 +66,7 @@ The approved R0.0 prototype, with made-up data: dashboard, a project's task list
 3. Store its token in the macOS Keychain. The command asks for the token, so it never lands in the shell history:
 
    ```sh
-   security add-generic-password -U -s notion-dashboard -a "$USER" -w
+   security add-generic-password -U -s scorcio -a "$USER" -w
    ```
 
 4. `npm run dev` and open http://127.0.0.1:4310. Without a token, the dashboard says how to store one; `npm run dev:demo` (http://127.0.0.1:4311/demo/) runs on made-up data without one.

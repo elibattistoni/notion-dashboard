@@ -16,7 +16,7 @@ const TEST_TASK = "425542b5bc6e81c0bf99c430f6bc253e"; // Test the Notion API for
 function readToken(): string {
   return execFileSync(
     "security",
-    ["find-generic-password", "-s", "notion-dashboard", "-a", process.env.USER ?? "", "-w"],
+    ["find-generic-password", "-s", "scorcio", "-a", process.env.USER ?? "", "-w"],
     { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
   ).trim();
 }

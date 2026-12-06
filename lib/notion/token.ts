@@ -5,7 +5,7 @@ import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
 
-export const KEYCHAIN_SERVICE = "notion-dashboard"
+export const KEYCHAIN_SERVICE = "scorcio"
 
 /** A problem with the token itself. Its message is safe to show: it never contains the token. */
 export class NotionTokenError extends Error {
@@ -15,7 +15,7 @@ export class NotionTokenError extends Error {
 let cached: Promise<string> | undefined
 
 /**
- * Reads the Notion token from the macOS Keychain (service "notion-dashboard", account = current user).
+ * Reads the Notion token from the macOS Keychain (service "scorcio", account = current user).
  * The token stays in server memory; it is never logged, written to disk or sent to the browser.
  */
 export function readNotionToken(): Promise<string> {
