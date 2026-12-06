@@ -1,4 +1,4 @@
-import { MAX_BACKOFF_MS, POLL_MS, startPolling, WAKE_GAP_MS } from "@/lib/data/polling"
+import { backoffMs, MAX_BACKOFF_MS, POLL_MS, startPolling, WAKE_GAP_MS } from "@/lib/data/polling"
 
 let visibility: DocumentVisibilityState = "visible"
 beforeAll(() => {
@@ -114,5 +114,48 @@ describe("startPolling", () => {
     window.dispatchEvent(new Event("focus"))
     await jest.advanceTimersByTimeAsync(MAX_BACKOFF_MS * 2)
     expect(check).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("startPolling without an immediate first check", () => {
+  it("waits for the interval, then checks as usual", async () => {
+    const check = jest.fn().mockResolvedValue(undefined)
+    const stop = startPolling(check, { immediate: false })
+    await jest.advanceTimersByTimeAsync(POLL_MS - 1)
+    expect(check).not.toHaveBeenCalled()
+    await jest.advanceTimersByTimeAsync(1)
+    expect(check).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("counts the start as a check: a wake right away doesn't check, a later one does", async () => {
+    const check = jest.fn().mockResolvedValue(undefined)
+    const stop = startPolling(check, { immediate: false })
+    window.dispatchEvent(new Event("focus"))
+    await jest.advanceTimersByTimeAsync(0)
+    expect(check).not.toHaveBeenCalled()
+    await jest.advanceTimersByTimeAsync(WAKE_GAP_MS)
+    window.dispatchEvent(new Event("focus"))
+    await jest.advanceTimersByTimeAsync(0)
+    expect(check).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it("doesn't start in a hidden tab until it comes back", async () => {
+    visibility = "hidden"
+    const check = jest.fn().mockResolvedValue(undefined)
+    const stop = startPolling(check, { immediate: false })
+    await jest.advanceTimersByTimeAsync(POLL_MS * 3)
+    expect(check).not.toHaveBeenCalled()
+    setVisibility("visible")
+    await jest.advanceTimersByTimeAsync(0)
+    expect(check).toHaveBeenCalledTimes(1)
+    stop()
+  })
+})
+
+describe("backoffMs", () => {
+  it("doubles the wait after each failure, up to MAX_BACKOFF_MS", () => {
+    expect([0, 1, 2, 3, 10].map(n => backoffMs(n))).toEqual([POLL_MS, 40_000, 80_000, MAX_BACKOFF_MS, MAX_BACKOFF_MS])
   })
 })

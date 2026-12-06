@@ -179,7 +179,12 @@ describe("App shell", () => {
       .fn()
       .mockRejectedValueOnce(new DataSourceError("No Notion token in the Keychain"))
       .mockImplementation(() => createDemoSource().loadWorkspace())
-    const source: DataSource = { kind: "notion", loadWorkspace, loadTaskContent: jest.fn() }
+    const source: DataSource = {
+      kind: "notion",
+      loadWorkspace,
+      loadTaskContent: jest.fn(),
+      loadTaskComments: jest.fn(),
+    }
     renderWithData(<AppShell>page</AppShell>, source)
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No Notion token in the Keychain")
@@ -401,6 +406,21 @@ describe("Task window", () => {
     expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
   })
 
+  it("says part of the body couldn't be read when a read failed, not that the page is too long", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        bodyTruncated: true,
+        bodyReadFailed: true,
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByText(/Part of this page couldn't be read from Notion/)).toBeInTheDocument()
+    expect(screen.queryByText(/longer than the dashboard reads/)).not.toBeInTheDocument()
+  })
+
   it("still shows the properties when the body fails to load", async () => {
     const source: DataSource = {
       ...createDemoSource(),
@@ -453,6 +473,7 @@ describe("Task window", () => {
         .fn()
         .mockImplementationOnce(noToken)
         .mockImplementation(id => demo.loadTaskContent(id)),
+      loadTaskComments: id => demo.loadTaskComments(id),
     }
     renderWithData(<AppShell>page</AppShell>, source)
 
@@ -473,6 +494,7 @@ describe("Task window", () => {
         .fn()
         .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
         .mockImplementation(id => demo.loadTaskContent(id)),
+      loadTaskComments: id => demo.loadTaskComments(id),
     }
     renderWithData(<TaskWindow taskId="g1" />, source)
     const alert = await screen.findByText(/Couldn't load the description: Notion returned an error/)

@@ -24,5 +24,10 @@ export function createDemoSource(now: () => Date = () => new Date()): DataSource
       if (!content) throw new DataSourceError("Task not found.", true)
       return content
     },
+    async loadTaskComments(taskId) {
+      const content = get().contents[taskId]
+      if (!content) throw new DataSourceError("Task not found.", true)
+      return { comments: content.comments, commentsTruncated: content.commentsTruncated }
+    },
   }
 }

@@ -214,6 +214,15 @@ describe("Status chart", () => {
     expect(arcPath(60, 0, 1)).toBe("M 140.000 80.000 A 60 60 0 1 1 20.000 80.000 A 60 60 0 1 1 140.000 80.000")
   })
 
+  it("draws the chart and its legend without style attributes (the production CSP blocks them)", async () => {
+    const { container } = renderWithData(<Dashboard />)
+    fireEvent.click(await screen.findByTestId("slice-merged")) // the selection ring too
+    expect(screen.getByTestId("ring-merged")).toHaveAttribute("pointer-events", "none")
+    expect(screen.getByTestId("slice-merged")).toHaveAttribute("pointer-events", "stroke")
+    expect(container.querySelector('rect[fill="var(--status-retired)"]')).toBeInTheDocument() // legend swatch
+    expect(container.querySelectorAll("[style]")).toHaveLength(0)
+  })
+
   it("uses the theme's retired colour for the slice", async () => {
     renderWithData(<Dashboard />)
     expect(await screen.findByTestId("slice-retired")).toHaveAttribute("stroke", "var(--status-retired)")

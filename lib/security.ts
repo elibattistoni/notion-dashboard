@@ -31,9 +31,9 @@ export function buildCsp(nonce: string, dev: boolean): string {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${THEME_SCRIPT_HASH}${dev ? " 'unsafe-eval'" : ""}`,
     // A nonce turns 'unsafe-inline' off, so dev uses 'unsafe-inline' alone for the styles HMR injects.
+    // No style-src-attr: it falls back to style-src, and a nonce can't cover a style attribute, so
+    // production blocks them all. Style with classes or SVG attributes (ESLint forbids the style prop).
     dev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
-    // React style={...} props become style attributes, which a nonce can't cover.
-    "style-src-attr 'unsafe-inline'",
     "img-src 'self'",
     "font-src 'self'",
     `connect-src 'self'${dev ? ` ${ALLOWED_HOSTS.map(h => `ws://${h}`).join(" ")}` : ""}`,
