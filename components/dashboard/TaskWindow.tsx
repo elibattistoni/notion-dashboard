@@ -106,7 +106,7 @@ function TaskNotFound({ titleId, closeButton }: { titleId: string; closeButton: 
         <h2 id={titleId} className="text-lg font-semibold">
           Task not found
         </h2>
-        <p className="mt-1 text-sm text-neutral-500">It may have been deleted or moved in Notion.</p>
+        <p className="mt-1 text-sm text-muted">It may have been deleted or moved in Notion.</p>
       </div>
       {closeButton}
     </div>
@@ -150,7 +150,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
     <button
       type="button"
       onClick={close}
-      className="rounded-md p-1.5 text-neutral-500 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+      className="rounded-md p-1.5 text-muted outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent"
       aria-label="Close (Esc)"
       title="Close (Esc)"
     >
@@ -169,11 +169,11 @@ export function TaskWindow({ taskId }: { taskId: string }) {
           <h2 id={titleId} className="text-lg font-semibold">
             Couldn&apos;t load the task
           </h2>
-          <p className="mt-1 text-sm text-red-800 dark:text-red-200">{error}</p>
+          <p className="mt-1 text-sm text-danger-fg">{error}</p>
           <button
             type="button"
             onClick={reload}
-            className="mt-4 rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white outline-none hover:bg-neutral-700 focus-visible:ring-2 focus-visible:ring-blue-500 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300"
+            className="mt-4 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-ground outline-none hover:bg-accent-hi focus-visible:ring-2 focus-visible:ring-accent-hi"
           >
             Try again
           </button>
@@ -214,7 +214,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
         <article className="min-w-0 shrink-0 p-4 sm:p-6 md:flex-1 md:shrink md:overflow-y-auto">
           <header className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-muted">
                 {project && (
                   <Link href={projectHref(project.id)} className="hover:underline">
                     {project.name}
@@ -229,9 +229,13 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                   </>
                 )}
               </p>
-              <h2 id={titleId} className="mt-1 flex items-center gap-2 text-xl font-semibold">
+              <h2
+                id={titleId}
+                className="mt-1.5 flex items-center gap-2 font-display text-3xl leading-none font-extrabold tracking-[0.01em] uppercase sm:text-4xl"
+              >
                 <TypeIcon type={task.type} />
-                {task.name}
+                {/* Its own shrinkable box: a long word breaks instead of pushing into the buttons. */}
+                <span className="min-w-0 [overflow-wrap:anywhere]">{task.name}</span>
               </h2>
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -244,35 +248,35 @@ export function TaskWindow({ taskId }: { taskId: string }) {
           </header>
 
           <dl className="mt-5 grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2.5 text-sm sm:grid-cols-[7rem_1fr_7rem_1fr]">
-            <dt className="text-neutral-500">Status</dt>
+            <dt className="text-muted">Status</dt>
             <dd>
               <StatusPill status={task.status} />
             </dd>
-            <dt className="text-neutral-500">Priority</dt>
+            <dt className="text-muted">Priority</dt>
             <dd>{task.priority ? <PriorityFlag priority={task.priority} showLabel /> : <Empty />}</dd>
-            <dt className="text-neutral-500">Due</dt>
+            <dt className="text-muted">Due</dt>
             <dd>{task.due ? <DueDate task={task} today={today} /> : <Empty />}</dd>
-            <dt className="text-neutral-500">Release</dt>
+            <dt className="text-muted">Release</dt>
             <dd>{task.release ? <ReleaseChip release={task.release} fixedWidth={false} /> : <Empty />}</dd>
-            <dt className="text-neutral-500">Start</dt>
+            <dt className="text-muted">Start</dt>
             <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
-            <dt className="text-neutral-500">Completed</dt>
+            <dt className="text-muted">Completed</dt>
             <dd>{task.completed ? formatDateTime(task.completed) : <Empty />}</dd>
-            <dt className="text-neutral-500">Tags</dt>
+            <dt className="text-muted">Tags</dt>
             <dd className="flex flex-wrap gap-1">
               {task.tags.length > 0 ? task.tags.map(t => <TagChip key={t} tag={t} />) : <Empty />}
             </dd>
-            <dt className="text-neutral-500">Last edited</dt>
+            <dt className="text-muted">Last edited</dt>
             <dd>{formatDateTime(task.lastEdited)}</dd>
           </dl>
 
-          <section className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800" aria-label="Description">
+          <section className="mt-6 border-t border-line pt-5" aria-label="Description">
             <TaskBody content={content} />
 
             {subtasks.length > 0 && (
               <div className="mt-5">
                 <h3 className="text-sm font-medium">Subtasks</h3>
-                <ul className="mt-2 divide-y divide-neutral-100 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                <ul className="mt-2 divide-y divide-line-soft rounded-xl border border-line">
                   {subtasks.map(s => (
                     <li key={s.id}>
                       <TaskRef task={s} today={today} />
@@ -285,7 +289,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
         </article>
 
         {openPanels.length > 0 && (
-          <div className="shrink-0 space-y-3 border-t border-neutral-200 bg-neutral-50/60 p-3 md:w-96 md:overflow-y-auto md:border-t-0 md:border-l dark:border-neutral-800 dark:bg-neutral-950/40">
+          <div className="shrink-0 space-y-3 border-t border-line bg-panel p-3 md:w-96 md:overflow-y-auto md:border-t-0 md:border-l">
             {PANELS.filter(p => openPanels.includes(p.id)).map(p => (
               <section
                 key={p.id}
@@ -293,14 +297,14 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                 aria-label={p.label}
                 // Focusable from code only: opening the panel moves focus here (see toggle).
                 tabIndex={-1}
-                className="scroll-mt-3 rounded-lg border border-neutral-200 bg-white outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-neutral-800 dark:bg-neutral-900"
+                className="scroll-mt-3 rounded-xl border border-line bg-ground outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2 dark:border-neutral-800">
-                  <h3 className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">{p.label}</h3>
+                <header className="flex items-center justify-between border-b border-line px-3 py-2">
+                  <h3 className="font-mono text-[11px] tracking-[0.1em] text-muted uppercase">{p.label}</h3>
                   <button
                     type="button"
                     onClick={() => toggle(p.id, "panel")}
-                    className="rounded p-0.5 text-neutral-400 outline-none hover:text-neutral-700 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-neutral-200"
+                    className="rounded p-0.5 text-faint outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
                     aria-label={`Close ${p.label}`}
                   >
                     <svg
@@ -328,7 +332,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
         role="toolbar"
         aria-label="Side panels"
         aria-orientation="vertical"
-        className="flex shrink-0 flex-col gap-1 rounded-r-xl border-l border-neutral-200 p-1.5 dark:border-neutral-800"
+        className="flex shrink-0 flex-col gap-1 rounded-r-xl border-l border-line p-1.5"
       >
         {PANELS.map(p => {
           const active = openPanels.includes(p.id)
@@ -341,10 +345,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
               aria-pressed={active}
               aria-controls={active ? panelId(p.id) : undefined}
               title={p.label}
-              className={`relative rounded-md p-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                active
-                  ? "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
-                  : "text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className={`relative rounded-md p-2 outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                active ? "bg-accent-bg text-accent" : "text-muted hover:bg-hover hover:text-ink"
               }`}
             >
               <svg
@@ -379,12 +381,12 @@ function TaskBody({ content }: { content: ContentResult }) {
   }
   if (content.status === "error") {
     return (
-      <div role="alert" className="text-sm text-red-700 dark:text-red-400">
+      <div role="alert" className="text-sm text-danger-fg">
         <p>Couldn&apos;t load the description: {content.error}</p>
         <button
           type="button"
           onClick={content.retry}
-          className="mt-2 rounded px-2 py-0.5 font-medium outline-none hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-950"
+          className="mt-2 rounded px-2 py-0.5 font-medium outline-none hover:bg-danger-bg focus-visible:ring-2 focus-visible:ring-danger"
         >
           Try again
         </button>
@@ -397,7 +399,7 @@ function TaskBody({ content }: { content: ContentResult }) {
     <>
       {bodyTruncated && <Truncated what={bodyReadFailed ? "unread page" : "page"} />}
       {progress && (
-        <p className="mb-3 flex items-center gap-2 text-xs text-neutral-500">
+        <p className="mb-3 flex items-center gap-2 text-xs text-muted">
           {/* The chip says "Checklist" to assistive technology itself. */}
           <span aria-hidden>Checklist</span> <ChecklistProgress progress={progress} />
         </p>
@@ -407,7 +409,7 @@ function TaskBody({ content }: { content: ContentResult }) {
           <PageBody blocks={body} />
         </div>
       ) : (
-        <p className="text-sm text-neutral-400 italic">No description.</p>
+        <p className="text-sm text-faint italic">No description.</p>
       )}
     </>
   )
@@ -436,7 +438,7 @@ function PanelCount({
           : 0
   if (n === 0) return null
   return (
-    <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-neutral-200 px-1 text-[10px] leading-4 text-neutral-700 tabular-nums dark:bg-neutral-700 dark:text-neutral-200">
+    <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-line-strong px-1 text-[10px] leading-4 text-ink tabular-nums">
       {n}
     </span>
   )
@@ -476,9 +478,8 @@ function PanelBody({
           )}
           {comments.map(c => (
             <li key={c.id}>
-              <p className="text-xs text-neutral-500">
-                <span className="font-medium text-neutral-700 dark:text-neutral-300">{c.author}</span> ·{" "}
-                {formatDateTime(c.created)}
+              <p className="text-xs text-muted">
+                <span className="font-medium text-ink">{c.author}</span> · {formatDateTime(c.created)}
               </p>
               {/* Long URLs break anywhere instead of running out of the panel. */}
               <p className="mt-0.5 leading-5 whitespace-pre-line wrap-break-word">
@@ -494,7 +495,7 @@ function PanelBody({
       if (!projectId) return <Muted>This task has no project, so no docs.</Muted>
       if (docs.length === 0) return <Muted>No docs for this project.</Muted>
       const linkClass =
-        "min-w-0 truncate rounded text-blue-700 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
+        "min-w-0 truncate rounded text-accent hover:text-accent-hi underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent"
       return (
         <ul className="space-y-2">
           {docs.map(d => (
@@ -520,18 +521,18 @@ function PanelBody({
       return (
         <dl className="space-y-2">
           <div>
-            <dt className="text-xs text-neutral-500">Branch</dt>
+            <dt className="text-xs text-muted">Branch</dt>
             <dd>{task.branch ? <code className="text-xs">{task.branch}</code> : <Muted>No branch yet.</Muted>}</dd>
           </div>
           <div>
-            <dt className="text-xs text-neutral-500">PR link</dt>
+            <dt className="text-xs text-muted">PR link</dt>
             <dd>
               {task.prLink ? (
                 <a
                   href={task.prLink}
                   target="_blank"
                   rel="noreferrer"
-                  className="break-all text-blue-700 underline-offset-2 hover:underline dark:text-blue-400"
+                  className="break-all text-accent hover:text-accent-hi underline-offset-2 hover:underline"
                 >
                   {task.prLink.replace(/^https:\/\/github\.com\//, "")}
                 </a>
@@ -556,9 +557,9 @@ function PanelBody({
           {changes.map((c, i) => (
             <li key={i}>
               <p className="flex flex-wrap items-center gap-1 text-xs">
-                <span className="text-neutral-500">{c.from}</span> → <span className="font-medium">{c.to}</span>
+                <span className="text-muted">{c.from}</span> → <span className="font-medium">{c.to}</span>
               </p>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-muted">
                 {c.when} · {c.author}
               </p>
             </li>
@@ -570,7 +571,7 @@ function PanelBody({
       const blockers = task.blockedBy.map(d => byId.get(d)).filter(t => t !== undefined)
       const blocking = task.blocking.map(d => byId.get(d)).filter(t => t !== undefined)
       const partial = (task.blockedByTruncated || task.blockingTruncated) && (
-        <p role="note" className="text-xs text-amber-700 dark:text-amber-400">
+        <p role="note" className="text-xs text-warn-fg">
           Notion returned only part of this task&apos;s dependencies, so this list may be incomplete. Open the task in
           Notion for the full list.
         </p>
@@ -582,10 +583,10 @@ function PanelBody({
           {partial}
           {blockers.length > 0 && (
             <div>
-              <h4 className="text-xs text-neutral-500">
+              <h4 className="text-xs text-muted">
                 Blocked by{" "}
                 {stillBlocked ? (
-                  <span className="font-medium text-red-700 dark:text-red-400">(still blocked)</span>
+                  <span className="font-medium text-danger-fg">(still blocked)</span>
                 ) : task.blockedByTruncated ? (
                   // The known blockers are done, but one Notion didn't return may still be open.
                   <span>(status unknown)</span>
@@ -604,7 +605,7 @@ function PanelBody({
           )}
           {blocking.length > 0 && (
             <div>
-              <h4 className="text-xs text-neutral-500">Blocking</h4>
+              <h4 className="text-xs text-muted">Blocking</h4>
               <ul className="mt-1 -mx-2">
                 {blocking.map(t => (
                   <li key={t.id}>
@@ -629,7 +630,7 @@ function OpenInNotion({ name, notionId }: { name: string; notionId: string }) {
       rel="noreferrer"
       aria-label={`Open ${name} in Notion`}
       title="Open in Notion"
-      className="rounded-md p-1.5 text-neutral-500 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800"
+      className="rounded-md p-1.5 text-muted outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent"
     >
       <svg
         aria-hidden
@@ -652,10 +653,10 @@ function TaskRef({ task, today, compact = false }: { task: Task; today?: string 
   return (
     <TaskLink
       taskId={task.id}
-      className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-800 ${compact ? "" : "px-3 py-2"}`}
+      className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent ${compact ? "" : "px-3 py-2"}`}
     >
       <StatusPill status={task.status} />
-      <span className={`min-w-0 flex-1 truncate ${isOpen(task) ? "" : "text-neutral-500"}`}>{task.name}</span>
+      <span className={`min-w-0 flex-1 truncate ${isOpen(task) ? "" : "text-muted"}`}>{task.name}</span>
       {today && task.due && !compact && <DueDate task={task} today={today} />}
     </TaskLink>
   )
@@ -674,17 +675,13 @@ const TRUNCATED: Record<"page" | "unread page" | "comments", string> = {
  * read failed or ran out of time partway ("unread page", see bodyReadFailed).
  */
 function Truncated({ what }: { what: keyof typeof TRUNCATED }) {
-  return (
-    <p className="mb-3 rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-      {TRUNCATED[what]}
-    </p>
-  )
+  return <p className="mb-3 rounded-md bg-warn-bg px-2.5 py-1.5 text-xs text-warn-fg">{TRUNCATED[what]}</p>
 }
 
 function Empty() {
-  return <span className="text-neutral-400">—</span>
+  return <span className="text-faint">—</span>
 }
 
 function Muted({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm text-neutral-400">{children}</p>
+  return <p className="text-sm text-faint">{children}</p>
 }

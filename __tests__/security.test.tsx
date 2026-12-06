@@ -1,9 +1,8 @@
 /** @jest-environment node */
-import { createHash } from "node:crypto"
 import { NextRequest } from "next/server"
 import { renderToStaticMarkup } from "react-dom/server"
 import { RootDocument } from "@/components/RootDocument"
-import { buildCsp, createNonce, isAllowedHost, THEME_SCRIPT_HASH } from "@/lib/security"
+import { buildCsp, createNonce, isAllowedHost } from "@/lib/security"
 import { proxy } from "@/proxy.local"
 
 const request = (host: string | null, path = "/") => {
@@ -94,7 +93,7 @@ describe("buildCsp", () => {
 
   it("production: no unsafe-inline or unsafe-eval for scripts, nonce-only styles", () => {
     const csp = buildCsp(nonce, false)
-    expect(directive(csp, "script-src")).toBe(`'self' 'nonce-${nonce}' 'strict-dynamic' ${THEME_SCRIPT_HASH}`)
+    expect(directive(csp, "script-src")).toBe(`'self' 'nonce-${nonce}' 'strict-dynamic'`)
     expect(directive(csp, "style-src")).toBe(`'self' 'nonce-${nonce}'`)
     expect(directive(csp, "connect-src")).toBe("'self'")
     expect(directive(csp, "object-src")).toBe("'none'")
@@ -114,12 +113,9 @@ describe("buildCsp", () => {
   })
 })
 
-describe("theme script hash", () => {
-  it("matches the inline script exactly as both root layouts render it", () => {
+describe("root document", () => {
+  it("has no inline script (dark only: no theme script), so script-src needs no hash", () => {
     const html = renderToStaticMarkup(RootDocument({ children: null }))
-    const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1])
-    expect(inline).toHaveLength(1)
-    const hash = createHash("sha256").update(inline[0]).digest("base64")
-    expect(THEME_SCRIPT_HASH).toBe(`'sha256-${hash}'`)
+    expect(html).not.toMatch(/<script/)
   })
 })

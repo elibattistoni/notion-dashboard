@@ -50,7 +50,7 @@ export function TaskRow({
     <div
       // A container: what the row shows depends on its own width (a narrow dashboard card or a wide
       // project page), not on the window's.
-      className="group @container flex items-center gap-1 rounded-lg transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-900"
+      className="group @container flex items-center gap-1 rounded-lg transition-colors hover:bg-hover"
       data-testid={`row-${task.id}`}
     >
       {expanded !== undefined && (
@@ -60,7 +60,7 @@ export function TaskRow({
             onClick={onToggle}
             aria-expanded={expanded}
             aria-label={`${expanded ? "Collapse" : "Expand"} ${subtaskCount} subtask${subtaskCount === 1 ? "" : "s"} of ${task.name}`}
-            className="rounded p-0.5 text-neutral-400 outline-none hover:bg-neutral-200 hover:text-neutral-700 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-neutral-700"
+            className="rounded p-0.5 text-faint outline-none hover:bg-line-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-accent"
           >
             <svg
               aria-hidden
@@ -75,16 +75,16 @@ export function TaskRow({
       )}
       <TaskLink
         taskId={task.id}
-        className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${tree || expanded !== undefined ? "pl-1" : "pl-2"}`}
+        className={`flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pr-2 outline-none focus-visible:ring-2 focus-visible:ring-accent ${tree || expanded !== undefined ? "pl-1" : "pl-2"}`}
       >
         {!hideStatus && <StatusPill status={task.status} />}
         {/* overflow-hidden: whatever doesn't fit is cut off, never drawn over the next column. */}
-        <span className={`min-w-0 flex-1 overflow-hidden ${dimmed ? "text-neutral-400" : ""}`}>
+        <span className={`min-w-0 flex-1 overflow-hidden ${dimmed ? "text-faint" : ""}`}>
           <span className="flex min-w-0 items-center gap-1.5">
             <TypeIcon type={task.type} />
             <span className="truncate text-sm">{task.name}</span>
             {expanded === false && subtaskCount > 0 && (
-              <span className="shrink-0 text-xs text-neutral-400">
+              <span className="shrink-0 text-xs text-faint">
                 {subtaskCount} subtask{subtaskCount === 1 ? "" : "s"}
               </span>
             )}
@@ -94,13 +94,13 @@ export function TaskRow({
               </span>
             ))}
             {project && (
-              <span className="hidden max-w-40 shrink-0 truncate text-xs text-neutral-400 @3xl:inline">
+              <span className="hidden max-w-40 shrink-0 truncate text-[13px] text-faint @3xl:inline">
                 {project.name}
               </span>
             )}
           </span>
           {/* Narrow rows: the project on a second line, so the task name keeps the full width. */}
-          {project && <span className="block truncate text-xs text-neutral-400 @3xl:hidden">{project.name}</span>}
+          {project && <span className="block truncate text-xs text-faint @3xl:hidden">{project.name}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-3">
           {/* Narrow rows (phones, dashboard cards): only due date and priority, so the task name keeps

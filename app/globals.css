@@ -1,35 +1,76 @@
 @import "tailwindcss";
 
-/* Dark mode follows the .dark class on <html>, set before paint by the theme script in app/layout.tsx
-   (system setting by default, or the choice made with the theme toggle). */
-@custom-variant dark (&:where(.dark, .dark *));
+/* Scorcio's "Departures" theme: graphite black with one soft yellow accent, dark only.
+   The reference is artboards G1 (dashboard) and G2 (task window) on the design canvas; the product
+   page uses the brighter #FFD21F, the dashboard the softer #D6BA62, because it stays open for hours.
+   Every colour is a token here, so components use names (bg-panel, text-muted, …), never hex values.
+   static: emitted even when no class uses it, because the chart reads some of them as var(--color-…). */
+@theme static {
+  /* Surfaces */
+  --color-ground: #0e0e0c; /* page */
+  --color-panel: #131311; /* sidebar, cards, the task window */
+  --color-raised: #1a1a17; /* chips, code, callouts */
+  --color-hover: #1f1f1b; /* hover and the active item */
+  --color-line: #2a2a25;
+  --color-line-soft: #222220; /* between rows */
+  --color-line-strong: #3a3a33; /* inputs, chip rings */
+  --color-mark: #4a4a42; /* the grey squares of the wordmark */
+
+  /* Text (on ground or panel: ink 15:1, ink-2 11:1, muted 7.5:1, faint 5.5:1) */
+  --color-ink: #edeae0;
+  --color-ink-2: #c9c5b8;
+  --color-muted: #a8a498;
+  --color-faint: #8f8b7f;
+
+  /* Accent: links, focus, the active panel button, "in progress" */
+  --color-accent: #d6ba62;
+  --color-accent-hi: #ead58a;
+  --color-accent-bg: #25210f;
+  --color-accent-line: #5c5020;
+
+  /* Statuses: dot (chart and pill), text, background, ring */
+  --color-done: #7fd08a;
+  --color-done-fg: #a9e2b0;
+  --color-done-bg: #142417;
+  --color-done-line: #2f5a37;
+  --color-merged: #a99bff;
+  --color-merged-fg: #c9c0ff;
+  --color-merged-bg: #1c1930;
+  --color-merged-line: #453e80;
+  --color-released: #5fd0c5;
+  --color-released-fg: #9be5dd;
+  --color-released-bg: #102624;
+  --color-released-line: #2a5f5a;
+  --color-retired: #a9836f;
+
+  /* Signals. warn: high priority, Blocking, a failed refresh, incomplete data.
+     danger: urgent, overdue, Blocked, errors. */
+  --color-warn: #ff9a3d;
+  --color-warn-fg: #ffc48f;
+  --color-warn-bg: #2a1d0e;
+  --color-danger: #ff6b5e;
+  --color-danger-fg: #ffb59a;
+  --color-danger-bg: #2b1810;
+  --color-bug: #ff7a45;
+  --color-info: #7fb2e5; /* normal priority */
+  --color-low: #6e6b61; /* low priority: 3.5:1, enough for an icon (the artboard's #5a5a50 is 2.7:1) */
+}
+
+/* The fonts' variables are set on <html> by next/font (app/fonts/fonts.ts). */
+@theme inline {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-big-shoulders), "Arial Narrow", sans-serif;
+  --font-mono: var(--font-dm-mono), ui-monospace, monospace;
+}
 
 :root {
-  color-scheme: light;
-}
-:root.dark {
   color-scheme: dark;
+  --tree-line: var(--color-line-strong);
 }
 
 /* Tree connectors for grouped lists (status group → tasks → subtasks):
    ├ for every row, └ for the last one. Row height is about 38px, so the elbow meets the row at 19px,
    and it ends 2px before the row so the gap to the content stays small. */
-:root {
-  --tree-line: #d4d4d4;
-}
-:root.dark {
-  --tree-line: #404040;
-}
-
-/* Retired: brown like in Notion, one shade per theme. The chart slice, its legend square and the
-   pill dot all use this variable, so they always match. */
-:root {
-  --status-retired: #9f6b53;
-}
-:root.dark {
-  --status-retired: #ba856f;
-}
-
 .tree {
   --tree-indent: 14px;
   --tree-mid: 19px;
