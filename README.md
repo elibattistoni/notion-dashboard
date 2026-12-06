@@ -1,4 +1,4 @@
-# notion-dashboard
+# Scorcio
 
 A local dashboard on top of Notion (Work Hub): projects, tasks, comments and docs, with live updates while Claude Code and Codex sessions change the data.
 
