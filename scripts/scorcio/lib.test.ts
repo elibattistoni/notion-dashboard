@@ -176,16 +176,16 @@ describe("URLs", () => {
 describe("findAppWindow", () => {
   it("finds the app window by its title, not a normal Chrome window", () => {
     const list = [
-      "0x02a00007  0 host Notion Dashboard - Google Chrome",
-      "0x03c00004  0 host Docs · Notion Dashboard",
-      "0x03c00009 -1 host Notion Dashboard",
+      "0x02a00007  0 host Scorcio - Google Chrome",
+      "0x03c00004  0 host Docs · Scorcio",
+      "0x03c00009 -1 host Scorcio",
     ].join("\n");
     assert.equal(findAppWindow(list), "0x03c00004");
   });
 
   it("finds nothing in an empty list or the demo", () => {
     assert.equal(findAppWindow(""), null);
-    assert.equal(findAppWindow("0x01 0 host Notion Dashboard (demo)"), null);
+    assert.equal(findAppWindow("0x01 0 host Scorcio (demo)"), null);
   });
 });
 

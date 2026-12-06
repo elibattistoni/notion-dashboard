@@ -24,7 +24,7 @@ export function notionErrorResponse(e: unknown): Response {
   if (isNotionClientError(e)) {
     console.error(`[api] Notion error: ${e.code}`)
     if (e.code === APIErrorCode.ObjectNotFound) {
-      return apiError("Not found in Notion, or not shared with the Notion Dashboard connection.", 404)
+      return apiError("Not found in Notion, or not shared with this app's Notion connection.", 404)
     }
     return apiError(`Notion returned an error (${e.code}).`, 502)
   }
