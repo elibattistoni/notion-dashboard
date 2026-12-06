@@ -100,6 +100,9 @@ describe("buildCsp", () => {
     expect(directive(csp, "base-uri")).toBe("'none'")
     expect(directive(csp, "frame-ancestors")).toBe("'none'")
     expect(csp).not.toMatch(/upgrade-insecure-requests/) // plain http on 127.0.0.1 would break
+    // No inline anything: style attributes fall back to style-src, where the nonce doesn't cover them.
+    expect(csp).not.toContain("'unsafe-inline'")
+    expect(directive(csp, "style-src-attr")).toBeUndefined()
   })
 
   it("development: allows what next dev needs (eval, inline styles, HMR websocket)", () => {

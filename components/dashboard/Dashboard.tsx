@@ -353,7 +353,7 @@ export function StatusPie({
               strokeWidth={STROKE}
               opacity={selected && !isSelected ? 0.35 : 1}
               className="cursor-pointer transition-opacity"
-              style={{ pointerEvents: "stroke" }}
+              pointerEvents="stroke"
               onClick={() => onSelect(s.status)}
             >
               {/* One string: several text children in <title> break hydration. */}
@@ -370,7 +370,7 @@ export function StatusPie({
             stroke={STATUS_STYLE[ring.status].chart}
             strokeWidth={2.5}
             strokeLinecap="round"
-            style={{ pointerEvents: "none" }}
+            pointerEvents="none"
           />
         )}
       </g>

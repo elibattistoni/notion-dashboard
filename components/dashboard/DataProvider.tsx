@@ -15,10 +15,10 @@ import {
   useSyncExternalStore,
 } from "react"
 import { useDataSource } from "@/components/sources/SourceContext"
-import { startPolling } from "@/lib/data/polling"
+import { backoffMs, COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, startPolling } from "@/lib/data/polling"
 import { errorMessage, type SourceKind } from "@/lib/data/source"
 import { currentDay, subscribeToDayChanges } from "@/lib/data/today"
-import type { TaskContent, Workspace } from "@/lib/data/types"
+import type { TaskComments, TaskContent, Workspace } from "@/lib/data/types"
 
 export type LoadStatus = "loading" | "ready" | "error"
 
@@ -158,30 +158,215 @@ export type ContentResult = ContentState & {
 }
 
 /**
+ * A body read cut short by a failed nested read (bodyReadFailed) is tried again, with the usual wait,
+ * up to this many partial reads in a row for the same Last edited (the follow-up read included); then
+ * the last one is shown as it is, with its "incomplete" note.
+ */
+export const MAX_PARTIAL_READS = 3
+
+/** One load of a task window's content (a task, an attempt) and the live updates that follow it. */
+interface ContentSession {
+  key: string
+  controller: AbortController
+  /** The content on screen, once loaded. */
+  content: TaskContent | null
+  /** Numbers each read when it starts: an answer older than the one on screen is dropped. */
+  seq: number
+  bodySeq: number
+  commentsSeq: number
+  /** The task's Last edited when the body on screen was read (null: not known yet), and when that read started. */
+  readFor: { lastEdited: string | null; startedAt: number }
+  reloading: boolean
+  /** Failed body reloads in a row (errors and partial reads), and when the next may start (ms since epoch). */
+  failures: number
+  retryAt: number
+  /**
+   * Body reads in a row that came back partial because a read failed, for one Last edited (null: not
+   * known yet). A complete read or a new Last edited starts the count again. Whether the body on screen
+   * is partial is read from the body itself (bodyReadFailed).
+   */
+  partialReads: { lastEdited: string | null; count: number }
+}
+
+/**
  * The body and comments of one task, loaded when its window opens (a separate request in Notion).
  * It loads again on its own retry and on the page's Try again: when both loads failed (e.g. no token
  * yet), one retry brings back the whole task.
+ *
+ * Once loaded, it stays current without a loading state (README, "Live updates"):
+ * - Body: read again when the task's Last edited changes in the workspace checks, and once more after
+ *   LAST_EDITED_SLACK_MS (Last edited is rounded down to the minute). The old content stays on screen
+ *   while it reloads and when the reload fails; a failed reload is tried again at a later workspace
+ *   check after a growing wait (backoffMs). A reload that a failed nested read cut short counts as
+ *   failed too: a complete body on screen stays, and a partial one is read again (MAX_PARTIAL_READS).
+ *   It follows the workspace checks and skips a hidden tab: after the first load, a hidden tab reads
+ *   no body.
+ * - Comments: they don't change Last edited, so they are polled on their own every COMMENTS_POLL_MS,
+ *   with the same focus, visibility and backoff rules as the workspace (startPolling), and not while
+ *   the task is missing from the workspace (the window shows "Task not found").
+ * An answer that brings nothing new keeps the same content object.
  */
 export function useTaskContent(taskId: string): ContentResult {
   const source = useDataSource()
-  const { retries } = useData()
+  const { retries, workspace, lastSync } = useData()
+  const lastEdited = workspace.tasks.find(t => t.id === taskId)?.lastEdited ?? null
   const [ownRetries, setOwnRetries] = useState(0)
   const key = `${taskId}:${retries}:${ownRetries}`
   const [state, setState] = useState<{ key: string; value: ContentState } | null>(null)
   const retry = useCallback(() => setOwnRetries(n => n + 1), [])
+  const session = useRef<ContentSession | null>(null)
+  const lastEditedNow = useRef(lastEdited)
 
+  // Before the effects below, which read it when they start.
+  useEffect(() => {
+    lastEditedNow.current = lastEdited
+  })
+
+  /** Shows what a read brought, unless a newer read already showed that part. */
+  const show = useCallback((s: ContentSession, seq: number, next: TaskContent | TaskComments) => {
+    if (session.current !== s || !s.content) return
+    let content = s.content
+    if ("body" in next && seq > s.bodySeq) {
+      s.bodySeq = seq
+      const { body, checklist, bodyTruncated, bodyReadFailed } = next
+      content = { ...content, body, checklist, bodyTruncated, bodyReadFailed }
+    }
+    if (seq > s.commentsSeq) {
+      s.commentsSeq = seq
+      content = { ...content, comments: next.comments, commentsTruncated: next.commentsTruncated }
+    }
+    if (JSON.stringify(content) === JSON.stringify(s.content)) return
+    s.content = content
+    setState({ key: s.key, value: { status: "ready", content, error: null } })
+  }, [])
+
+  // The first load, for each task and attempt.
   useEffect(() => {
     const controller = new AbortController()
+    const s: ContentSession = {
+      key,
+      controller,
+      content: null,
+      seq: 1,
+      bodySeq: 1,
+      commentsSeq: 1,
+      readFor: { lastEdited: lastEditedNow.current, startedAt: Date.now() },
+      reloading: false,
+      failures: 0,
+      retryAt: 0,
+      partialReads: { lastEdited: lastEditedNow.current, count: 0 },
+    }
+    session.current = s
     source.loadTaskContent(taskId, controller.signal).then(
-      content => setState({ key, value: { status: "ready", content, error: null } }),
+      content => {
+        if (controller.signal.aborted) return
+        s.content = content
+        // Shown as it is (better than nothing), and read again after the usual wait.
+        if (content.bodyReadFailed) {
+          s.partialReads = { ...s.partialReads, count: 1 }
+          s.failures = 1
+          s.retryAt = Date.now() + backoffMs(1)
+        }
+        setState({ key, value: { status: "ready", content, error: null } })
+      },
       e => {
         if (!controller.signal.aborted) {
           setState({ key, value: { status: "error", content: null, error: errorMessage(e) } })
         }
       },
     )
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      if (session.current === s) session.current = null
+    }
   }, [source, taskId, key])
+
+  const ready = state?.key === key && state.value.status === "ready"
+
+  // Body: read again when Last edited changed, once more after LAST_EDITED_SLACK_MS, or when the body
+  // on screen is partial because a read failed. Runs at each workspace check (lastSync), so a failed
+  // reload is tried again there once its wait is over. Nothing in a hidden tab: a workspace answer can
+  // arrive after the tab was hidden, and the check when it comes back picks the reload up.
+  useEffect(() => {
+    const s = session.current
+    // No reload for a task that left the workspace: the window shows "Task not found".
+    if (!s || s.key !== key || lastEdited === null) return
+    // Opened before the workspace was loaded: the first load is for the first Last edited the workspace
+    // reports (the follow-up below covers an edit in between). Recorded at once, before any of the waits
+    // below, so that a later edit doesn't take the first load (and its partial read) as its own.
+    if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
+    if (s.partialReads.lastEdited === null) s.partialReads = { ...s.partialReads, lastEdited }
+    if (!ready || s.reloading || document.visibilityState === "hidden") return
+    const now = Date.now()
+    if (now < s.retryAt) return
+    // A new Last edited starts the count of partial reads again.
+    if (s.partialReads.lastEdited !== lastEdited) s.partialReads = { lastEdited, count: 0 }
+    // MAX_PARTIAL_READS partial reads for this Last edited: no more reads for it, not even the follow-up.
+    if (s.partialReads.count >= MAX_PARTIAL_READS) return
+    // A local date-time without an offset: read in this machine's time zone, as it was written.
+    const editedAt = new Date(lastEdited).getTime()
+    const changed = lastEdited !== s.readFor.lastEdited
+    const followUp = s.readFor.startedAt < editedAt + LAST_EDITED_SLACK_MS && now >= editedAt + LAST_EDITED_SLACK_MS
+    const shownPartial = s.content?.bodyReadFailed === true
+    if (!changed && !followUp && !shownPartial) return
+    s.reloading = true
+    const seq = ++s.seq
+    const signal = s.controller.signal
+    source
+      .loadTaskContent(taskId, signal)
+      .then(
+        content => {
+          if (signal.aborted) return
+          if (content.bodyReadFailed) {
+            // Cut short by a failed nested read: counts as a failed reload, tried again after the wait.
+            const count = s.partialReads.count + 1
+            s.partialReads = { lastEdited, count }
+            const giveUp = count >= MAX_PARTIAL_READS
+            s.failures = giveUp ? 0 : s.failures + 1
+            s.retryAt = giveUp ? 0 : Date.now() + backoffMs(s.failures)
+            if (!s.content?.bodyReadFailed && !giveUp) {
+              // A complete body is on screen: it stays, and only the comments (complete) are shown.
+              show(s, seq, { comments: content.comments, commentsTruncated: content.commentsTruncated })
+              return
+            }
+            // A partial body on screen is replaced by the newer one. After MAX_PARTIAL_READS the newer
+            // body is shown even over a complete one: it has the latest edits, and its note says it is
+            // incomplete, where the older body would be out of date without saying so.
+          } else {
+            s.partialReads = { lastEdited, count: 0 }
+            s.failures = 0
+            s.retryAt = 0
+          }
+          s.readFor = { lastEdited, startedAt: now }
+          show(s, seq, content)
+        },
+        () => {
+          // The old content stays; the next workspace check after the wait tries again.
+          if (signal.aborted) return
+          s.failures++
+          s.retryAt = Date.now() + backoffMs(s.failures)
+        },
+      )
+      .finally(() => {
+        s.reloading = false
+      })
+  }, [source, taskId, key, ready, lastEdited, lastSync, show])
+
+  // Comments: polled on their own while the window is open, the page visible and the task in the
+  // workspace (a task that left it has no comments to show, and its route answers 404).
+  const present = lastEdited !== null
+  useEffect(() => {
+    const s = session.current
+    if (!ready || !present || !s || s.key !== key) return
+    return startPolling(
+      async signal => {
+        const seq = ++s.seq
+        const comments = await source.loadTaskComments(taskId, signal)
+        if (!signal.aborted) show(s, seq, comments)
+      },
+      { intervalMs: COMMENTS_POLL_MS, immediate: false },
+    )
+  }, [source, taskId, key, ready, present, show])
 
   // A result for another task or an older attempt counts as loading.
   const value: ContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }

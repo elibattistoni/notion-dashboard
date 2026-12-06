@@ -6,6 +6,7 @@ import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { notionPageUrl } from "@/lib/data/links"
 import type { DataSource } from "@/lib/data/source"
+import { demoUrl } from "@/components/dashboard/CopyLinkButton"
 import { DataProvider } from "@/components/dashboard/DataProvider"
 import { SourceProvider } from "@/components/sources/SourceContext"
 import { navigation, renderWithData } from "@/test/render-with-data"
@@ -33,6 +34,25 @@ describe("notionPageUrl", () => {
       "https://app.notion.com/p/426542b5bc6e81a3badfcd3070836a32",
     )
     expect(notionPageUrl("garden")).toBe("https://app.notion.com/p/garden")
+  })
+})
+
+describe("demoUrl", () => {
+  const origin = "https://example.test"
+
+  it("puts the demo's base path in front of the app path, keeping query and anchor", () => {
+    expect(demoUrl("/project/?id=garden&task=g1", origin, "/demo")).toBe(
+      "https://example.test/demo/project/?id=garden&task=g1",
+    )
+    expect(demoUrl("/project/docs?id=garden#doc-1", origin, "/demo")).toBe(
+      "https://example.test/demo/project/docs/?id=garden#doc-1",
+    )
+    expect(demoUrl("/?task=g1", origin, "/demo")).toBe("https://example.test/demo/?task=g1")
+  })
+
+  it("works without a base path", () => {
+    expect(demoUrl("/project?id=garden", origin, "")).toBe("https://example.test/project/?id=garden")
+    expect(demoUrl("/", origin, "")).toBe("https://example.test/")
   })
 })
 
@@ -238,6 +258,15 @@ describe("Status chart", () => {
     rerender(<StatusPie counts={[{ status: "todo", count: 3 }]} selected={null} onSelect={() => {}} />)
     // No gap with a single status: two half arcs that close the circle.
     expect(screen.getByTestId("slice-todo").getAttribute("d")!.match(/ A /g)).toHaveLength(2)
+  })
+
+  it("draws the chart and its legend without style attributes (the production CSP blocks them)", async () => {
+    const { container } = renderWithData(<Dashboard />)
+    fireEvent.click(await screen.findByTestId("slice-merged")) // the selection ring too
+    expect(screen.getByTestId("ring-merged")).toHaveAttribute("pointer-events", "none")
+    expect(screen.getByTestId("slice-merged")).toHaveAttribute("pointer-events", "stroke")
+    expect(container.querySelector(".bg-retired")).toBeInTheDocument() // legend dot: a class, not a style
+    expect(container.querySelectorAll("[style]")).toHaveLength(0)
   })
 
   it("uses the theme's retired colour for the slice and its legend dot", async () => {

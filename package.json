@@ -8,6 +8,7 @@
     "build": "next build",
     "dev:demo": "DATA_SOURCE=demo next dev --hostname 127.0.0.1 --port 4311",
     "build:demo": "DATA_SOURCE=demo next build",
+    "build:pages": "npm run build:demo && npm run test:demo && node site/build.mjs",
     "start": "next start --hostname 127.0.0.1 --port 4310",
     "lint": "eslint .",
     "format": "prettier --write .",

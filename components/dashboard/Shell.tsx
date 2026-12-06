@@ -136,9 +136,20 @@ export function Sidebar() {
       <div className="px-2.5 pt-2">
         <Wordmark />
         {source === "demo" && (
-          <p className="mt-2.5 inline-flex rounded-md border border-line-strong px-2 py-0.5 text-[11px] text-ink-2">
-            Demo · made-up data
-          </p>
+          <>
+            <p className="mt-2.5 inline-flex rounded-md border border-line-strong px-2 py-0.5 text-[11px] text-ink-2">
+              Demo · made-up data
+            </p>
+            {/* The product page at the site root, outside the demo's basePath: a plain <a>, since
+                next/link would turn "/" into "/demo/". The rule assumes "/" is a page of this app. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+            <a
+              href="/"
+              className="mt-2 block rounded text-xs text-muted underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              ← About Scorcio
+            </a>
+          </>
         )}
       </div>
       <Link href={HOME} className={linkClass(onHome)} aria-current={onHome ? "page" : undefined}>

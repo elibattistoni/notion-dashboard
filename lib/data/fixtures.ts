@@ -469,7 +469,14 @@ export function buildFixtures(today: string): Fixtures {
       ...items.map((c): BodyBlock => ({ kind: "todo", text: plain(c.text), checked: c.checked, children: [] })),
     ]
     const checklist = checklistOf(body)
-    contents[props.id] = { body, checklist, comments, bodyTruncated: false, commentsTruncated: false }
+    contents[props.id] = {
+      body,
+      checklist,
+      comments,
+      bodyTruncated: false,
+      bodyReadFailed: false,
+      commentsTruncated: false,
+    }
     return { ...props, checklistProgress: checklistProgress(checklist) }
   })
   return { workspace: { projects, tasks: rows, docs }, contents }

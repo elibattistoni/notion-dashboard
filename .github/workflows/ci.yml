@@ -53,10 +53,8 @@ jobs:
       - name: Security smoke check
         run: npm run test:smoke
 
-      # The public demo: a static export with made-up data (overwrites .next/, so it runs last).
-      - name: Build demo (static export)
-        run: npm run build:demo
-
-      # What the Pages workflow publishes: no Notion code, every page under the Pages base path.
-      - name: Check the demo export
-        run: npm run test:demo
+      # What the Pages workflow publishes: the demo export (made-up data; overwrites .next/, so it
+      # runs last) under /demo/ and the product page at /, checked: no Notion code, every demo path
+      # under /demo/, nothing loaded from other sites, the page's figures backed by the README.
+      - name: Build and check the product page and demo
+        run: npm run build:pages

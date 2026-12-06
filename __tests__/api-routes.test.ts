@@ -1,9 +1,12 @@
 /** @jest-environment node */
+import { GET as getHealth } from "@/app/api/health/route.local"
+import { GET as getComments } from "@/app/api/tasks/[taskId]/comments/route.local"
 import { GET as getContent } from "@/app/api/tasks/[taskId]/content/route.local"
-import { loadTaskContent } from "@/lib/notion/content"
+import { loadTaskComments, loadTaskContent } from "@/lib/notion/content"
 
-jest.mock("@/lib/notion/content", () => ({ loadTaskContent: jest.fn() }))
+jest.mock("@/lib/notion/content", () => ({ loadTaskContent: jest.fn(), loadTaskComments: jest.fn() }))
 const mockContent = jest.mocked(loadTaskContent)
+const mockComments = jest.mocked(loadTaskComments)
 
 const call = (taskId: string) =>
   getContent(new Request("http://127.0.0.1:4310/"), { params: Promise.resolve({ taskId }) })
@@ -30,6 +33,7 @@ describe("GET /api/tasks/[taskId]/content", () => {
       checklist: [],
       comments: [],
       bodyTruncated: false,
+      bodyReadFailed: false,
       commentsTruncated: false,
     }
     mockContent.mockResolvedValue(content)
@@ -44,5 +48,58 @@ describe("GET /api/tasks/[taskId]/content", () => {
     const request = new Request("http://127.0.0.1:4310/")
     await getContent(request, { params: Promise.resolve({ taskId: "00000000000040008000000000000001" }) })
     expect(mockContent).toHaveBeenCalledWith("00000000000040008000000000000001", request.signal)
+  })
+})
+
+describe("GET /api/health", () => {
+  it("names the app, never cached", async () => {
+    const res = getHealth()
+    expect(res.status).toBe(200)
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(await res.json()).toEqual({ app: "notion-dashboard" })
+  })
+})
+
+describe("GET /api/tasks/[taskId]/comments", () => {
+  const TASK = "00000000000040008000000000000001"
+  const call = (taskId: string, request = new Request("http://127.0.0.1:4310/")) =>
+    getComments(request, { params: Promise.resolve({ taskId }) })
+
+  beforeEach(() => mockComments.mockReset())
+
+  it("rejects an ID that isn't a Notion ID, without asking Notion", async () => {
+    const res = await call("..%2F..%2Fv1%2Fusers")
+    expect(res.status).toBe(400)
+    expect(mockComments).not.toHaveBeenCalled()
+  })
+
+  it("answers 404 for a page that isn't a task", async () => {
+    mockComments.mockResolvedValue(null)
+    const res = await call(TASK)
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: "Task not found in the Tasks database." })
+  })
+
+  it("returns a task's comments, never cached, and passes the abort signal on", async () => {
+    const comments = { comments: [], commentsTruncated: false }
+    mockComments.mockResolvedValue(comments)
+    const request = new Request("http://127.0.0.1:4310/")
+    const res = await call(TASK, request)
+    expect(res.status).toBe(200)
+    expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(await res.json()).toEqual(comments)
+    expect(mockComments).toHaveBeenCalledWith(TASK, request.signal)
+  })
+
+  it("answers a Notion error with a safe message", async () => {
+    mockComments.mockRejectedValue(new Error("secret detail"))
+    const log = jest.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const res = await call(TASK)
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ error: "Couldn't reach Notion." })
+    } finally {
+      log.mockRestore()
+    }
   })
 })

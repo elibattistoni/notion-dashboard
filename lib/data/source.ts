@@ -3,7 +3,7 @@
 // - Demo (lib/data/demo-source.ts): made-up data built in the browser, for the static export.
 // Which one a build uses is decided by its root layout (app/layout.local.tsx or app/layout.demo.tsx).
 
-import type { TaskContent, Workspace } from "./types"
+import type { TaskComments, TaskContent, Workspace } from "./types"
 
 export type SourceKind = "notion" | "demo"
 
@@ -13,6 +13,8 @@ export interface DataSource {
   loadWorkspace(signal?: AbortSignal): Promise<Workspace>
   /** The body and page-level comments of one task. */
   loadTaskContent(taskId: string, signal?: AbortSignal): Promise<TaskContent>
+  /** The page-level comments of one task alone: an open task window polls them (see useTaskContent). */
+  loadTaskComments(taskId: string, signal?: AbortSignal): Promise<TaskComments>
 }
 
 /** A load that failed. Its message is written for the UI and never contains secrets. */
