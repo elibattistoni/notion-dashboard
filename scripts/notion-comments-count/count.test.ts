@@ -144,7 +144,7 @@ test("other delete errors stop the run", async () => {
 
 // ---- writing notes ----
 
-const ID = "429542b5-bc6e-81c3-819a-f50d238b211f";
+const ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 test("inline handles bold, code, mentions and splits long text", () => {
   const parts = inline(`a **b** \`c\` {{mention:${ID}|T080}} ${"x".repeat(2500)}`);
@@ -187,13 +187,13 @@ test("writeNotes appends once and skips a page that already has notes", async ()
 
 test("leftovers lists migrated comments still in Notion, not deleted or edited ones", async () => {
   const f = commentsFake([...sample, { id: "e", text: "z".repeat(500) }, { id: "g", text: "w".repeat(450) }]);
-  const b = await snapshotTask(f.n, { id: "42c542b5-bc6e-81e4-9c24-e79443998419", properties: {} });
+  const b = await snapshotTask(f.n, { id: "11111111-2222-4333-8444-555555555555", properties: {} });
   await f.n.comments.delete!({ comment_id: "e" }); // gone
   f.edit("g", "w".repeat(451)); // edited since the backup
   const lines = await leftovers(f.n, b);
   assert.equal(lines.length, 1);
   assert.ok(lines[0].includes("2026-01-01") && lines[0].includes("400 chars") && lines[0].includes("xxxxxxxx"));
-  assert.ok(lines[0].includes("https://app.notion.com/p/42c542b5bc6e81e49c24e79443998419"));
+  assert.ok(lines[0].includes("https://app.notion.com/p/11111111222243338444555555555555"));
 });
 
 test("pickBatch orders by status then project and skips backed-up tasks and tasks without long comments", () => {
