@@ -1,0 +1,12 @@
+{
+  "name": "notion-comments-count",
+  "private": true,
+  "type": "module",
+  "description": "Read-only count of long page-level comments in Work Hub tasks, per project and status",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@notionhq/client": "5.31.1"
+  }
+}
