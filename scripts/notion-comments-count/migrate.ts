@@ -101,7 +101,9 @@ try {
     const { deleted, skipped, notOwned } = await deleteMigrated(notion, b);
     console.log(`${b.pageId}: deleted ${deleted.length}, skipped ${skipped.length}, not deletable (written by you): ${notOwned.length}`);
   } else {
-    console.error("Usage: node migrate.ts backup <dir> <pageId...> | node migrate.ts delete <backup.json>");
+    console.error(
+      "Usage: node migrate.ts select <dir> <n> | backup <dir> <pageId...> | write <proposal.md> | delete <dir>/<pageId>.json | leftovers <dir>",
+    );
     process.exitCode = 1;
   }
   console.log(`API calls: ${callCount}`);
