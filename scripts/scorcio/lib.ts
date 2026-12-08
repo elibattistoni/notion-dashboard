@@ -47,11 +47,13 @@ export interface Options {
 
 export function parseOptions(argv: string[]): Options {
   let values;
+  let tokens;
   try {
-    ({ values } = parseArgs({
+    ({ values, tokens } = parseArgs({
       args: argv,
       strict: true,
       allowPositionals: false,
+      tokens: true,
       options: {
         project: { type: "string" },
         task: { type: "string" },
@@ -63,6 +65,12 @@ export function parseOptions(argv: string[]): Options {
     }));
   } catch (e) {
     throw new UserError(`${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`, 2);
+  }
+  // parseArgs keeps only the last of repeated values: a repeated target would drop the others unseen.
+  for (const name of ["project", "task", "doc"]) {
+    if (tokens.filter((t) => t.kind === "option" && t.name === name).length > 1) {
+      throw new UserError(`--${name} is given more than once: give it once.`, 2);
+    }
   }
   const project = values.project?.trim();
   if (values.project !== undefined && !project) throw new UserError("--project needs a project name.", 2);
@@ -79,8 +87,16 @@ export function parseOptions(argv: string[]): Options {
 function pageOption(name: "task" | "doc", value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const id = parseNotionId(value);
-  if (!id) throw new UserError(`--${name} needs a Notion page ID or a Notion link to the page, not "${value.trim()}".`, 2);
+  if (!id) throw new UserError(`--${name} needs a Notion page ID or a Notion link to the page, not "${printable(value.trim())}".`, 2);
   return id;
+}
+
+/**
+ * Text from Notion or the command line, safe to print on one terminal line: control characters (a
+ * newline, an escape sequence) and bidirectional overrides are shown as \u{…} instead of acting.
+ */
+export function printable(text: string): string {
+  return text.replace(/[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 }
 
 const COMPACT_ID = /^[0-9a-f]{32}$/i;
@@ -211,9 +227,12 @@ export async function loadWorkspace(base = BASE_URL, fetchImpl: typeof fetch = f
     throw new UserError("Couldn't read the workspace from the dashboard server.");
   }
   const body = (await res.json().catch(() => null)) as { projects?: unknown; tasks?: unknown; docs?: unknown; error?: unknown } | null;
-  if (!res.ok || !body || !Array.isArray(body.projects) || !Array.isArray(body.tasks) || !Array.isArray(body.docs)) {
-    const reason = typeof body?.error === "string" ? body.error : `HTTP ${res.status}`;
+  if (!res.ok) {
+    const reason = typeof body?.error === "string" ? printable(body.error) : `HTTP ${res.status}`;
     throw new UserError(`Couldn't read the workspace: ${reason}`);
+  }
+  if (!body || !Array.isArray(body.projects) || !Array.isArray(body.tasks) || !Array.isArray(body.docs)) {
+    throw new UserError("Couldn't read the workspace: the dashboard server's answer was incomplete (no list of projects, tasks or docs).");
   }
   return {
     projects: body.projects
@@ -256,6 +275,11 @@ export interface Target {
   label: string;
 }
 
+/** True when the ID is a task or a doc in the workspace, whichever was asked for. */
+function knowsPage(workspace: WorkspaceRefs, id: string): boolean {
+  return workspace.tasks.some((p) => p.id === id) || workspace.docs.some((p) => p.id === id);
+}
+
 /** Where --task or --doc opens, or a UserError that says why it can't. */
 export function pageTarget(workspace: WorkspaceRefs, kind: "task" | "doc", id: string, base = BASE_URL): Target {
   const list = kind === "task" ? workspace.tasks : workspace.docs;
@@ -269,11 +293,44 @@ export function pageTarget(workspace: WorkspaceRefs, kind: "task" | "doc", id: s
         : `No ${kind} with ID ${id} in the dashboard's workspace (the Work Hub ${kind === "task" ? "Tasks" : "Documents"} database).`,
     );
   }
-  if (kind === "task") return { url: taskUrl(page, base), label: `Task "${page.name}"` };
-  if (page.projectId === null) {
-    throw new UserError(`The doc "${page.name}" has no project, so the dashboard has no Docs tab to show it in.`);
+  const name = printable(page.name);
+  // A project the workspace doesn't have (e.g. moved to the trash) shows "Project not found".
+  const project = page.projectId === null ? undefined : workspace.projects.find((p) => p.id === page.projectId);
+  if (kind === "task") {
+    // Without a known project, the task window opens over the home page.
+    return { url: taskUrl({ ...page, projectId: project ? project.id : null }, base), label: `Task "${name}"` };
   }
-  return { url: docUrl({ ...page, projectId: page.projectId }, base), label: `Doc "${page.name}"` };
+  if (page.projectId === null) {
+    throw new UserError(`The doc "${name}" has no project, so the dashboard has no Docs tab to show it in.`);
+  }
+  if (!project) {
+    throw new UserError(`The doc "${name}" belongs to a project the dashboard doesn't have (in the trash, or outside the Projects database).`);
+  }
+  return { url: docUrl({ ...page, projectId: project.id }, base), label: `Doc "${name}"` };
+}
+
+/** Just over the server's MIN_CHECK_GAP_MS (5 s): a request after it makes the server ask Notion again. */
+export const RECHECK_MS = 5_500;
+
+/**
+ * pageTarget, with one more look when the ID is in neither list: the server may have answered from a
+ * snapshot a few seconds old (another tab's check), before the page was created.
+ */
+export async function resolvePage(
+  kind: "task" | "doc",
+  id: string,
+  load: () => Promise<WorkspaceRefs> = () => loadWorkspace(),
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  onRecheck: () => void = () => {},
+  base = BASE_URL,
+): Promise<Target> {
+  let workspace = await load();
+  if (!knowsPage(workspace, id)) {
+    onRecheck();
+    await wait(RECHECK_MS);
+    workspace = await load();
+  }
+  return pageTarget(workspace, kind, id, base);
 }
 
 /**

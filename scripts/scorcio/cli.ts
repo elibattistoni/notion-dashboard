@@ -28,6 +28,7 @@ import {
   HOST,
   LINUX_CHROME,
   PORT,
+  RECHECK_MS,
   SERVER_NODE_MIN,
   USAGE,
   UserError,
@@ -44,7 +45,8 @@ import {
   parseLsofCwd,
   parseOptions,
   parsePidRecord,
-  pageTarget,
+  printable,
+  resolvePage,
   parseReflogTime,
   projectUrl,
   psEnv,
@@ -124,18 +126,18 @@ async function main(): Promise<void> {
     const match = matchProject(projects, options.project);
     if (match.kind !== "found") {
       const names = match.kind === "ambiguous" ? match.matches : projects;
-      const list = names.map((p) => `  ${p.name}`).join("\n");
+      const list = names.map((p) => `  ${printable(p.name)}`).join("\n");
+      const query = printable(options.project);
       throw new UserError(
-        match.kind === "ambiguous"
-          ? `More than one project matches "${options.project}":\n${list}`
-          : `No project matches "${options.project}". Projects:\n${list}`,
+        match.kind === "ambiguous" ? `More than one project matches "${query}":\n${list}` : `No project matches "${query}". Projects:\n${list}`,
       );
     }
     url = projectUrl(match.project.id);
-    label = `Project "${match.project.name}"`;
+    label = `Project "${printable(match.project.name)}"`;
   } else if (options.task || options.doc) {
     const kind = options.task ? "task" : "doc";
-    ({ url, label } = pageTarget(await loadWorkspace(), kind, (options.task ?? options.doc)!));
+    const onRecheck = () => console.warn(`Not in the dashboard's workspace yet: asking Notion again in ${formatSeconds(RECHECK_MS)}…`);
+    ({ url, label } = await resolvePage(kind, (options.task ?? options.doc)!, undefined, undefined, onRecheck));
   }
   // Without a target, an open window keeps its page.
   const navigate = Boolean(options.project || options.task || options.doc);
