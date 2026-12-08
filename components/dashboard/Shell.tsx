@@ -1,7 +1,7 @@
 "use client"
 
 // The app's frame: project sidebar, top bar with the "updated" indicator, the page, a load error,
-// and the task modal when the URL has ?task=<id>.
+// and the modal when the URL has ?task=<id> (task window) or ?doc=<id> (doc window).
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
@@ -15,7 +15,8 @@ import { ThemeToggle } from "../ThemeToggle"
 import { useData } from "./DataProvider"
 import { Modal } from "./Modal"
 import { Skeleton, SkeletonRows } from "./Skeleton"
-import { useOpenTaskId } from "./TaskLink"
+import { DocWindow } from "./DocWindow"
+import { useOpenDocId, useOpenTaskId } from "./TaskLink"
 import { TaskWindow } from "./TaskWindow"
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -35,7 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       </div>
-      <TaskModal />
+      <WindowModal />
     </>
   )
 }
@@ -73,12 +74,21 @@ export function ShellPlaceholder() {
   )
 }
 
-function TaskModal() {
+/** The task or doc window, one at a time (see withWindow). */
+function WindowModal() {
   const taskId = useOpenTaskId()
-  if (!taskId) return null
+  const docId = useOpenDocId()
+  if (taskId) {
+    return (
+      <Modal labelledBy={`task-title-${taskId}`}>
+        <TaskWindow taskId={taskId} />
+      </Modal>
+    )
+  }
+  if (!docId) return null
   return (
-    <Modal labelledBy={`task-title-${taskId}`}>
-      <TaskWindow taskId={taskId} />
+    <Modal labelledBy={`doc-title-${docId}`}>
+      <DocWindow docId={docId} />
     </Modal>
   )
 }

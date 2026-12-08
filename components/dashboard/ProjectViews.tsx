@@ -14,6 +14,7 @@ import { CopyLinkButton } from "./CopyLinkButton"
 import { useData } from "./DataProvider"
 import { EmptyState, Skeleton } from "./Skeleton"
 import { DocTypeChip } from "./TaskBits"
+import { DocLink, useDocHref } from "./TaskLink"
 import { TaskList } from "./TaskList"
 
 export function ProjectPage({ tab }: { tab: ProjectTab }) {
@@ -87,6 +88,7 @@ export function DocsList({ projectId }: { projectId: string }) {
   const docs = projectDocsOf(workspace.docs, projectId)
   const year = today ? Number(today.slice(0, 4)) : undefined
   const linkedDoc = useLinkedDoc(status === "ready")
+  const docHref = useDocHref()
 
   if (status === "error") return null
   if (status === "loading") {
@@ -134,7 +136,7 @@ export function DocsList({ projectId }: { projectId: string }) {
             }`}
           >
             <td className="py-2.5">
-              {/* tabIndex -1: focusable from code only (a shared link moves focus here), not by Tab. */}
+              {/* tabIndex -1: focusable from code only (an old demo link to #doc-<id> moves focus here). */}
               <span
                 data-doc-name
                 tabIndex={-1}
@@ -143,14 +145,20 @@ export function DocsList({ projectId }: { projectId: string }) {
                 <svg
                   aria-hidden
                   viewBox="0 0 16 16"
-                  className="size-4 text-muted"
+                  className="size-4 shrink-0 text-muted"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.4"
                 >
                   <path d="M4 1.5h5.5L12.5 4.5v10H4ZM9 1.5v3.5h3.5" strokeLinejoin="round" />
                 </svg>
-                {d.name}
+                {/* Opens the doc's window over this page. */}
+                <DocLink
+                  docId={d.id}
+                  className="rounded outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {d.name}
+                </DocLink>
               </span>
             </td>
             <td className="py-2.5">
@@ -161,21 +169,21 @@ export function DocsList({ projectId }: { projectId: string }) {
               <CopyLinkButton
                 name={d.name}
                 notionId={d.id}
-                demoHref={`${projectHref(projectId, "docs")}#${docAnchor(d.id)}`}
+                demoHref={docHref(d.id)}
                 className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
               />
             </td>
           </tr>
         ))}
       </tbody>
-      <caption className="caption-bottom pt-3 text-left text-xs text-muted">
-        In R0.1 a doc opens in Notion; the dashboard only lists them.
-      </caption>
     </table>
   )
 }
 
-/** The id of a doc's row in the Docs tab: a copied demo link ends in #doc-<id> to point at it. */
+/**
+ * The id of a doc's row in the Docs tab. Demo links copied before docs opened in their own window end
+ * in #doc-<id> to point at it; they still highlight the row.
+ */
 export const docAnchor = (docId: string) => `doc-${docId}`
 
 /**

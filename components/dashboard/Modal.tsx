@@ -1,16 +1,17 @@
 "use client"
 
-// Modal frame for the task window, open while the URL has ?task=<id> (see TaskLink.tsx).
+// Modal frame for the task and doc windows, open while the URL has ?task=<id> or ?doc=<id> (see
+// TaskLink.tsx).
 // Focus: moves into the dialog on open, the page behind it is inert, Esc (from anywhere on the page)
 // and the backdrop close it, and focus goes back to the row that opened it.
 
 import { useEffect, useRef } from "react"
 import { APP_FRAME_ID } from "@/lib/dom"
-import { useCloseTask } from "./TaskLink"
+import { useCloseWindow } from "./TaskLink"
 
 export function Modal({ children, labelledBy }: { children: React.ReactNode; labelledBy: string }) {
   const dialogRef = useRef<HTMLDivElement>(null)
-  const close = useCloseTask()
+  const close = useCloseWindow()
   // The setup below runs once per open modal; `close` changes with the URL (another task opened inside).
   const closeRef = useRef(close)
   useEffect(() => {
