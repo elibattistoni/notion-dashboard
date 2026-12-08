@@ -16,18 +16,23 @@ import {
   isExactVersion,
   parseLsofCwd,
   parseReflogTime,
-  loadProjects,
+  loadWorkspace,
   matchProject,
   nvmNodePath,
+  docUrl,
+  pageTarget,
+  parseNotionId,
   parseOptions,
   parsePidRecord,
   projectUrl,
+  taskUrl,
   psEnv,
   satisfiesServerNode,
   serverEnv,
   statePaths,
   waitForHealth,
   type Health,
+  type WorkspaceRefs,
 } from "./lib.ts";
 
 /** A local server answering every request with the given status and body; resolves to its base URL. */
@@ -50,9 +55,13 @@ async function base(status: number, body: string): Promise<string> {
   return base;
 }
 
+/** A made-up page ID, in the app's form and in the dashed form the API uses. */
+const ID = "1a2b3c4d5e6f40718293a4b5c6d7e8f9";
+const ID_DASHED = "1A2B3C4D-5E6F-4071-8293-A4B5C6D7E8F9";
+
 describe("parseOptions", () => {
   it("defaults to opening the dashboard", () => {
-    assert.deepEqual(parseOptions([]), { project: undefined, restart: false, stop: false, help: false });
+    assert.deepEqual(parseOptions([]), { project: undefined, task: undefined, doc: undefined, restart: false, stop: false, help: false });
   });
 
   it("reads --project in both forms, trimmed", () => {
@@ -62,6 +71,23 @@ describe("parseOptions", () => {
 
   it("rejects unknown options, stray words, an empty project and --stop with others (exit code 2)", () => {
     for (const argv of [["--nope"], ["garden"], ["--project", " "], ["--stop", "--restart"], ["--stop", "--project", "x"]]) {
+      assert.throws(() => parseOptions(argv), (e: unknown) => e instanceof UserError && e.exitCode === 2, argv.join(" "));
+    }
+  });
+
+  it("reads --task and --doc as page IDs in the app's form", () => {
+    assert.equal(parseOptions(["--task", ID_DASHED]).task, ID);
+    assert.equal(parseOptions([`--doc=https://app.notion.com/p/${ID}`]).doc, ID);
+  });
+
+  it("rejects a page that isn't an ID or a Notion link, two targets, and --stop with a page (exit code 2)", () => {
+    for (const argv of [
+      ["--task", "Water the tomatoes"],
+      ["--doc", ""],
+      ["--task", ID, "--doc", ID],
+      ["--project", "Garden", "--task", ID],
+      ["--stop", "--doc", ID],
+    ]) {
       assert.throws(() => parseOptions(argv), (e: unknown) => e instanceof UserError && e.exitCode === 2, argv.join(" "));
     }
   });
@@ -154,23 +180,114 @@ describe("matchProject", () => {
   });
 });
 
-describe("loadProjects", () => {
-  it("reads id and name of each project", async () => {
-    const url = await base(200, JSON.stringify({ projects: [{ id: "a", name: "Garden", area: null }, { id: 3 }], tasks: [], docs: [] }));
-    assert.deepEqual(await loadProjects(url), [{ id: "a", name: "Garden" }]);
+describe("loadWorkspace", () => {
+  it("reads projects, tasks and docs, keeping only the fields it needs and well-formed rows", async () => {
+    const url = await base(
+      200,
+      JSON.stringify({
+        projects: [{ id: "a", name: "Garden", area: null }, { id: 3 }],
+        tasks: [{ id: "t", name: "Water the tomatoes", projectId: "a", status: "todo" }, { id: "u", name: "No project field" }],
+        docs: [{ id: "d", name: "Planting plan", projectId: null }],
+      }),
+    );
+    assert.deepEqual(await loadWorkspace(url), {
+      projects: [{ id: "a", name: "Garden" }],
+      tasks: [{ id: "t", name: "Water the tomatoes", projectId: "a" }],
+      docs: [{ id: "d", name: "Planting plan", projectId: null }],
+    });
   });
 
   it("passes on the server's error message", async () => {
     const url = await base(503, JSON.stringify({ error: "No Notion token in the Keychain." }));
-    await assert.rejects(loadProjects(url), /No Notion token in the Keychain/);
+    await assert.rejects(loadWorkspace(url), /No Notion token in the Keychain/);
+  });
+
+  it("fails clearly when tasks or docs are missing", async () => {
+    const url = await base(200, JSON.stringify({ projects: [] }));
+    await assert.rejects(loadWorkspace(url), (e: unknown) => e instanceof UserError && /Couldn't read the workspace/.test(e.message));
   });
 });
 
-describe("URLs", () => {
-  it("builds a project URL with the ID encoded", () => {
-    assert.equal(projectUrl("a b&c", "http://127.0.0.1:4310"), "http://127.0.0.1:4310/project?id=a%20b%26c");
+describe("parseNotionId", () => {
+  it("takes the ID with or without dashes, in any case", () => {
+    assert.equal(parseNotionId(ID), ID);
+    assert.equal(parseNotionId(` ${ID.toUpperCase()} `), ID);
+    assert.equal(parseNotionId(ID_DASHED), ID);
   });
 
+  it("takes the ID out of Notion page links", () => {
+    for (const link of [
+      `https://app.notion.com/p/${ID}`,
+      `https://app.notion.com/p/${ID}?pvs=204`,
+      `https://www.notion.so/garden-club/Water-the-tomatoes-${ID}`,
+      `https://www.notion.so/${ID}#0f1e2d3c4b5a69788796a5b4c3d2e1f0`,
+      `https://garden-club.notion.site/Planting-plan-${ID}`,
+    ]) {
+      assert.equal(parseNotionId(link), ID, link);
+    }
+  });
+
+  it("takes the page, not the database, from a view with the page open on the side (?p=)", () => {
+    assert.equal(parseNotionId(`https://www.notion.so/garden-club/ffffffffffffffffffffffffffffffff?v=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee&p=${ID}&pm=s`), ID);
+  });
+
+  it("is null for names, other hosts, other schemes and links without a page ID", () => {
+    for (const input of [
+      "",
+      "Water the tomatoes",
+      `${ID}0`,
+      `https://example.com/p/${ID}`,
+      `https://notion.so.example.com/${ID}`,
+      `ftp://www.notion.so/${ID}`,
+      "https://www.notion.so/garden-club",
+      `https://www.notion.so/garden-club/x?p=not-an-id`,
+    ]) {
+      assert.equal(parseNotionId(input), null, input);
+    }
+  });
+});
+
+describe("pageTarget", () => {
+  const BASE = "http://127.0.0.1:4310";
+  const workspace: WorkspaceRefs = {
+    projects: [{ id: "p1", name: "Garden" }],
+    tasks: [
+      { id: "t1", name: "Water the tomatoes", projectId: "p1" },
+      { id: "t2", name: "Buy seeds", projectId: null },
+    ],
+    docs: [
+      { id: "d1", name: "Planting plan", projectId: "p1" },
+      { id: "d2", name: "Loose notes", projectId: null },
+    ],
+  };
+
+  it("opens a task over its project's list", () => {
+    assert.deepEqual(pageTarget(workspace, "task", "t1", BASE), {
+      url: `${BASE}/project?id=p1&task=t1`,
+      label: 'Task "Water the tomatoes"',
+    });
+  });
+
+  it("opens a task without a project over the home page", () => {
+    assert.equal(pageTarget(workspace, "task", "t2", BASE).url, `${BASE}/?task=t2`);
+  });
+
+  it("shows a doc's row in its project's Docs tab", () => {
+    assert.deepEqual(pageTarget(workspace, "doc", "d1", BASE), {
+      url: `${BASE}/project/docs?id=p1#doc-d1`,
+      label: 'Doc "Planting plan"',
+    });
+  });
+
+  it("says when the ID belongs to the other kind of page", () => {
+    assert.throws(() => pageTarget(workspace, "task", "d1", BASE), /is a doc, not a task: use --doc/);
+    assert.throws(() => pageTarget(workspace, "doc", "t1", BASE), /is a task, not a doc: use --task/);
+  });
+
+  it("says when the ID isn't in the workspace, or the doc has no project", () => {
+    assert.throws(() => pageTarget(workspace, "task", "zz", BASE), (e: unknown) => e instanceof UserError && /No task with ID zz/.test(e.message));
+    assert.throws(() => pageTarget(workspace, "doc", "d2", BASE), /"Loose notes" has no project/);
+  });
 });
 
 describe("findAppWindow", () => {

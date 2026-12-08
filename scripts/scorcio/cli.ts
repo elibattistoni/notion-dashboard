@@ -38,12 +38,13 @@ import {
   formatSeconds,
   isBuildStale,
   isExactVersion,
-  loadProjects,
+  loadWorkspace,
   matchProject,
   nvmNodePath,
   parseLsofCwd,
   parseOptions,
   parsePidRecord,
+  pageTarget,
   parseReflogTime,
   projectUrl,
   psEnv,
@@ -119,7 +120,7 @@ async function main(): Promise<void> {
   let url = `${BASE_URL}/`;
   let label = "Dashboard";
   if (options.project) {
-    const projects = await loadProjects();
+    const { projects } = await loadWorkspace();
     const match = matchProject(projects, options.project);
     if (match.kind !== "found") {
       const names = match.kind === "ambiguous" ? match.matches : projects;
@@ -132,9 +133,14 @@ async function main(): Promise<void> {
     }
     url = projectUrl(match.project.id);
     label = `Project "${match.project.name}"`;
+  } else if (options.task || options.doc) {
+    const kind = options.task ? "task" : "doc";
+    ({ url, label } = pageTarget(await loadWorkspace(), kind, (options.task ?? options.doc)!));
   }
+  // Without a target, an open window keeps its page.
+  const navigate = Boolean(options.project || options.task || options.doc);
 
-  const action = await openOrFocus(url, Boolean(options.project));
+  const action = await openOrFocus(url, navigate);
   console.log(`${label} ${action} (${formatSeconds(performance.now() - started)}${serverNote}).`);
 }
 
@@ -460,7 +466,7 @@ async function openOrFocusMac(url: string, navigate: boolean): Promise<"focused"
 }
 
 async function openOrFocusLinux(url: string, navigate: boolean): Promise<"focused" | "opened"> {
-  // wmctrl can't move an open window to another page, so --project always opens a window.
+  // wmctrl can't move an open window to another page, so --project, --task and --doc always open a window.
   const wmctrl = navigate ? null : findOnPath(["wmctrl"]);
   if (wmctrl) {
     try {

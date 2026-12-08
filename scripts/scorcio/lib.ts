@@ -22,18 +22,24 @@ export class UserError extends Error {
   }
 }
 
-export const USAGE = `Usage: scorcio [--project <name>] [--restart] [--stop]
+export const USAGE = `Usage: scorcio [--project <name> | --task <page> | --doc <page>] [--restart] [--stop]
 
 Starts the local dashboard server (${BASE_URL}) if it isn't running, then opens the
 dashboard's Chrome app window, or brings it to the front if it's already open.
 
   --project <name>  open a project: its exact name, or the unique start of it (any case)
+  --task <page>     open a task in its project: its Notion page ID or link
+  --doc <page>      show a doc's row in its project's Docs tab: its Notion page ID or link
   --restart         stop the server and start it again (after a new build), then open
   --stop            stop the server started by this command, and open nothing
   -h, --help        show this help`;
 
 export interface Options {
   project?: string;
+  /** A task's page ID, in the app's form (32 hex digits, no dashes). */
+  task?: string;
+  /** A doc's page ID, in the app's form. */
+  doc?: string;
   restart: boolean;
   stop: boolean;
   help: boolean;
@@ -48,6 +54,8 @@ export function parseOptions(argv: string[]): Options {
       allowPositionals: false,
       options: {
         project: { type: "string" },
+        task: { type: "string" },
+        doc: { type: "string" },
         restart: { type: "boolean", default: false },
         stop: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
@@ -58,10 +66,53 @@ export function parseOptions(argv: string[]): Options {
   }
   const project = values.project?.trim();
   if (values.project !== undefined && !project) throw new UserError("--project needs a project name.", 2);
-  if (values.stop && (values.restart || project)) {
-    throw new UserError("--stop can't be combined with --restart or --project.", 2);
+  const task = pageOption("task", values.task);
+  const doc = pageOption("doc", values.doc);
+  const targets = [project && "--project", task && "--task", doc && "--doc"].filter(Boolean);
+  if (targets.length > 1) throw new UserError(`${targets.join(" and ")} can't be combined: give one.`, 2);
+  if (values.stop && (values.restart || targets.length > 0)) {
+    throw new UserError("--stop can't be combined with --restart, --project, --task or --doc.", 2);
   }
-  return { project, restart: values.restart, stop: values.stop, help: values.help };
+  return { project, task, doc, restart: values.restart, stop: values.stop, help: values.help };
+}
+
+function pageOption(name: "task" | "doc", value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const id = parseNotionId(value);
+  if (!id) throw new UserError(`--${name} needs a Notion page ID or a Notion link to the page, not "${value.trim()}".`, 2);
+  return id;
+}
+
+const COMPACT_ID = /^[0-9a-f]{32}$/i;
+const DASHED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A page URL's last path segment: "<id>" or "<Title-words>-<id>". */
+const SEGMENT_ID = /(?:^|-)([0-9a-f]{32})$/i;
+
+function isNotionHost(host: string): boolean {
+  return ["notion.so", "notion.com", "notion.site"].some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
+/**
+ * A page ID in the app's form (32 lowercase hex digits, no dashes) from what a person or an agent
+ * copies: the ID with or without dashes, or a Notion link to the page. Links: app.notion.com/p/<id>,
+ * notion.so/<workspace>/<Title>-<id>, and a database view with the page open on the side
+ * (…?v=<view>&p=<id>), where the page is in the query string. Null for anything else.
+ */
+export function parseNotionId(input: string): string | null {
+  const text = input.trim();
+  if (COMPACT_ID.test(text) || DASHED_ID.test(text)) return text.replaceAll("-", "").toLowerCase();
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || !isNotionHost(url.hostname)) return null;
+  const peek = url.searchParams.get("p");
+  if (peek !== null) return COMPACT_ID.test(peek) ? peek.toLowerCase() : null;
+  const segment = url.pathname.split("/").filter(Boolean).at(-1) ?? "";
+  const match = SEGMENT_ID.exec(segment);
+  return match ? match[1].toLowerCase() : null;
 }
 
 /**
@@ -135,26 +186,94 @@ export function matchProject(projects: ProjectRef[], query: string): ProjectMatc
   return { kind: "none" };
 }
 
-/** Reads the projects from the running server's workspace (its cached snapshot of Notion). */
-export async function loadProjects(base = BASE_URL, fetchImpl: typeof fetch = fetch, timeoutMs = 10_000): Promise<ProjectRef[]> {
+/** A task or a doc as the launcher needs it. */
+export interface PageRef {
+  id: string;
+  name: string;
+  projectId: string | null;
+}
+
+export interface WorkspaceRefs {
+  projects: ProjectRef[];
+  tasks: PageRef[];
+  docs: PageRef[];
+}
+
+/**
+ * Reads projects, tasks and docs from the running server's workspace (its snapshot of Notion, brought
+ * up to date with a "changed since" query when the last check is older than a few seconds).
+ */
+export async function loadWorkspace(base = BASE_URL, fetchImpl: typeof fetch = fetch, timeoutMs = 10_000): Promise<WorkspaceRefs> {
   let res: Response;
   try {
     res = await fetchImpl(`${base}/api/workspace`, { signal: AbortSignal.timeout(timeoutMs) });
   } catch {
-    throw new UserError("Couldn't read the projects from the dashboard server.");
+    throw new UserError("Couldn't read the workspace from the dashboard server.");
   }
-  const body = (await res.json().catch(() => null)) as { projects?: unknown; error?: unknown } | null;
-  if (!res.ok || !body || !Array.isArray(body.projects)) {
+  const body = (await res.json().catch(() => null)) as { projects?: unknown; tasks?: unknown; docs?: unknown; error?: unknown } | null;
+  if (!res.ok || !body || !Array.isArray(body.projects) || !Array.isArray(body.tasks) || !Array.isArray(body.docs)) {
     const reason = typeof body?.error === "string" ? body.error : `HTTP ${res.status}`;
-    throw new UserError(`Couldn't read the projects: ${reason}`);
+    throw new UserError(`Couldn't read the workspace: ${reason}`);
   }
-  return body.projects
-    .filter((p): p is ProjectRef => typeof p?.id === "string" && typeof p?.name === "string")
-    .map(({ id, name }) => ({ id, name }));
+  return {
+    projects: body.projects
+      .filter((p): p is ProjectRef => typeof p?.id === "string" && typeof p?.name === "string")
+      .map(({ id, name }) => ({ id, name })),
+    tasks: pageRefs(body.tasks),
+    docs: pageRefs(body.docs),
+  };
+}
+
+function pageRefs(rows: unknown[]): PageRef[] {
+  return rows
+    .filter(
+      (r): r is PageRef =>
+        typeof (r as PageRef)?.id === "string" &&
+        typeof (r as PageRef)?.name === "string" &&
+        ((r as PageRef).projectId === null || typeof (r as PageRef).projectId === "string"),
+    )
+    .map(({ id, name, projectId }) => ({ id, name, projectId }));
 }
 
 export function projectUrl(id: string, base = BASE_URL): string {
   return `${base}/project?id=${encodeURIComponent(id)}`;
+}
+
+/** The task window over its project's list, or over the home page when the task has no project. */
+export function taskUrl(task: PageRef, base = BASE_URL): string {
+  const taskParam = `task=${encodeURIComponent(task.id)}`;
+  return task.projectId === null ? `${base}/?${taskParam}` : `${projectUrl(task.projectId, base)}&${taskParam}`;
+}
+
+/** The project's Docs tab, scrolled to the doc's row (the #doc-<id> anchor highlights it). */
+export function docUrl(doc: PageRef & { projectId: string }, base = BASE_URL): string {
+  return `${base}/project/docs?id=${encodeURIComponent(doc.projectId)}#doc-${encodeURIComponent(doc.id)}`;
+}
+
+export interface Target {
+  url: string;
+  /** What the command reports, e.g. Task "Water the tomatoes". */
+  label: string;
+}
+
+/** Where --task or --doc opens, or a UserError that says why it can't. */
+export function pageTarget(workspace: WorkspaceRefs, kind: "task" | "doc", id: string, base = BASE_URL): Target {
+  const list = kind === "task" ? workspace.tasks : workspace.docs;
+  const page = list.find((p) => p.id === id);
+  if (!page) {
+    const other = kind === "task" ? "doc" : "task";
+    const isOther = (kind === "task" ? workspace.docs : workspace.tasks).some((p) => p.id === id);
+    throw new UserError(
+      isOther
+        ? `${id} is a ${other}, not a ${kind}: use --${other}.`
+        : `No ${kind} with ID ${id} in the dashboard's workspace (the Work Hub ${kind === "task" ? "Tasks" : "Documents"} database).`,
+    );
+  }
+  if (kind === "task") return { url: taskUrl(page, base), label: `Task "${page.name}"` };
+  if (page.projectId === null) {
+    throw new UserError(`The doc "${page.name}" has no project, so the dashboard has no Docs tab to show it in.`);
+  }
+  return { url: docUrl({ ...page, projectId: page.projectId }, base), label: `Doc "${page.name}"` };
 }
 
 /**
