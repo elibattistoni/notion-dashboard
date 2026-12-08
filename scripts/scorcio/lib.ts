@@ -64,7 +64,8 @@ export function parseOptions(argv: string[]): Options {
       },
     }));
   } catch (e) {
-    throw new UserError(`${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`, 2);
+    // Node's message quotes the token it rejects: escape it, keep the usage below it as it is.
+    throw new UserError(`${printable(e instanceof Error ? e.message : String(e))}\n\n${USAGE}`, 2);
   }
   // parseArgs keeps only the last of repeated values: a repeated target would drop the others unseen.
   for (const name of ["project", "task", "doc"]) {
@@ -96,7 +97,7 @@ function pageOption(name: "task" | "doc", value: string | undefined): string | u
  * newline, an escape sequence) and bidirectional overrides are shown as \u{…} instead of acting.
  */
 export function printable(text: string): string {
-  return text.replace(/[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+  return text.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
 }
 
 const COMPACT_ID = /^[0-9a-f]{32}$/i;

@@ -78,6 +78,16 @@ describe("parseOptions", () => {
     }
   });
 
+  it("escapes the rejected token in Node's own errors, and keeps the usage on its own lines", () => {
+    for (const argv of [["--x\u001b[31my"], ["a\nb"]]) {
+      assert.throws(
+        () => parseOptions(argv),
+        (e: unknown) => e instanceof UserError && !/[\u001b]/.test(e.message) && e.message.split("\n\n")[0].split("\n").length === 1 && e.message.includes("Usage: scorcio"),
+        JSON.stringify(argv),
+      );
+    }
+  });
+
   it("reads --task and --doc as page IDs in the app's form", () => {
     assert.equal(parseOptions(["--task", ID_DASHED]).task, ID);
     assert.equal(parseOptions([`--doc=https://app.notion.com/p/${ID}`]).doc, ID);
@@ -387,6 +397,7 @@ describe("printable", () => {
   it("shows control characters and bidirectional overrides as \\u{…}", () => {
     assert.equal(printable("a\nb\tc\u001b[31md\u007f"), "a\\u{a}b\\u{9}c\\u{1b}[31md\\u{7f}");
     assert.equal(printable("x\u202Ey"), "x\\u{202e}y");
+    assert.equal(printable("x\u061Cy\u2067z"), "x\\u{61c}y\\u{2067}z");
   });
 });
 

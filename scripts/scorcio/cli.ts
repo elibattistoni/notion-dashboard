@@ -136,7 +136,7 @@ async function main(): Promise<void> {
     label = `Project "${printable(match.project.name)}"`;
   } else if (options.task || options.doc) {
     const kind = options.task ? "task" : "doc";
-    const onRecheck = () => console.warn(`Not in the dashboard's workspace yet: asking Notion again in ${formatSeconds(RECHECK_MS)}…`);
+    const onRecheck = () => console.warn(`Not in the dashboard's workspace yet: checking again in ${formatSeconds(RECHECK_MS)}…`);
     ({ url, label } = await resolvePage(kind, (options.task ?? options.doc)!, undefined, undefined, onRecheck));
   }
   // Without a target, an open window keeps its page.
