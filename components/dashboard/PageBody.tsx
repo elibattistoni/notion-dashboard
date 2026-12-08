@@ -11,7 +11,9 @@ import type { BodyBlock, NotionColor, RichSpan } from "@/lib/data/types"
  */
 function colorClass(color: NotionColor | undefined): string | undefined {
   if (!color) return undefined
-  return color.endsWith("_background") ? `nc-highlight nc-${color.replace("_background", "-bg")}` : `nc-${color}`
+  return color.endsWith("_background")
+    ? `nc-highlight nc-${color.replace("_background", "-bg")}`
+    : `nc-text nc-${color}`
 }
 
 function blockColorClass(color: NotionColor | undefined): string | undefined {

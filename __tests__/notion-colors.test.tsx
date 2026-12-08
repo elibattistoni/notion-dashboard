@@ -53,6 +53,9 @@ describe("drawing Notion colours", () => {
     render(<PageBody blocks={blocks} />)
     expect(screen.getByText("warm")).toHaveClass("nc-red")
     expect(screen.getByText("marked")).toHaveClass("nc-highlight", "nc-yellow-bg")
+    // nc-text lets nested quotes and small headings inherit a text colour (not a highlight).
+    expect(screen.getByText("warm")).toHaveClass("nc-text")
+    expect(screen.getByText("marked")).not.toHaveClass("nc-text")
   })
 
   it("puts a block's colour around its text and nested blocks", () => {
@@ -114,8 +117,15 @@ describe.each([":root", ":root.dark"] as const)("contrast in %s", selector => {
     }
   })
 
-  it("reaches 4.5:1 for coloured text, links and grey text on every highlight and surface", () => {
-    const low = [...textColors, "link", "muted"].flatMap(fg =>
+  // Tailwind's neutral greys for body text and quotes (RootDocument, PageBody), not in globals.css.
+  const greys: Record<string, string> =
+    selector === ":root"
+      ? { "neutral-900": "#171717", "neutral-700": "#404040" }
+      : { "neutral-100": "#f5f5f5", "neutral-300": "#d4d4d4" }
+  Object.assign(v, greys)
+
+  it("reaches 4.5:1 for every text colour on every highlight and surface", () => {
+    const low = [...textColors, ...Object.keys(greys), "link", "muted"].flatMap(fg =>
       [...highlights, "card", "page", "tag-bg"]
         .filter(bg => contrast(v[fg], v[bg]) < 4.5)
         .map(bg => `${fg} on ${bg}: ${contrast(v[fg], v[bg]).toFixed(2)}`),

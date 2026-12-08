@@ -259,6 +259,15 @@
 .nc-block.nc-highlight {
   box-shadow: 0 0 0 3px var(--nc-fill);
 }
+/* List items sit 4px apart: a smaller spread keeps two highlighted ones from overlapping. */
+li.nc-block.nc-highlight {
+  box-shadow: 0 0 0 1px var(--nc-fill);
+}
+/* A quote or a level 4 heading nested in a coloured block takes its colour, not its own grey. No
+   specificity, so a colour of their own still wins. A ticked to-do stays grey: it reads as done. */
+:where(.nc-text) :where(blockquote, h6) {
+  color: inherit;
+}
 /* Inline code's own grey would hide the highlight under it. */
 .nc-highlight :not(pre) > code {
   background-color: transparent;
