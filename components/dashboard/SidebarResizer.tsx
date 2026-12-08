@@ -82,10 +82,13 @@ export function SidebarResizer() {
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number; width: number } | null>(null)
   const width = dragWidth ?? saved
 
-  // Unmounted in the middle of a drag: other tabs' widths apply again.
+  // Unmounted in the middle of a drag: show the saved width again, and let other tabs' widths apply.
   useEffect(
     () => () => {
+      if (!drag.current) return
+      drag.current = null
       dragging = false
+      applyWidth(readWidth())
     },
     [],
   )
@@ -124,7 +127,8 @@ export function SidebarResizer() {
 
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     const next = KEY_STEPS[e.key]
-    if (!next) return
+    // During a drag the pointer owns the width; its release would overwrite a key's change anyway.
+    if (!next || drag.current) return
     e.preventDefault()
     const px = clampSidebarWidth(next(width))
     if (px !== width) saveWidth(px)

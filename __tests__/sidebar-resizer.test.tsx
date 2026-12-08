@@ -187,6 +187,36 @@ describe("SidebarResizer", () => {
     expect(localStorage.getItem(KEY)).toBe("352")
   })
 
+  it("ignores resize keys during a drag: the pointer owns the width", () => {
+    render(<SidebarResizer />)
+    const sep = handle()
+    fireEvent.pointerDown(sep, { pointerId: 1, button: 0, clientX: 240 })
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 280 })
+    fireEvent.keyDown(sep, { key: "End" })
+    expect(cssWidth()).toBe("280px")
+    expect(localStorage.getItem(KEY)).toBeNull()
+    fireEvent.pointerUp(sep, { pointerId: 1, clientX: 280 })
+    expect(localStorage.getItem(KEY)).toBe("280")
+  })
+
+  it("unmounted in the middle of a drag: shows the saved width again, and a remount follows other tabs", () => {
+    localStorage.setItem(KEY, "304")
+    const { unmount } = render(<SidebarResizer />)
+    fireEvent.pointerDown(handle(), { pointerId: 1, button: 0, clientX: 304 })
+    fireEvent.pointerMove(handle(), { pointerId: 1, clientX: 280 })
+    expect(cssWidth()).toBe("280px")
+    unmount()
+    expect(cssWidth()).toBe("304px")
+
+    render(<SidebarResizer />)
+    localStorage.setItem(KEY, "352")
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: "352" }))
+    })
+    expect(handle()).toHaveAttribute("aria-valuenow", "352")
+    expect(cssWidth()).toBe("352px")
+  })
+
   it("keeps working for this page view when storage is blocked", () => {
     const setItem = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("blocked")
