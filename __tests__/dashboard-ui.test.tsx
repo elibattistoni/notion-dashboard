@@ -740,6 +740,9 @@ describe("Doc window", () => {
     navigation.search = ""
     rerender(shell())
     await waitFor(() => expect(opener).toHaveFocus())
+    // React work scheduled by the modal that just closed runs on the next task: let it run here, or
+    // the next test's first click can land while it does and never reach React (seen in jsdom).
+    await act(async () => await new Promise(r => setTimeout(r, 0)))
   })
 
   it("closes with × back to the page, without ?doc", async () => {
