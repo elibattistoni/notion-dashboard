@@ -6,6 +6,9 @@
 
 :root {
   color-scheme: light;
+  /* The sidebar's width on wide screens (md:w-(--sidebar-width)). Default here; the saved width is set
+     on <html> by SIDEBAR_SCRIPT before the first paint and by the resizer (lib/sidebar.ts). */
+  --sidebar-width: 240px;
 }
 :root.dark {
   color-scheme: dark;

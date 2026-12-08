@@ -1,5 +1,6 @@
 // Host check and security headers for proxy.ts. Plain module (no request APIs) so it can be unit tested.
 import { createHash, randomBytes } from "node:crypto"
+import { SIDEBAR_SCRIPT } from "@/lib/sidebar"
 import { THEME_SCRIPT } from "@/lib/theme"
 
 /**
@@ -12,8 +13,11 @@ export function isAllowedHost(host: string | null | undefined): boolean {
   return typeof host === "string" && ALLOWED_HOSTS.includes(host.toLowerCase())
 }
 
-/** CSP source for the inline theme script in the root layout. Its text is a constant, so its hash is too. */
-export const THEME_SCRIPT_HASH = `'sha256-${createHash("sha256").update(THEME_SCRIPT).digest("base64")}'`
+const scriptHash = (script: string) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`
+
+/** CSP sources for the inline scripts in the root layout. Their text is a constant, so their hashes are too. */
+export const THEME_SCRIPT_HASH = scriptHash(THEME_SCRIPT)
+export const SIDEBAR_SCRIPT_HASH = scriptHash(SIDEBAR_SCRIPT)
 
 /** A fresh, unguessable nonce for each request (128 bits). */
 export function createNonce(): string {
@@ -29,7 +33,7 @@ export function createNonce(): string {
 export function buildCsp(nonce: string, dev: boolean): string {
   const directives = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${THEME_SCRIPT_HASH}${dev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${THEME_SCRIPT_HASH} ${SIDEBAR_SCRIPT_HASH}${dev ? " 'unsafe-eval'" : ""}`,
     // A nonce turns 'unsafe-inline' off, so dev uses 'unsafe-inline' alone for the styles HMR injects.
     // No style-src-attr: it falls back to style-src, and a nonce can't cover a style attribute, so
     // production blocks them all. Style with classes or SVG attributes (ESLint forbids the style prop).
