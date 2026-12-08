@@ -29,7 +29,7 @@ dashboard's Chrome app window, or brings it to the front if it's already open.
 
   --project <name>  open a project: its exact name, or the unique start of it (any case)
   --task <page>     open a task in its project: its Notion page ID or link
-  --doc <page>      show a doc's row in its project's Docs tab: its Notion page ID or link
+  --doc <page>      open a doc's window over its project's Docs tab: its Notion page ID or link
   --restart         stop the server and start it again (after a new build), then open
   --stop            stop the server started by this command, and open nothing
   -h, --help        show this help`;
@@ -265,9 +265,12 @@ export function taskUrl(task: PageRef, base = BASE_URL): string {
   return task.projectId === null ? `${base}/?${taskParam}` : `${projectUrl(task.projectId, base)}&${taskParam}`;
 }
 
-/** The project's Docs tab, scrolled to the doc's row (the #doc-<id> anchor highlights it). */
-export function docUrl(doc: PageRef & { projectId: string }, base = BASE_URL): string {
-  return `${base}/project/docs?id=${encodeURIComponent(doc.projectId)}#doc-${encodeURIComponent(doc.id)}`;
+/** The doc window over its project's Docs tab, or over the home page when the doc has no project. */
+export function docUrl(doc: PageRef, base = BASE_URL): string {
+  const docParam = `doc=${encodeURIComponent(doc.id)}`;
+  return doc.projectId === null
+    ? `${base}/?${docParam}`
+    : `${base}/project/docs?id=${encodeURIComponent(doc.projectId)}&${docParam}`;
 }
 
 export interface Target {
@@ -297,17 +300,11 @@ export function pageTarget(workspace: WorkspaceRefs, kind: "task" | "doc", id: s
   const name = printable(page.name);
   // A project the workspace doesn't have (e.g. moved to the trash) shows "Project not found".
   const project = page.projectId === null ? undefined : workspace.projects.find((p) => p.id === page.projectId);
-  if (kind === "task") {
-    // Without a known project, the task window opens over the home page.
-    return { url: taskUrl({ ...page, projectId: project ? project.id : null }, base), label: `Task "${name}"` };
-  }
-  if (page.projectId === null) {
-    throw new UserError(`The doc "${name}" has no project, so the dashboard has no Docs tab to show it in.`);
-  }
-  if (!project) {
-    throw new UserError(`The doc "${name}" belongs to a project the dashboard doesn't have (in the trash, or outside the Projects database).`);
-  }
-  return { url: docUrl({ ...page, projectId: project.id }, base), label: `Doc "${name}"` };
+  // Without a known project, the task or doc window opens over the home page.
+  const known = { ...page, projectId: project ? project.id : null };
+  return kind === "task"
+    ? { url: taskUrl(known, base), label: `Task "${name}"` }
+    : { url: docUrl(known, base), label: `Doc "${name}"` };
 }
 
 /** Just over the server's MIN_CHECK_GAP_MS (5 s): a request after it makes the server ask Notion again. */
