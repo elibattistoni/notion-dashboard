@@ -119,6 +119,8 @@ ln -s "$PWD/scripts/scorcio/scorcio" ~/.local/bin/scorcio
 
 **Node:** the command itself runs on any `node` on `PATH` that runs TypeScript without a flag (22.18+ in the 22 line, 23.6+, or 24 and later). The server needs Node >=26.13.1 <27 (`package.json` "engines"): the command uses its own Node if it fits, otherwise nvm's install of the `.nvmrc` version (`$NVM_DIR` or `~/.nvm`; `.nvmrc` must hold an exact version such as `26.13.1`, not an alias like `lts/*`). So it also works from a shell without nvm loaded, e.g. a script or an agent's command, where `node` may be Homebrew's. If neither fits, it says so before starting or stopping anything.
 
+**What it runs:** the last build in the main checkout, not GitHub's `main`. A merged PR reaches the dashboard only after you pull and build; until then the window shows the older code. Notion data needs none of this: it updates in the open window on its own (see "Live updates"). The command's own options (e.g. `--task`) are the exception: they come from the checkout's files, so a `git pull` is enough.
+
 **After a merge:** `git pull && npm ci && npm run build`, then `scorcio --restart`. When the checkout changed after its build (a pull or a checkout, from git's reflog), the command says so when it starts the server.
 
 **How it works** (`scripts/scorcio/`: `cli.ts` runs the processes, `lib.ts` holds the logic, `node --test lib.test.ts` tests it):
