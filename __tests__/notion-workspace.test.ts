@@ -938,6 +938,20 @@ describe("loadDocContent", () => {
     expect(cache.get("c", EDITED)).not.toBeNull()
   })
 
+  it("refuses a doc in the trash, even one it has cached (the API still serves it, with its parent)", async () => {
+    const cache = new DocCache()
+    const blocks = oneParagraph()
+    const notion = notionWith(docParent, blocks)
+    await loadDocContent(DOC, undefined, { cache, now: after(5) })
+    const answer = await notion.pages.retrieve.getMockImplementation()!()
+    notion.pages.retrieve.mockResolvedValue({ ...answer, in_trash: true })
+    expect(await loadDocContent(DOC, undefined, { cache, now: after(6) })).toBeNull()
+    notion.pages.retrieve.mockResolvedValue({ ...answer, archived: true })
+    expect(await loadDocContent(DOC, undefined, { cache, now: after(7) })).toBeNull()
+    expect(blocks).toHaveBeenCalledTimes(1)
+    expect(isTaskPage({ parent: { type: "data_source_id", data_source_id: TASKS_DS }, in_trash: true })).toBe(false)
+  })
+
   it("isDocPage accepts the data source ID with or without dashes, and nothing else", () => {
     expect(isDocPage({ parent: { type: "data_source_id", data_source_id: compactId(DOCUMENTS_DS) } })).toBe(true)
     expect(isDocPage({ parent: { type: "data_source_id", data_source_id: DOCUMENTS_DS } })).toBe(true)

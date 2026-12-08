@@ -308,22 +308,29 @@ export async function listAll<T>(
 /** The parts of a page this module reads to check which database it is a row of. */
 export interface ParentLike {
   parent?: { type: string; data_source_id?: string }
+  /** A page in the trash keeps its parent, and the API still serves it by ID. */
+  in_trash?: boolean
+  /** The older name of in_trash, still sent alongside it. */
+  archived?: boolean
 }
 
+/** True for a row of `dataSourceId` that is not in the trash. */
 function isRowOf(page: ParentLike, dataSourceId: string): boolean {
   return (
+    page.in_trash !== true &&
+    page.archived !== true &&
     page.parent?.type === "data_source_id" &&
     typeof page.parent.data_source_id === "string" &&
     compactId(page.parent.data_source_id) === compactId(dataSourceId)
   )
 }
 
-/** True for a row of the Tasks data source (the task routes serve tasks only). */
+/** True for a row of the Tasks data source, not in the trash (the task routes serve tasks only). */
 export function isTaskPage(page: ParentLike): boolean {
   return isRowOf(page, TASKS_DS)
 }
 
-/** True for a row of the Documents data source (the doc route serves docs only). */
+/** True for a row of the Documents data source, not in the trash (the doc route serves docs only). */
 export function isDocPage(page: ParentLike): boolean {
   return isRowOf(page, DOCUMENTS_DS)
 }
