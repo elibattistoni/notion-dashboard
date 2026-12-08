@@ -18,7 +18,7 @@ import { useDataSource } from "@/components/sources/SourceContext"
 import { backoffMs, COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, startPolling } from "@/lib/data/polling"
 import { errorMessage, type SourceKind } from "@/lib/data/source"
 import { currentDay, subscribeToDayChanges } from "@/lib/data/today"
-import type { TaskComments, TaskContent, Workspace } from "@/lib/data/types"
+import type { DocContent, TaskComments, TaskContent, Workspace } from "@/lib/data/types"
 
 export type LoadStatus = "loading" | "ready" | "error"
 
@@ -157,6 +157,17 @@ export type ContentResult = ContentState & {
   retry: () => void
 }
 
+/** What an open doc window shows: its body, loading or failed (useDocContent). */
+export type DocContentState =
+  | { status: "loading"; content: null; error: null }
+  | { status: "ready"; content: DocContent; error: null }
+  | { status: "error"; content: null; error: string }
+
+export type DocContentResult = DocContentState & {
+  /** Loads the body again (its own Try again, for when only the body failed). */
+  retry: () => void
+}
+
 /**
  * A body read cut short by a failed nested read (bodyReadFailed) is tried again, with the usual wait,
  * up to this many partial reads in a row for the same Last edited (the follow-up read included); then
@@ -164,17 +175,18 @@ export type ContentResult = ContentState & {
  */
 export const MAX_PARTIAL_READS = 3
 
-/** One load of a task window's content (a task, an attempt) and the live updates that follow it. */
-interface ContentSession {
+/**
+ * One load of a window's content (a task or doc, an attempt) and the body reloads that follow it.
+ * C is what the source returns for it (TaskContent, DocContent).
+ */
+interface BodySession<C extends { bodyReadFailed: boolean }> {
   key: string
   controller: AbortController
   /** The content on screen, once loaded. */
-  content: TaskContent | null
+  content: C | null
   /** Numbers each read when it starts: an answer older than the one on screen is dropped. */
   seq: number
-  bodySeq: number
-  commentsSeq: number
-  /** The task's Last edited when the body on screen was read (null: not known yet), and when that read started. */
+  /** The page's Last edited when the body on screen was read (null: not known yet), and when that read started. */
   readFor: { lastEdited: string | null; startedAt: number }
   reloading: boolean
   /** Failed body reloads in a row (errors and partial reads), and when the next may start (ms since epoch). */
@@ -188,6 +200,115 @@ interface ContentSession {
   partialReads: { lastEdited: string | null; count: number }
 }
 
+/** A session for a window that opens now, on the page's Last edited known so far (null: not yet). */
+function newBodySession<C extends { bodyReadFailed: boolean }>(key: string, lastEdited: string | null): BodySession<C> {
+  return {
+    key,
+    controller: new AbortController(),
+    content: null,
+    seq: 1,
+    readFor: { lastEdited, startedAt: Date.now() },
+    reloading: false,
+    failures: 0,
+    retryAt: 0,
+    partialReads: { lastEdited, count: 0 },
+  }
+}
+
+/**
+ * Records the first load's content. A body cut short by a failed read is shown as it is (better than
+ * nothing), and read again after the usual wait.
+ */
+function firstLoaded<C extends { bodyReadFailed: boolean }>(s: BodySession<C>, content: C): void {
+  s.content = content
+  if (content.bodyReadFailed) {
+    s.partialReads = { ...s.partialReads, count: 1 }
+    s.failures = 1
+    s.retryAt = Date.now() + backoffMs(1)
+  }
+}
+
+/**
+ * The body reload rules of an open window (task or doc), run at each workspace check: reads the body
+ * again with `load` when the page's Last edited changed, once more after LAST_EDITED_SLACK_MS, or when
+ * the body on screen is partial because a read failed. A failed reload is tried again at a later check
+ * once its wait (backoffMs) is over. Nothing in a hidden tab: a workspace answer can arrive after the
+ * tab was hidden, and the check when it comes back picks the reload up.
+ * `show(seq, content)` shows a read. When a partial read comes back while a complete body is on screen,
+ * `keepBody(seq, content)` is called instead: the body on screen stays (a task still shows the read's
+ * comments, which are complete).
+ */
+function reloadBody<C extends { bodyReadFailed: boolean }>(
+  s: BodySession<C>,
+  lastEdited: string,
+  ready: boolean,
+  load: (signal: AbortSignal) => Promise<C>,
+  show: (seq: number, content: C) => void,
+  keepBody: (seq: number, content: C) => void,
+): void {
+  // Opened before the workspace was loaded: the first load is for the first Last edited the workspace
+  // reports (the follow-up below covers an edit in between). Recorded at once, before any of the waits
+  // below, so that a later edit doesn't take the first load (and its partial read) as its own.
+  if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
+  if (s.partialReads.lastEdited === null) s.partialReads = { ...s.partialReads, lastEdited }
+  if (!ready || s.reloading || document.visibilityState === "hidden") return
+  const now = Date.now()
+  if (now < s.retryAt) return
+  // A new Last edited starts the count of partial reads again.
+  if (s.partialReads.lastEdited !== lastEdited) s.partialReads = { lastEdited, count: 0 }
+  // MAX_PARTIAL_READS partial reads for this Last edited: no more reads for it, not even the follow-up.
+  if (s.partialReads.count >= MAX_PARTIAL_READS) return
+  // A local date-time without an offset: read in this machine's time zone, as it was written.
+  const editedAt = new Date(lastEdited).getTime()
+  const changed = lastEdited !== s.readFor.lastEdited
+  const followUp = s.readFor.startedAt < editedAt + LAST_EDITED_SLACK_MS && now >= editedAt + LAST_EDITED_SLACK_MS
+  const shownPartial = s.content?.bodyReadFailed === true
+  if (!changed && !followUp && !shownPartial) return
+  s.reloading = true
+  const seq = ++s.seq
+  const signal = s.controller.signal
+  load(signal)
+    .then(
+      content => {
+        if (signal.aborted) return
+        if (content.bodyReadFailed) {
+          // Cut short by a failed nested read: counts as a failed reload, tried again after the wait.
+          const count = s.partialReads.count + 1
+          s.partialReads = { lastEdited, count }
+          const giveUp = count >= MAX_PARTIAL_READS
+          s.failures = giveUp ? 0 : s.failures + 1
+          s.retryAt = giveUp ? 0 : Date.now() + backoffMs(s.failures)
+          if (!s.content?.bodyReadFailed && !giveUp) {
+            // A complete body is on screen: it stays.
+            keepBody(seq, content)
+            return
+          }
+          // A partial body on screen is replaced by the newer one. After MAX_PARTIAL_READS the newer
+          // body is shown even over a complete one: it has the latest edits, and its note says it is
+          // incomplete, where the older body would be out of date without saying so.
+        } else {
+          s.partialReads = { lastEdited, count: 0 }
+          s.failures = 0
+          s.retryAt = 0
+        }
+        s.readFor = { lastEdited, startedAt: now }
+        show(seq, content)
+      },
+      () => {
+        // The old content stays; the next workspace check after the wait tries again.
+        if (signal.aborted) return
+        s.failures++
+        s.retryAt = Date.now() + backoffMs(s.failures)
+      },
+    )
+    .finally(() => {
+      s.reloading = false
+    })
+}
+
+/** A task window's session: the body and the comments are shown from separate reads. */
+type TaskSession = BodySession<TaskContent> & { bodySeq: number; commentsSeq: number }
+
 /**
  * The body and comments of one task, loaded when its window opens (a separate request in Notion).
  * It loads again on its own retry and on the page's Try again: when both loads failed (e.g. no token
@@ -200,7 +321,7 @@ interface ContentSession {
  *   check after a growing wait (backoffMs). A reload that a failed nested read cut short counts as
  *   failed too: a complete body on screen stays, and a partial one is read again (MAX_PARTIAL_READS).
  *   It follows the workspace checks and skips a hidden tab: after the first load, a hidden tab reads
- *   no body.
+ *   no body (reloadBody).
  * - Comments: they don't change Last edited, so they are polled on their own every COMMENTS_POLL_MS,
  *   with the same focus, visibility and backoff rules as the workspace (startPolling), and not while
  *   the task is missing from the workspace (the window shows "Task not found").
@@ -214,7 +335,7 @@ export function useTaskContent(taskId: string): ContentResult {
   const key = `${taskId}:${retries}:${ownRetries}`
   const [state, setState] = useState<{ key: string; value: ContentState } | null>(null)
   const retry = useCallback(() => setOwnRetries(n => n + 1), [])
-  const session = useRef<ContentSession | null>(null)
+  const session = useRef<TaskSession | null>(null)
   const lastEditedNow = useRef(lastEdited)
 
   // Before the effects below, which read it when they start.
@@ -223,7 +344,7 @@ export function useTaskContent(taskId: string): ContentResult {
   })
 
   /** Shows what a read brought, unless a newer read already showed that part. */
-  const show = useCallback((s: ContentSession, seq: number, next: TaskContent | TaskComments) => {
+  const show = useCallback((s: TaskSession, seq: number, next: TaskContent | TaskComments) => {
     if (session.current !== s || !s.content) return
     let content = s.content
     if ("body" in next && seq > s.bodySeq) {
@@ -242,31 +363,13 @@ export function useTaskContent(taskId: string): ContentResult {
 
   // The first load, for each task and attempt.
   useEffect(() => {
-    const controller = new AbortController()
-    const s: ContentSession = {
-      key,
-      controller,
-      content: null,
-      seq: 1,
-      bodySeq: 1,
-      commentsSeq: 1,
-      readFor: { lastEdited: lastEditedNow.current, startedAt: Date.now() },
-      reloading: false,
-      failures: 0,
-      retryAt: 0,
-      partialReads: { lastEdited: lastEditedNow.current, count: 0 },
-    }
+    const s: TaskSession = { ...newBodySession<TaskContent>(key, lastEditedNow.current), bodySeq: 1, commentsSeq: 1 }
+    const { controller } = s
     session.current = s
     source.loadTaskContent(taskId, controller.signal).then(
       content => {
         if (controller.signal.aborted) return
-        s.content = content
-        // Shown as it is (better than nothing), and read again after the usual wait.
-        if (content.bodyReadFailed) {
-          s.partialReads = { ...s.partialReads, count: 1 }
-          s.failures = 1
-          s.retryAt = Date.now() + backoffMs(1)
-        }
+        firstLoaded(s, content)
         setState({ key, value: { status: "ready", content, error: null } })
       },
       e => {
@@ -283,73 +386,20 @@ export function useTaskContent(taskId: string): ContentResult {
 
   const ready = state?.key === key && state.value.status === "ready"
 
-  // Body: read again when Last edited changed, once more after LAST_EDITED_SLACK_MS, or when the body
-  // on screen is partial because a read failed. Runs at each workspace check (lastSync), so a failed
-  // reload is tried again there once its wait is over. Nothing in a hidden tab: a workspace answer can
-  // arrive after the tab was hidden, and the check when it comes back picks the reload up.
+  // Body: see reloadBody. Runs at each workspace check (lastSync).
   useEffect(() => {
     const s = session.current
     // No reload for a task that left the workspace: the window shows "Task not found".
     if (!s || s.key !== key || lastEdited === null) return
-    // Opened before the workspace was loaded: the first load is for the first Last edited the workspace
-    // reports (the follow-up below covers an edit in between). Recorded at once, before any of the waits
-    // below, so that a later edit doesn't take the first load (and its partial read) as its own.
-    if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
-    if (s.partialReads.lastEdited === null) s.partialReads = { ...s.partialReads, lastEdited }
-    if (!ready || s.reloading || document.visibilityState === "hidden") return
-    const now = Date.now()
-    if (now < s.retryAt) return
-    // A new Last edited starts the count of partial reads again.
-    if (s.partialReads.lastEdited !== lastEdited) s.partialReads = { lastEdited, count: 0 }
-    // MAX_PARTIAL_READS partial reads for this Last edited: no more reads for it, not even the follow-up.
-    if (s.partialReads.count >= MAX_PARTIAL_READS) return
-    // A local date-time without an offset: read in this machine's time zone, as it was written.
-    const editedAt = new Date(lastEdited).getTime()
-    const changed = lastEdited !== s.readFor.lastEdited
-    const followUp = s.readFor.startedAt < editedAt + LAST_EDITED_SLACK_MS && now >= editedAt + LAST_EDITED_SLACK_MS
-    const shownPartial = s.content?.bodyReadFailed === true
-    if (!changed && !followUp && !shownPartial) return
-    s.reloading = true
-    const seq = ++s.seq
-    const signal = s.controller.signal
-    source
-      .loadTaskContent(taskId, signal)
-      .then(
-        content => {
-          if (signal.aborted) return
-          if (content.bodyReadFailed) {
-            // Cut short by a failed nested read: counts as a failed reload, tried again after the wait.
-            const count = s.partialReads.count + 1
-            s.partialReads = { lastEdited, count }
-            const giveUp = count >= MAX_PARTIAL_READS
-            s.failures = giveUp ? 0 : s.failures + 1
-            s.retryAt = giveUp ? 0 : Date.now() + backoffMs(s.failures)
-            if (!s.content?.bodyReadFailed && !giveUp) {
-              // A complete body is on screen: it stays, and only the comments (complete) are shown.
-              show(s, seq, { comments: content.comments, commentsTruncated: content.commentsTruncated })
-              return
-            }
-            // A partial body on screen is replaced by the newer one. After MAX_PARTIAL_READS the newer
-            // body is shown even over a complete one: it has the latest edits, and its note says it is
-            // incomplete, where the older body would be out of date without saying so.
-          } else {
-            s.partialReads = { lastEdited, count: 0 }
-            s.failures = 0
-            s.retryAt = 0
-          }
-          s.readFor = { lastEdited, startedAt: now }
-          show(s, seq, content)
-        },
-        () => {
-          // The old content stays; the next workspace check after the wait tries again.
-          if (signal.aborted) return
-          s.failures++
-          s.retryAt = Date.now() + backoffMs(s.failures)
-        },
-      )
-      .finally(() => {
-        s.reloading = false
-      })
+    reloadBody(
+      s,
+      lastEdited,
+      ready,
+      signal => source.loadTaskContent(taskId, signal),
+      (seq, content) => show(s, seq, content),
+      // The body on screen stays; the read's comments are complete, so they are shown.
+      (seq, content) => show(s, seq, { comments: content.comments, commentsTruncated: content.commentsTruncated }),
+    )
   }, [source, taskId, key, ready, lastEdited, lastSync, show])
 
   // Comments: polled on their own while the window is open, the page visible and the task in the
@@ -370,5 +420,79 @@ export function useTaskContent(taskId: string): ContentResult {
 
   // A result for another task or an older attempt counts as loading.
   const value: ContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }
+  return { ...value, retry }
+}
+
+/**
+ * The body of one doc, loaded when its window opens. It loads again on its own retry and on the
+ * page's Try again. Once loaded, it stays current like a task's body (reloadBody): read again when the
+ * doc's Last edited changes in the workspace checks, and once more after LAST_EDITED_SLACK_MS, with
+ * the old body on screen meanwhile. Docs have no comments to poll. A first load can take up to about
+ * 30 s (a doc with many tables, see DOC_LIMITS); after that the server answers from its cache with 1
+ * request until the doc changes. An answer that brings nothing new keeps the same content object.
+ */
+export function useDocContent(docId: string): DocContentResult {
+  const source = useDataSource()
+  const { retries, workspace, lastSync } = useData()
+  const lastEdited = workspace.docs.find(d => d.id === docId)?.lastEdited ?? null
+  const [ownRetries, setOwnRetries] = useState(0)
+  const key = `${docId}:${retries}:${ownRetries}`
+  const [state, setState] = useState<{ key: string; value: DocContentState } | null>(null)
+  const retry = useCallback(() => setOwnRetries(n => n + 1), [])
+  const session = useRef<BodySession<DocContent> | null>(null)
+  const lastEditedNow = useRef(lastEdited)
+
+  useEffect(() => {
+    lastEditedNow.current = lastEdited
+  })
+
+  // The first load, for each doc and attempt.
+  useEffect(() => {
+    const s = newBodySession<DocContent>(key, lastEditedNow.current)
+    const { controller } = s
+    session.current = s
+    source.loadDocContent(docId, controller.signal).then(
+      content => {
+        if (controller.signal.aborted) return
+        firstLoaded(s, content)
+        setState({ key, value: { status: "ready", content, error: null } })
+      },
+      e => {
+        if (!controller.signal.aborted) {
+          setState({ key, value: { status: "error", content: null, error: errorMessage(e) } })
+        }
+      },
+    )
+    return () => {
+      controller.abort()
+      if (session.current === s) session.current = null
+    }
+  }, [source, docId, key])
+
+  const ready = state?.key === key && state.value.status === "ready"
+
+  // Body: see reloadBody. Runs at each workspace check (lastSync).
+  useEffect(() => {
+    const s = session.current
+    // No reload for a doc that left the workspace: the window shows "Doc not found".
+    if (!s || s.key !== key || lastEdited === null) return
+    /** Shows a read, unless a newer one is already on screen or it brings nothing new. */
+    const show = (seq: number, content: DocContent) => {
+      if (session.current !== s || seq < s.seq) return
+      if (JSON.stringify(content) === JSON.stringify(s.content)) return
+      s.content = content
+      setState({ key: s.key, value: { status: "ready", content, error: null } })
+    }
+    reloadBody(
+      s,
+      lastEdited,
+      ready,
+      signal => source.loadDocContent(docId, signal),
+      show,
+      () => {},
+    )
+  }, [source, docId, key, ready, lastEdited, lastSync])
+
+  const value: DocContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }
   return { ...value, retry }
 }

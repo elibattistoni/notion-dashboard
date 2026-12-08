@@ -6,9 +6,8 @@
 // and comments load on their own when the window opens (useTaskContent).
 
 import Link from "next/link"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { formatDateTime } from "@/lib/data/format"
-import { notionPageUrl } from "@/lib/data/links"
 import {
   checklistProgress,
   discussionComments,
@@ -21,7 +20,6 @@ import {
 import type { Doc, Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
 import { useData, useTaskContent, type ContentResult } from "./DataProvider"
-import { docAnchor } from "./ProjectViews"
 import { PageBody, Rich } from "./PageBody"
 import { Skeleton } from "./Skeleton"
 import {
@@ -35,7 +33,8 @@ import {
   TypeIcon,
 } from "./TaskBits"
 import { CopyLinkButton } from "./CopyLinkButton"
-import { TaskLink, useCloseTask, useTaskHref } from "./TaskLink"
+import { DocLink, TaskLink, useCloseWindow, useTaskHref } from "./TaskLink"
+import { CloseButton, OpenInNotion, WindowNotFound } from "./WindowBits"
 
 export type PanelId = "comments" | "docs" | "github" | "history" | "dependencies"
 
@@ -88,36 +87,11 @@ const NARROW = "(width < 48rem)"
 const panelId = (id: PanelId) => `panel-${id}`
 const panelButtonId = (id: PanelId) => `panel-button-${id}`
 
-/**
- * In place of a task that is gone, e.g. trashed in Notion while its window is open (live updates).
- * The element that had focus may have gone with the task: focus then moves to the dialog (as when it
- * opens, Modal.tsx), so it doesn't fall back to the page, which is inert behind the modal.
- */
-function TaskNotFound({ titleId, closeButton }: { titleId: string; closeButton: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const dialog = ref.current?.closest<HTMLElement>("[role=dialog]")
-    if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
-  }, [])
-  return (
-    // w-full like the other states: without it the box is as wide as the text and the x sits next to it.
-    <div ref={ref} className="flex w-full items-start justify-between gap-4 p-6">
-      <div>
-        <h2 id={titleId} className="font-display text-lg font-semibold tracking-[-0.02em]">
-          Task not found
-        </h2>
-        <p className="mt-1 text-sm text-muted">It may have been deleted or moved in Notion.</p>
-      </div>
-      {closeButton}
-    </div>
-  )
-}
-
 export function TaskWindow({ taskId }: { taskId: string }) {
   const { workspace, status, today, error, reload, source } = useData()
   const content = useTaskContent(taskId)
   const [openPanels, setOpenPanels] = useState<PanelId[]>(["comments"])
-  const close = useCloseTask()
+  const close = useCloseWindow()
   const taskHref = useTaskHref()
   const titleId = `task-title-${taskId}`
 
@@ -146,19 +120,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
     })
   }
 
-  const closeButton = (
-    <button
-      type="button"
-      onClick={close}
-      className="rounded-md p-1.5 text-muted outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-blue-500"
-      aria-label="Close (Esc)"
-      title="Close (Esc)"
-    >
-      <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75">
-        <path d="m4 4 8 8M12 4l-8 8" />
-      </svg>
-    </button>
-  )
+  const closeButton = <CloseButton onClick={close} />
 
   // The page's own error and retry are behind the modal (inert), so the dialog shows them itself.
   // Retrying keeps ?task=, so the task opens once the load works.
@@ -199,7 +161,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
     )
   }
 
-  if (!task) return <TaskNotFound titleId={titleId} closeButton={closeButton} />
+  if (!task) return <WindowNotFound titleId={titleId} title="Task not found" closeButton={closeButton} />
 
   const parent = task.parentId ? byId.get(task.parentId) : undefined
   const subtasks = workspace.tasks.filter(t => t.parentId === task.id)
@@ -456,7 +418,7 @@ function PanelBody({
   content: ContentResult
   docs: Doc[]
 }) {
-  const { today, source } = useData()
+  const { today } = useData()
 
   // Comments and the status history come from the comments, which load with the body.
   if ((id === "comments" || id === "history") && content.status !== "ready") {
@@ -491,8 +453,7 @@ function PanelBody({
       )
     }
     case "docs": {
-      const projectId = task.projectId
-      if (!projectId) return <Muted>This task has no project, so no docs.</Muted>
+      if (!task.projectId) return <Muted>This task has no project, so no docs.</Muted>
       if (docs.length === 0) return <Muted>No docs for this project.</Muted>
       const linkClass =
         "min-w-0 truncate rounded text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -500,17 +461,10 @@ function PanelBody({
         <ul className="space-y-2">
           {docs.map(d => (
             <li key={d.id} className="flex items-center justify-between gap-2">
-              {source === "notion" ? (
-                <a href={notionPageUrl(d.id)} target="_blank" rel="noreferrer" className={linkClass}>
-                  {d.name}
-                  <span className="sr-only"> (opens in Notion)</span>
-                </a>
-              ) : (
-                // The demo has no Notion pages: the doc's row in the project's Docs tab instead.
-                <Link href={`${projectHref(projectId, "docs")}#${docAnchor(d.id)}`} className={linkClass}>
-                  {d.name}
-                </Link>
-              )}
+              {/* Opens the doc's window in place of this one: closing it shows this task again. */}
+              <DocLink docId={d.id} className={linkClass}>
+                {d.name}
+              </DocLink>
               <DocTypeChip type={d.type} />
             </li>
           ))}
@@ -619,33 +573,6 @@ function PanelBody({
       )
     }
   }
-}
-
-/** Opens the task's page in Notion, in a new tab (Notion build only). */
-function OpenInNotion({ name, notionId }: { name: string; notionId: string }) {
-  return (
-    <a
-      href={notionPageUrl(notionId)}
-      target="_blank"
-      rel="noreferrer"
-      aria-label={`Open ${name} in Notion`}
-      title="Open in Notion"
-      className="rounded-md p-1.5 text-muted outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-blue-500"
-    >
-      <svg
-        aria-hidden
-        viewBox="0 0 16 16"
-        className="size-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3.5a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5h3.5" />
-      </svg>
-    </a>
-  )
 }
 
 /** A task inside the window: opens on top of this one, which × and Esc show again (see TaskLink). */

@@ -3,7 +3,18 @@
 
 import { statusCommentText } from "./format"
 import { addDays, checklistOf, checklistProgress } from "./tasks"
-import type { BodyBlock, ChecklistItem, Comment, Doc, Project, RichSpan, Task, TaskContent, Workspace } from "./types"
+import type {
+  BodyBlock,
+  ChecklistItem,
+  Comment,
+  Doc,
+  DocContent,
+  Project,
+  RichSpan,
+  Task,
+  TaskContent,
+  Workspace,
+} from "./types"
 
 /**
  * A task as written below: properties and content together, split by buildFixtures. Most tasks give
@@ -15,10 +26,120 @@ type FixtureTask = Omit<Task, "checklistProgress"> &
 /** Plain text as rich text. */
 const plain = (text: string): RichSpan[] => [{ text }]
 
+// Doc bodies are written with these: a heading, a paragraph, a list item, a table row.
+const h = (level: 1 | 2 | 3 | 4, text: string): BodyBlock => ({
+  kind: "heading",
+  level,
+  text: plain(text),
+  children: [],
+})
+const p = (text: string): BodyBlock => ({ kind: "paragraph", text: plain(text), children: [] })
+const li = (text: string): BodyBlock => ({ kind: "bulleted", text: plain(text), children: [] })
+const row = (...cells: string[]): RichSpan[][] => cells.map(plain)
+
+/**
+ * Made-up doc bodies by doc id. The garden brief uses every kind of block a doc window draws,
+ * including the lines for an image, an embed and a sub-page (without links: the demo has no Notion
+ * pages).
+ */
+function docBodies(): Record<string, BodyBlock[]> {
+  return {
+    "d-garden-brief": [
+      h(1, "Why"),
+      p("Plan what to sow and when, for a small garden on a balcony and two raised beds."),
+      h(2, "Goals"),
+      li("A planting calendar for the year, by month."),
+      li("Reminders for watering on hot days."),
+      li("A seed list shared with the family."),
+      h(2, "Decisions so far"),
+      {
+        kind: "table",
+        columnHeader: true,
+        rowHeader: false,
+        rows: [
+          row("Topic", "Decision", "Why"),
+          row("Data", "One list of plants, each with sowing months", "Easy to edit by hand"),
+          row("Reminders", "A weekly summary, not one per plant", "Fewer notifications"),
+        ],
+      },
+      { kind: "inNotion", what: "image" },
+      h(3, "Raised beds"),
+      p("Bed A gets the morning sun; bed B is in the shade after 3 pm."),
+      h(4, "Measurements"),
+      p("Each bed is 120 × 80 cm and 40 cm deep."),
+      { kind: "inNotion", what: "embed" },
+      {
+        kind: "toggle",
+        text: plain("Ideas for later"),
+        children: [li("Track the harvest by weight."), li("Photos of each bed, once a month.")],
+      },
+      { kind: "divider" },
+      { kind: "inNotion", what: "sub-page", title: "Seed list" },
+    ],
+    "d-garden-spec": [
+      h(2, "Calendar view"),
+      p("One row per plant, one column per month. A cell is filled when the plant can be sown that month."),
+      h(3, "Rules"),
+      li("Months follow the local season: the year starts in March."),
+      li("A plant without sowing months is listed at the end, greyed out."),
+      { kind: "code", code: "sow: [3, 4, 5]\nharvest: [7, 8]", language: "yaml" },
+    ],
+    "d-garden-log": [
+      p("One entry per decision, newest last."),
+      h(3, "Store the plant list as a JSON file"),
+      p("A database is more than the app needs; a file is easy to back up and to read in a diff."),
+      h(3, "No accounts"),
+      p("The app runs on one device; sharing happens by exporting the seed list."),
+    ],
+    "d-garden-review": [
+      h(2, "Findings"),
+      li("Dependencies: no known vulnerabilities in the lock file."),
+      li("The export file can contain notes: it stays on the device unless shared."),
+      h(2, "Next review"),
+      p("After the reminders feature is merged."),
+    ],
+    "d-recipes-brief": [
+      h(2, "Why"),
+      p("Keep family recipes in one place, searchable by ingredient."),
+      h(2, "Scope"),
+      li("In: import, search, a shopping list."),
+      li("Out for now: meal plans, nutrition data."),
+    ],
+    "d-recipes-notes": [
+      p("Notes on the import format, from three recipe sites tried so far."),
+      {
+        kind: "table",
+        columnHeader: true,
+        rowHeader: true,
+        rows: [
+          row("Site", "Format", "Notes"),
+          row("Site A", "JSON-LD", "Clean"),
+          row("Site B", "HTML only", "Needs a parser"),
+        ],
+      },
+    ],
+    "d-bakery-plan": [
+      h(2, "Launch week"),
+      { kind: "todo", text: plain("Final check of the opening hours"), checked: true, children: [] },
+      { kind: "todo", text: plain("Photos of the new pastries"), checked: false, children: [] },
+      { kind: "todo", text: plain("Announce the site on social media"), checked: false, children: [] },
+    ],
+    "d-bakery-brief": [
+      h(2, "The client"),
+      p("A neighbourhood bakery that wants opening hours, a menu and a map on one page."),
+      h(2, "Must have"),
+      li("Works well on phones."),
+      li("The menu is easy for the owner to update."),
+    ],
+  }
+}
+
 export interface Fixtures {
   workspace: Workspace
   /** Body and comments by task id. */
   contents: Record<string, TaskContent>
+  /** Body by doc id. */
+  docContents: Record<string, DocContent>
 }
 
 export function buildFixtures(today: string): Fixtures {
@@ -479,5 +600,9 @@ export function buildFixtures(today: string): Fixtures {
     }
     return { ...props, checklistProgress: checklistProgress(checklist) }
   })
-  return { workspace: { projects, tasks: rows, docs }, contents }
+  const bodies = docBodies()
+  const docContents: Record<string, DocContent> = Object.fromEntries(
+    docs.map(d => [d.id, { body: bodies[d.id] ?? [], bodyTruncated: false, bodyReadFailed: false }]),
+  )
+  return { workspace: { projects, tasks: rows, docs }, contents, docContents }
 }

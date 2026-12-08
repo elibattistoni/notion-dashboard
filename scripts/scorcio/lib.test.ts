@@ -294,9 +294,9 @@ describe("pageTarget", () => {
     assert.equal(pageTarget(workspace, "task", "t2", BASE).url, `${BASE}/?task=t2`);
   });
 
-  it("shows a doc's row in its project's Docs tab", () => {
+  it("opens a doc's window over its project's Docs tab", () => {
     assert.deepEqual(pageTarget(workspace, "doc", "d1", BASE), {
-      url: `${BASE}/project/docs?id=p1#doc-d1`,
+      url: `${BASE}/project/docs?id=p1&doc=d1`,
       label: 'Doc "Planting plan"',
     });
   });
@@ -316,14 +316,15 @@ describe("pageTarget", () => {
     assert.equal(pageTarget(orphan, "task", "t4", BASE).url, `${BASE}/?task=t4`);
   });
 
-  it("says when a doc's project isn't in the workspace", () => {
+  it("opens a doc over the home page when it has no project, or one the workspace doesn't have", () => {
+    assert.equal(pageTarget(workspace, "doc", "d2", BASE).url, `${BASE}/?doc=d2`);
     const orphan: WorkspaceRefs = { ...workspace, docs: [{ id: "d3", name: "Old plan", projectId: "gone" }] };
-    assert.throws(() => pageTarget(orphan, "doc", "d3", BASE), /"Old plan" belongs to a project the dashboard doesn't have/);
+    assert.equal(pageTarget(orphan, "doc", "d3", BASE).url, `${BASE}/?doc=d3`);
   });
 
-  it("says when the ID isn't in the workspace, or the doc has no project", () => {
+  it("says when the ID isn't in the workspace", () => {
     assert.throws(() => pageTarget(workspace, "task", "zz", BASE), (e: unknown) => e instanceof UserError && /No task with ID zz/.test(e.message));
-    assert.throws(() => pageTarget(workspace, "doc", "d2", BASE), /"Loose notes" has no project/);
+    assert.throws(() => pageTarget(workspace, "doc", "zz", BASE), (e: unknown) => e instanceof UserError && /No doc with ID zz/.test(e.message));
   });
 });
 
@@ -379,13 +380,15 @@ describe("URLs", () => {
   it("encodes the IDs in task and doc URLs", () => {
     assert.equal(taskUrl({ id: "t&1", name: "x", projectId: "p 1" }, "http://h"), "http://h/project?id=p%201&task=t%261");
     assert.equal(taskUrl({ id: "t&1", name: "x", projectId: null }, "http://h"), "http://h/?task=t%261");
-    assert.equal(docUrl({ id: "d#1", name: "x", projectId: "p&1" }, "http://h"), "http://h/project/docs?id=p%261#doc-d%231");
+    assert.equal(docUrl({ id: "d#1", name: "x", projectId: "p&1" }, "http://h"), "http://h/project/docs?id=p%261&doc=d%231");
+    assert.equal(docUrl({ id: "d#1", name: "x", projectId: null }, "http://h"), "http://h/?doc=d%231");
   });
 
-  it("gives a doc fragment that decodes to the row's id (doc-<id>, as the Docs tab reads it)", () => {
+  it("gives doc URLs whose parameters decode to the IDs, as the dashboard reads them", () => {
     const url = new URL(docUrl({ id: "d#1 é", name: "x", projectId: "p1" }, "http://h"));
     assert.equal(url.searchParams.get("id"), "p1");
-    assert.equal(decodeURIComponent(url.hash.slice(1)), "doc-d#1 é");
+    assert.equal(url.searchParams.get("doc"), "d#1 é");
+    assert.equal(url.hash, "");
   });
 });
 

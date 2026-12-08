@@ -2,12 +2,13 @@ import { act, fireEvent, screen } from "@testing-library/react"
 import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
+import { DocWindow } from "@/components/dashboard/DocWindow"
 import { DataProvider, MAX_PARTIAL_READS, useData } from "@/components/dashboard/DataProvider"
 import { SourceProvider } from "@/components/sources/SourceContext"
 import { UpdatedIndicator } from "@/components/dashboard/Shell"
 import { COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, POLL_MS } from "@/lib/data/polling"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
-import type { Comment, TaskComments, TaskContent, Task, Workspace } from "@/lib/data/types"
+import type { Comment, DocContent, TaskComments, TaskContent, Task, Workspace } from "@/lib/data/types"
 import { renderWithData } from "@/test/render-with-data"
 
 jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data").navigationMock())
@@ -50,6 +51,7 @@ const source = (loadWorkspace: jest.Mock): DataSource => ({
   loadWorkspace,
   loadTaskContent: jest.fn(),
   loadTaskComments: jest.fn(),
+  loadDocContent: jest.fn(),
 })
 
 /** What the views read, plus every workspace object they were handed. */
@@ -229,6 +231,7 @@ describe("live updates in an open task window", () => {
       loadWorkspace: load,
       loadTaskContent: jest.fn().mockReturnValue(new Promise(() => {})), // the body isn't needed here
       loadTaskComments: jest.fn().mockReturnValue(new Promise(() => {})),
+      loadDocContent: jest.fn(),
     }
     renderWithData(
       <Modal labelledBy="task-title-t1">
@@ -287,8 +290,9 @@ describe("live body and comments in an open task window", () => {
     document.dispatchEvent(new Event("visibilitychange"))
   }
   afterEach(() => delete (document as { visibilityState?: unknown }).visibilityState)
-  const open = async (src: DataSource) => {
-    renderWithData(<TaskWindow taskId="t1" />, src)
+  /** A task window on `src`; no doc is read in these tests. */
+  const open = async (src: Omit<DataSource, "loadDocContent">) => {
+    renderWithData(<TaskWindow taskId="t1" />, { loadDocContent: never, ...src })
     await act(() => jest.advanceTimersByTimeAsync(0))
   }
 
@@ -390,6 +394,7 @@ describe("live body and comments in an open task window", () => {
     const loadTaskComments = jest.fn().mockResolvedValue({ comments: [], commentsTruncated: false })
     const src: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace: jest.fn().mockResolvedValue(edited("2026-11-29T20:00:00")),
       loadTaskContent: jest.fn().mockResolvedValue(content("Water daily")),
       loadTaskComments,
@@ -566,6 +571,7 @@ describe("live body and comments in an open task window", () => {
     })
     const src: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace: jest.fn().mockResolvedValue(edited("2026-11-29T20:00:00")),
       loadTaskContent,
       loadTaskComments: never,
@@ -598,6 +604,7 @@ describe("live body and comments in an open task window", () => {
       .mockResolvedValue(edited("2026-11-30T08:59:00"))
     const { unmount } = renderWithData(<TaskWindow taskId="t1" />, {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace,
       loadTaskContent,
       loadTaskComments: never,
@@ -649,5 +656,85 @@ describe("live body and comments in an open task window", () => {
     expect(screen.getByRole("heading", { name: "Task not found" })).toBeInTheDocument()
     await act(() => jest.advanceTimersByTimeAsync(COMMENTS_POLL_MS * 4))
     expect(loadTaskComments).not.toHaveBeenCalled()
+  })
+})
+
+describe("live body in an open doc window", () => {
+  // Made-up doc (AGENTS.md: no real Notion content in tests).
+  const withDoc = (lastEdited: string): Workspace => ({
+    ...workspace("todo"),
+    docs: [{ id: "d1", name: "Planting notes", projectId: "p1", type: "Notes", lastEdited }],
+  })
+  const doc = (text: string, bodyReadFailed = false): DocContent => ({
+    body: [{ kind: "paragraph", text: [{ text }], children: [] }],
+    bodyTruncated: bodyReadFailed,
+    bodyReadFailed,
+  })
+  const src = (loadWorkspace: jest.Mock, loadDocContent: jest.Mock): DataSource => ({
+    kind: "notion",
+    loadWorkspace,
+    loadTaskContent: jest.fn(),
+    loadTaskComments: jest.fn(),
+    loadDocContent,
+  })
+  const open = async (source: DataSource) => {
+    renderWithData(<DocWindow docId="d1" />, source)
+    await act(() => jest.advanceTimersByTimeAsync(0))
+  }
+
+  // Long after the Last edited in these rows: no follow-up read for the same minute.
+  beforeEach(() => jest.setSystemTime(new Date(2026, 10, 30, 9, 0, 0)))
+
+  it("reads the body again when the doc's Last edited changes, keeping the old one on screen meanwhile", async () => {
+    let answer!: (c: DocContent) => void
+    const loadDocContent = jest
+      .fn()
+      .mockResolvedValueOnce(doc("Sow in March"))
+      .mockReturnValueOnce(new Promise<DocContent>(resolve => (answer = resolve)))
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(withDoc("2026-11-29T20:00:00"))
+      .mockResolvedValue(withDoc("2026-11-30T08:59:00"))
+    await open(src(loadWorkspace, loadDocContent))
+    expect(screen.getByText("Sow in March")).toBeInTheDocument()
+
+    await tick() // Last edited moved
+    expect(loadDocContent).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Sow in March")).toBeInTheDocument()
+    await act(async () => answer(doc("Sow in April")))
+    expect(screen.getByText("Sow in April")).toBeInTheDocument()
+
+    await tick() // nothing changed since: no more reads
+    expect(loadDocContent).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads a body cut short by a failed read again after the wait, and stops reading once it is complete", async () => {
+    const loadDocContent = jest
+      .fn()
+      .mockResolvedValueOnce(doc("Sow in March", true))
+      .mockResolvedValue(doc("Sow in March, then thin out"))
+    const loadWorkspace = jest.fn().mockResolvedValue(withDoc("2026-11-29T20:00:00"))
+    await open(src(loadWorkspace, loadDocContent))
+    expect(screen.getByText(/Part of this doc couldn't be read/)).toBeInTheDocument()
+
+    await tick() // 20 s: the wait after a partial read (40 s) isn't over
+    expect(loadDocContent).toHaveBeenCalledTimes(1)
+    await tick()
+    await tick()
+    expect(loadDocContent).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Sow in March, then thin out")).toBeInTheDocument()
+    expect(screen.queryByText(/Part of this doc couldn't be read/)).not.toBeInTheDocument()
+    await tick()
+    expect(loadDocContent).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads once more after LAST_EDITED_SLACK_MS when the doc was read in the minute of its Last edited", async () => {
+    jest.setSystemTime(new Date(2026, 10, 30, 9, 0, 30))
+    const loadDocContent = jest.fn().mockResolvedValue(doc("Sow in March"))
+    const loadWorkspace = jest.fn().mockResolvedValue(withDoc("2026-11-30T09:00:00"))
+    await open(src(loadWorkspace, loadDocContent))
+    expect(loadDocContent).toHaveBeenCalledTimes(1)
+    await act(() => jest.advanceTimersByTimeAsync(LAST_EDITED_SLACK_MS + POLL_MS))
+    expect(loadDocContent).toHaveBeenCalledTimes(2)
   })
 })

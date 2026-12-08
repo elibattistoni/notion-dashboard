@@ -87,13 +87,24 @@ function Nested({ blocks }: { blocks: BodyBlock[] }) {
   )
 }
 
-const HEADING_CLASS = { 1: "text-lg font-semibold", 2: "text-base font-semibold", 3: "text-sm font-semibold" }
+const HEADING_CLASS = {
+  1: "text-lg font-semibold",
+  2: "text-base font-semibold",
+  3: "text-sm font-semibold",
+  4: "text-sm font-medium text-muted",
+}
+
+/** The words before ": open in Notion" on a line for an image, embed or sub-page. */
+const IN_NOTION_LABEL = { image: "Image", embed: "Embed", "sub-page": "Sub-page" }
+
+/** Same look as a hint, so the links don't compete with the text around them. */
+const HINT_CLASS = "text-xs text-muted italic"
 
 function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
   switch (block.kind) {
     case "heading": {
       // The window's title is the h2, so the page's own headings start at h3.
-      const H = (["h3", "h4", "h5"] as const)[block.level - 1]
+      const H = (["h3", "h4", "h5", "h6"] as const)[block.level - 1]
       if (block.toggleable) {
         // Folded like in Notion: the heading is the summary, its children open under it.
         return (
@@ -163,10 +174,31 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
       return <Table block={block} />
     case "divider":
       return <hr className="border-line" />
+    case "inNotion": {
+      const label = `${IN_NOTION_LABEL[block.what]}${block.title ? ` “${block.title}”` : ""}`
+      return (
+        <p className={HINT_CLASS}>
+          {block.href ? (
+            // The whole line is the link, so each one has its own name ("Image: open in Notion"…).
+            <a
+              href={block.href}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded text-link underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {label}: open in Notion
+            </a>
+          ) : (
+            // The demo has no Notion pages to link to.
+            <>{label}: shown in Notion only</>
+          )}
+        </p>
+      )
+    }
     case "unsupported":
       return (
-        <p className="text-xs text-muted italic">
-          {unsupportedLabel(block.type)} isn&apos;t shown here: open the task in Notion to see it.
+        <p className={HINT_CLASS}>
+          {unsupportedLabel(block.type)} isn&apos;t shown here: open the page in Notion to see it.
         </p>
       )
   }
@@ -239,15 +271,12 @@ export function Rich({ spans }: { spans: RichSpan[] }) {
 }
 
 const UNSUPPORTED: Record<string, string> = {
-  image: "An image",
   video: "A video",
   audio: "An audio file",
   file: "A file",
   pdf: "A PDF",
   bookmark: "A bookmark",
-  embed: "An embed",
   link_preview: "A link preview",
-  child_page: "A sub-page",
   child_database: "A database",
   equation: "An equation",
   column_list: "A block in columns",

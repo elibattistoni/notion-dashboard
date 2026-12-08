@@ -123,20 +123,22 @@ describe("Copy link", () => {
 })
 
 describe("Doc links in the demo", () => {
-  it("copies a link that points at the doc's row, and that row is highlighted when opened", async () => {
-    Element.prototype.scrollIntoView = jest.fn()
-    window.history.replaceState(null, "", "/project/docs/?id=garden")
-    const { unmount } = renderWithData(<DocsList projectId="garden" />)
+  it("copies a link that opens the doc's window over the Docs tab", async () => {
+    navigation.pathname = "/project/docs"
+    navigation.search = "id=garden"
+    renderWithData(<DocsList projectId="garden" />)
     fireEvent.click(await screen.findByRole("button", { name: "Copy link to Project brief" }))
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     const copied = new URL(writeText.mock.calls[0][0])
-    expect(copied.pathname + copied.search).toBe("/project/docs/?id=garden")
-    expect(copied.hash).toMatch(/^#doc-/)
-    unmount()
+    expect(copied.pathname + copied.search).toBe("/project/docs/?id=garden&doc=d-garden-brief")
+    expect(copied.hash).toBe("")
+  })
 
-    window.history.replaceState(null, "", `/project/docs/?id=garden${copied.hash}`)
+  it("still highlights the row an older link (#doc-<id>) points at", async () => {
+    Element.prototype.scrollIntoView = jest.fn()
+    window.history.replaceState(null, "", "/project/docs/?id=garden#doc-d-garden-brief")
     renderWithData(<DocsList projectId="garden" />)
-    const row = await screen.findByText("Project brief")
+    const row = await screen.findByRole("link", { name: "Project brief" })
     await waitFor(() => expect(row.closest("tr")).toHaveClass("bg-amber-50"))
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
     // Focus follows, as for a normal anchor: on the doc's name, which Tab alone doesn't reach.

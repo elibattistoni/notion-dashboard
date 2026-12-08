@@ -7,6 +7,9 @@ import { AppShell } from "@/components/dashboard/Shell"
 import { previousEntryIsSamePage } from "@/components/dashboard/TaskLink"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
+import { DocWindow } from "@/components/dashboard/DocWindow"
+import { DataProvider } from "@/components/dashboard/DataProvider"
+import { SourceProvider } from "@/components/sources/SourceContext"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
 import { fixedSource, navigation, renderWithData } from "@/test/render-with-data"
@@ -181,6 +184,7 @@ describe("App shell", () => {
       .mockImplementation(() => createDemoSource().loadWorkspace())
     const source: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace,
       loadTaskContent: jest.fn(),
       loadTaskComments: jest.fn(),
@@ -287,7 +291,9 @@ describe("Task window", () => {
     expect(screen.queryByRole("region", { name: "Comments" })).not.toBeInTheDocument()
   })
 
-  it("lists the project's docs under Linked docs, each linked to its row in the Docs tab in the demo", async () => {
+  it("lists the project's docs under Linked docs, each opening the doc's window in place of the task", async () => {
+    navigation.pathname = "/project"
+    navigation.search = "id=garden&task=g1"
     renderWithData(<TaskWindow taskId="g1" />)
     const rail = await screen.findByRole("toolbar", { name: "Side panels" })
     fireEvent.click(within(rail).getByRole("button", { name: /Linked docs/ }))
@@ -296,13 +302,13 @@ describe("Task window", () => {
     expect(links).toHaveLength(4)
     expect(within(panel).getByRole("link", { name: "Planting calendar spec" })).toHaveAttribute(
       "href",
-      "/project/docs?id=garden#doc-d-garden-spec",
+      "/project?id=garden&doc=d-garden-spec",
     )
     // The demo has no Notion pages to open.
     expect(screen.queryByRole("link", { name: /in Notion/ })).not.toBeInTheDocument()
   })
 
-  it("links the task and its project's docs to Notion in the Notion build", async () => {
+  it("links the task to Notion in the Notion build, and its docs to their windows", async () => {
     renderWithData(<TaskWindow taskId="g1" />, { ...createDemoSource(), kind: "notion" })
     expect(await screen.findByRole("link", { name: "Open Planting calendar view in Notion" })).toHaveAttribute(
       "href",
@@ -312,10 +318,10 @@ describe("Task window", () => {
       within(screen.getByRole("toolbar", { name: "Side panels" })).getByRole("button", { name: /Linked docs/ }),
     )
     const doc = within(screen.getByRole("region", { name: "Linked docs" })).getByRole("link", {
-      name: "Planting calendar spec (opens in Notion)",
+      name: "Planting calendar spec",
     })
-    expect(doc).toHaveAttribute("href", "https://app.notion.com/p/dgardenspec") // dashes dropped, as in Notion URLs
-    expect(doc).toHaveAttribute("target", "_blank")
+    expect(doc).toHaveAttribute("href", "/?doc=d-garden-spec")
+    expect(doc).not.toHaveAttribute("target")
   })
 
   it("moves focus into a panel just opened, and back to its toolbar button when closed from inside", async () => {
@@ -403,13 +409,40 @@ describe("Task window", () => {
       ...demo,
       loadTaskContent: async id => ({
         ...(await demo.loadTaskContent(id))!,
-        body: [{ kind: "unsupported", type: "image" }],
+        body: [{ kind: "unsupported", type: "video" }],
         bodyTruncated: true,
       }),
     }
     renderWithData(<TaskWindow taskId="g1" />, source)
-    expect(await screen.findByText(/An image isn't shown here/)).toBeInTheDocument()
+    expect(await screen.findByText(/A video isn't shown here: open the page in Notion/)).toBeInTheDocument()
     expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
+  })
+
+  it("draws a level-4 heading, and images, embeds and sub-pages as lines that link to Notion", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        body: [
+          { kind: "heading", level: 4, text: [{ text: "Fine print" }], children: [] },
+          { kind: "inNotion", what: "image", href: "https://app.notion.com/p/g1#b1" },
+          { kind: "inNotion", what: "sub-page", href: "https://app.notion.com/p/s1", title: "Seed list" },
+          { kind: "inNotion", what: "embed" },
+        ],
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByRole("heading", { level: 6, name: "Fine print" })).toBeInTheDocument()
+    const image = screen.getByRole("link", { name: "Image: open in Notion" })
+    expect(image).toHaveAttribute("href", "https://app.notion.com/p/g1#b1")
+    expect(image).toHaveAttribute("target", "_blank")
+    expect(screen.getByRole("link", { name: "Sub-page “Seed list”: open in Notion" })).toHaveAttribute(
+      "href",
+      "https://app.notion.com/p/s1",
+    )
+    // Without a link (the demo has no Notion pages), the line still says what is there.
+    expect(screen.getByText("Embed: shown in Notion only")).toBeInTheDocument()
   })
 
   it("says part of the body couldn't be read when a read failed, not that the page is too long", async () => {
@@ -471,6 +504,7 @@ describe("Task window", () => {
     const noToken = () => Promise.reject(new DataSourceError("No Notion token in the Keychain"))
     const source: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace: jest
         .fn()
         .mockImplementationOnce(noToken)
@@ -495,6 +529,7 @@ describe("Task window", () => {
     const loadWorkspace = jest.fn(() => demo.loadWorkspace())
     const source: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace,
       loadTaskContent: jest
         .fn()
@@ -597,6 +632,13 @@ describe("closing the task modal: back or replace", () => {
     expect(previousEntryIsSamePage()).toBe(true)
   })
 
+  it("goes back to the task whose Linked docs opened this doc", () => {
+    stubHistory("/project?id=a", "/project?id=a&task=t", "/project?id=a&doc=d")
+    expect(previousEntryIsSamePage()).toBe(true)
+    stubHistory("/project/docs?id=a&doc=d") // a shared link to a doc
+    expect(previousEntryIsSamePage()).toBe(false)
+  })
+
   it("replaces after a shared link or when another page is before", () => {
     stubHistory("/?task=t") // first entry of the tab
     expect(previousEntryIsSamePage()).toBe(false)
@@ -614,5 +656,129 @@ describe("closing the task modal: back or replace", () => {
 
   it("replaces when the browser has no Navigation API", () => {
     expect(previousEntryIsSamePage()).toBe(false)
+  })
+})
+
+describe("Doc window", () => {
+  it("opens from ?doc= over any page, and a task in the same URL wins", async () => {
+    navigation.pathname = "/project/docs"
+    navigation.search = "id=garden&doc=d-garden-brief"
+    const { unmount } = renderWithData(<AppShell>page</AppShell>)
+    expect(await screen.findByRole("dialog", { name: "Project brief" })).toBeInTheDocument()
+    unmount()
+
+    navigation.search = "id=garden&doc=d-garden-brief&task=g1"
+    renderWithData(<AppShell>page</AppShell>)
+    expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toBeInTheDocument()
+  })
+
+  it("draws the doc's body, its type, Last edited and project, without Notion links in the demo", async () => {
+    renderWithData(<DocWindow docId="d-garden-brief" />)
+    expect(await screen.findByRole("heading", { level: 2, name: "Project brief" })).toBeInTheDocument()
+    const body = await screen.findByRole("region", { name: "Doc" })
+    expect(await within(body).findByRole("heading", { level: 3, name: "Why" })).toBeInTheDocument()
+    expect(within(body).getByRole("heading", { level: 6, name: "Measurements" })).toBeInTheDocument()
+    expect(within(body).getByRole("table")).toBeInTheDocument()
+    expect(within(body).getByText("Image: shown in Notion only")).toBeInTheDocument()
+    expect(within(body).getByText("Sub-page “Seed list”: shown in Notion only")).toBeInTheDocument()
+    expect(screen.getByText("Brief")).toBeInTheDocument()
+    expect(screen.getByText(/^Last edited /)).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Garden Planner" })).toHaveAttribute("href", "/project/docs?id=garden")
+    expect(screen.queryByRole("link", { name: /in Notion/ })).not.toBeInTheDocument()
+  })
+
+  it("links to the doc in Notion in the Notion build, and says a first read can take a while", async () => {
+    const demo = createDemoSource()
+    let answer!: (c: Awaited<ReturnType<DataSource["loadDocContent"]>>) => void
+    const source: DataSource = {
+      ...demo,
+      kind: "notion",
+      loadDocContent: () => new Promise(resolve => (answer = resolve)),
+    }
+    renderWithData(<DocWindow docId="d-garden-spec" />, source)
+    expect(await screen.findByRole("link", { name: "Open Planting calendar spec in Notion" })).toHaveAttribute(
+      "href",
+      "https://app.notion.com/p/dgardenspec",
+    )
+    expect(screen.getByText(/Reading the doc from Notion/)).toBeInTheDocument()
+    await act(async () => answer(await demo.loadDocContent("d-garden-spec")))
+    expect(screen.getByRole("heading", { name: "Calendar view" })).toBeInTheDocument()
+    expect(screen.queryByText(/Reading the doc from Notion/)).not.toBeInTheDocument()
+  })
+
+  it("moves focus into the dialog when it switches between a task and a doc, and back to the opener at the end", async () => {
+    const shell = () => (
+      <SourceProvider source={createDemoSource()}>
+        <DataProvider>
+          <AppShell>
+            <button type="button">Opener</button>
+          </AppShell>
+        </DataProvider>
+      </SourceProvider>
+    )
+    const { rerender } = render(shell())
+    const opener = screen.getByRole("button", { name: "Opener" })
+    opener.focus()
+
+    navigation.search = "task=g1"
+    rerender(shell())
+    const task = await screen.findByRole("dialog", { name: "Planting calendar view" })
+    expect(task).toHaveFocus()
+    fireEvent.click(within(task).getByRole("button", { name: /Linked docs/ }))
+    within(task).getByRole("link", { name: "Planting calendar spec" }).focus()
+
+    navigation.search = "doc=d-garden-spec" // the Linked docs link was followed: it goes away
+    rerender(shell())
+    const doc = await screen.findByRole("dialog", { name: "Planting calendar spec" })
+    expect(doc).toHaveFocus()
+    within(doc).getByRole("button", { name: "Close (Esc)" }).focus()
+
+    navigation.search = "task=g1" // the doc closed back to the task: its close button goes away
+    rerender(shell())
+    expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toHaveFocus()
+
+    navigation.search = ""
+    rerender(shell())
+    await waitFor(() => expect(opener).toHaveFocus())
+    // React work scheduled by the modal that just closed runs on the next task: let it run here, or
+    // the next test's first click can land while it does and never reach React (seen in jsdom).
+    await act(async () => await new Promise(r => setTimeout(r, 0)))
+  })
+
+  it("closes with × back to the page, without ?doc", async () => {
+    navigation.pathname = "/project/docs"
+    navigation.search = "id=garden&doc=d-garden-brief"
+    renderWithData(<DocWindow docId="d-garden-brief" />)
+    fireEvent.click(await screen.findByRole("button", { name: "Close (Esc)" }))
+    expect(navigation.replace).toHaveBeenCalledWith("/project/docs?id=garden", { scroll: false })
+  })
+
+  it("says when the doc is gone, and when its body couldn't be loaded, with its own Try again", async () => {
+    const { unmount } = renderWithData(<DocWindow docId="d-nope" />)
+    expect(await screen.findByRole("heading", { name: "Doc not found" })).toBeInTheDocument()
+    unmount()
+
+    const demo = createDemoSource()
+    const loadDocContent = jest
+      .fn()
+      .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
+      .mockImplementation((id: string) => demo.loadDocContent(id))
+    renderWithData(<DocWindow docId="d-garden-log" />, { ...demo, loadDocContent })
+    expect(await screen.findByText(/Couldn't load the doc: Notion returned an error/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("heading", { name: "No accounts" })).toBeInTheDocument()
+  })
+
+  it("says the doc is incomplete, and why", async () => {
+    const demo = createDemoSource()
+    const read = (bodyReadFailed: boolean): DataSource => ({
+      ...demo,
+      loadDocContent: async id => ({ ...(await demo.loadDocContent(id)), bodyTruncated: true, bodyReadFailed }),
+    })
+    const { unmount } = renderWithData(<DocWindow docId="d-garden-log" />, read(false))
+    expect(await screen.findByText(/This doc is longer than the dashboard reads/)).toBeInTheDocument()
+    unmount()
+    renderWithData(<DocWindow docId="d-garden-log" />, read(true))
+    expect(await screen.findByText(/Part of this doc couldn't be read from Notion/)).toBeInTheDocument()
   })
 })

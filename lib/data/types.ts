@@ -101,13 +101,22 @@ export type TextBlockKind = "paragraph" | "quote" | "callout" | "bulleted" | "nu
 export type BodyBlock =
   | { kind: TextBlockKind; text: RichSpan[]; children: BodyBlock[] }
   /** toggleable: a Notion toggle heading, folded with its children under it. */
-  | { kind: "heading"; level: 1 | 2 | 3; text: RichSpan[]; children: BodyBlock[]; toggleable?: true }
+  | { kind: "heading"; level: 1 | 2 | 3 | 4; text: RichSpan[]; children: BodyBlock[]; toggleable?: true }
   | { kind: "todo"; text: RichSpan[]; checked: boolean; children: BodyBlock[] }
   | { kind: "code"; code: string; language: string | null }
   | { kind: "table"; columnHeader: boolean; rowHeader: boolean; rows: RichSpan[][][] }
   | { kind: "divider" }
-  /** A block the dashboard doesn't draw (image, file, embed, sub-page…): a hint to open Notion. */
+  /**
+   * An image, embed or sub-page: one line that links to it in Notion (no image proxy: the CSP keeps
+   * img-src 'self'). href: the block in its page, or the sub-page itself; absent in the demo, which
+   * has no Notion pages. title: a sub-page's title.
+   */
+  | { kind: "inNotion"; what: InNotionKind; href?: string; title?: string }
+  /** Any other block the dashboard doesn't draw (file, video, columns…): a hint to open Notion. */
   | { kind: "unsupported"; type: string }
+
+/** Blocks drawn as one line that links to Notion (BodyBlock "inNotion"). */
+export type InNotionKind = "image" | "embed" | "sub-page"
 
 /**
  * What an open task window loads on its own: the page body and the page-level comments.
@@ -134,6 +143,12 @@ export interface TaskContent {
 
 /** A task's page-level comments alone: an open task window polls them, as they don't change Last edited. */
 export type TaskComments = Pick<TaskContent, "comments" | "commentsTruncated">
+
+/**
+ * What an open doc window loads: the page body, read like a task's (bodyTruncated and bodyReadFailed
+ * mean the same) but with higher limits, and without comments or a checklist.
+ */
+export type DocContent = Pick<TaskContent, "body" | "bodyTruncated" | "bodyReadFailed">
 
 export interface Project {
   id: string

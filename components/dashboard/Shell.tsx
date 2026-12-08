@@ -1,7 +1,7 @@
 "use client"
 
 // The app's frame: project sidebar, top bar with the "updated" indicator, the page, a load error,
-// and the task modal when the URL has ?task=<id>.
+// and the modal when the URL has ?task=<id> (task window) or ?doc=<id> (doc window).
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
@@ -16,7 +16,8 @@ import { useData } from "./DataProvider"
 import { Modal } from "./Modal"
 import { SidebarResizer } from "./SidebarResizer"
 import { Skeleton, SkeletonRows } from "./Skeleton"
-import { useOpenTaskId } from "./TaskLink"
+import { DocWindow } from "./DocWindow"
+import { useOpenDocId, useOpenTaskId } from "./TaskLink"
 import { TaskWindow } from "./TaskWindow"
 
 /**
@@ -45,7 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       </div>
-      <TaskModal />
+      <WindowModal />
     </>
   )
 }
@@ -83,12 +84,27 @@ export function ShellPlaceholder() {
   )
 }
 
-function TaskModal() {
+/**
+ * The task or doc window, one at a time (see withWindow). The key makes a switch between a task and a
+ * doc (Linked docs, and closing the doc) a new modal: the old one hands focus back to the element that
+ * opened the first window, and the new one moves it into the dialog. The link that was clicked is gone
+ * by then, so without this focus would fall to the page body. Task to task (a subtask) keeps the same
+ * modal and its open side panels.
+ */
+function WindowModal() {
   const taskId = useOpenTaskId()
-  if (!taskId) return null
+  const docId = useOpenDocId()
+  if (taskId) {
+    return (
+      <Modal key="task" labelledBy={`task-title-${taskId}`}>
+        <TaskWindow taskId={taskId} />
+      </Modal>
+    )
+  }
+  if (!docId) return null
   return (
-    <Modal labelledBy={`task-title-${taskId}`}>
-      <TaskWindow taskId={taskId} />
+    <Modal key="doc" labelledBy={`doc-title-${docId}`}>
+      <DocWindow docId={docId} />
     </Modal>
   )
 }
