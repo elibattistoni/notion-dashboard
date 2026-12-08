@@ -152,6 +152,41 @@ describe("SidebarResizer", () => {
     expect(cssWidth()).toBe("288px")
   })
 
+  it("ignores a second pointer during a drag: the first one finishes and saves", () => {
+    render(<SidebarResizer />)
+    const sep = handle()
+    fireEvent.pointerDown(sep, { pointerId: 1, button: 0, clientX: 240 })
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 280 })
+    fireEvent.pointerDown(sep, { pointerId: 2, button: 0, clientX: 280 }) // a second finger
+    fireEvent.pointerUp(sep, { pointerId: 2, clientX: 280 })
+    expect(sep).toHaveAttribute("aria-valuenow", "280")
+    expect(localStorage.getItem(KEY)).toBeNull()
+
+    fireEvent.pointerUp(sep, { pointerId: 1, clientX: 280 })
+    expect(sep).toHaveAttribute("aria-valuenow", "280")
+    expect(localStorage.getItem(KEY)).toBe("280")
+    expect(cssWidth()).toBe("280px")
+  })
+
+  it("a width set in another tab during a drag doesn't move the sidebar, and shows if the drag changes nothing", () => {
+    render(<SidebarResizer />)
+    const sep = handle()
+    fireEvent.pointerDown(sep, { pointerId: 1, button: 0, clientX: 240 })
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 300 })
+    localStorage.setItem(KEY, "352")
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: "352" }))
+    })
+    expect(cssWidth()).toBe("300px") // the drag keeps the visible width
+    expect(sep).toHaveAttribute("aria-valuenow", "300")
+
+    fireEvent.pointerMove(sep, { pointerId: 1, clientX: 240 }) // back to where it started
+    fireEvent.pointerUp(sep, { pointerId: 1, clientX: 240 })
+    expect(cssWidth()).toBe("352px")
+    expect(sep).toHaveAttribute("aria-valuenow", "352")
+    expect(localStorage.getItem(KEY)).toBe("352")
+  })
+
   it("keeps working for this page view when storage is blocked", () => {
     const setItem = jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("blocked")

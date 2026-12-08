@@ -5,7 +5,7 @@
 // SIDEBAR_SCRIPT (lib/sidebar.ts) applies it before the first paint, so a reload doesn't jump.
 // Wide screens only: on small screens the sidebar sits above the page at full width.
 
-import { useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { SIDEBAR_ID } from "@/lib/dom"
 import {
   clampSidebarWidth,
@@ -21,6 +21,8 @@ const EVENT = "sidebarwidthchange"
 // doesn't (private mode, blocked site data), as in ThemeToggle.
 let memoryWidth: number | null = null
 let storageWorks = true
+// True while the handle is being dragged: the drag then owns the visible width (one handle per page).
+let dragging = false
 
 function readWidth(): number {
   if (!storageWorks) return memoryWidth ?? SIDEBAR_WIDTH.default
@@ -37,10 +39,11 @@ function applyWidth(px: number) {
 }
 
 function subscribe(onChange: () => void) {
-  // A width chosen in another tab arrives as a "storage" event: apply it here too.
+  // A width chosen in another tab arrives as a "storage" event: apply it here too, unless a drag is
+  // running here (it applies the saved width when it ends without a change of its own).
   const onStorage = (e: StorageEvent) => {
     if (e.key !== null && e.key !== KEY) return
-    applyWidth(readWidth())
+    if (!dragging) applyWidth(readWidth())
     onChange()
   }
   window.addEventListener(EVENT, onChange)
@@ -79,12 +82,22 @@ export function SidebarResizer() {
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number; width: number } | null>(null)
   const width = dragWidth ?? saved
 
+  // Unmounted in the middle of a drag: other tabs' widths apply again.
+  useEffect(
+    () => () => {
+      dragging = false
+    },
+    [],
+  )
+
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.button !== 0) return
+    // Only the main button, and one pointer at a time: a second finger can't take over a drag.
+    if (e.button !== 0 || drag.current) return
     // No text selection while dragging.
     e.preventDefault()
     e.currentTarget.setPointerCapture?.(e.pointerId)
     drag.current = { pointerId: e.pointerId, startX: e.clientX, startWidth: width, width }
+    dragging = true
     setDragWidth(width)
   }
 
@@ -102,8 +115,11 @@ export function SidebarResizer() {
     const d = drag.current
     if (!d || d.pointerId !== e.pointerId) return
     drag.current = null
+    dragging = false
     setDragWidth(null)
     if (d.width !== d.startWidth) saveWidth(d.width)
+    // No change of its own: show the saved width, which another tab may have changed meanwhile.
+    else applyWidth(readWidth())
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
