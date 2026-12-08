@@ -16,18 +16,26 @@ import {
   isExactVersion,
   parseLsofCwd,
   parseReflogTime,
-  loadProjects,
+  loadWorkspace,
   matchProject,
   nvmNodePath,
+  docUrl,
+  pageTarget,
+  parseNotionId,
+  printable,
+  resolvePage,
+  RECHECK_MS,
   parseOptions,
   parsePidRecord,
   projectUrl,
+  taskUrl,
   psEnv,
   satisfiesServerNode,
   serverEnv,
   statePaths,
   waitForHealth,
   type Health,
+  type WorkspaceRefs,
 } from "./lib.ts";
 
 /** A local server answering every request with the given status and body; resolves to its base URL. */
@@ -50,9 +58,13 @@ async function base(status: number, body: string): Promise<string> {
   return base;
 }
 
+/** A made-up page ID, in the app's form and in the dashed form the API uses. */
+const ID = "1a2b3c4d5e6f40718293a4b5c6d7e8f9";
+const ID_DASHED = "1A2B3C4D-5E6F-4071-8293-A4B5C6D7E8F9";
+
 describe("parseOptions", () => {
   it("defaults to opening the dashboard", () => {
-    assert.deepEqual(parseOptions([]), { project: undefined, restart: false, stop: false, help: false });
+    assert.deepEqual(parseOptions([]), { project: undefined, task: undefined, doc: undefined, restart: false, stop: false, help: false });
   });
 
   it("reads --project in both forms, trimmed", () => {
@@ -62,6 +74,36 @@ describe("parseOptions", () => {
 
   it("rejects unknown options, stray words, an empty project and --stop with others (exit code 2)", () => {
     for (const argv of [["--nope"], ["garden"], ["--project", " "], ["--stop", "--restart"], ["--stop", "--project", "x"]]) {
+      assert.throws(() => parseOptions(argv), (e: unknown) => e instanceof UserError && e.exitCode === 2, argv.join(" "));
+    }
+  });
+
+  it("escapes the rejected token in Node's own errors, and keeps the usage on its own lines", () => {
+    for (const argv of [["--x\u001b[31my"], ["a\nb"]]) {
+      assert.throws(
+        () => parseOptions(argv),
+        (e: unknown) => e instanceof UserError && !/[\u001b]/.test(e.message) && e.message.split("\n\n")[0].split("\n").length === 1 && e.message.includes("Usage: scorcio"),
+        JSON.stringify(argv),
+      );
+    }
+  });
+
+  it("reads --task and --doc as page IDs in the app's form", () => {
+    assert.equal(parseOptions(["--task", ID_DASHED]).task, ID);
+    assert.equal(parseOptions([`--doc=https://app.notion.com/p/${ID}`]).doc, ID);
+  });
+
+  it("rejects a page that isn't an ID or a Notion link, two targets, and --stop with a page (exit code 2)", () => {
+    for (const argv of [
+      ["--task", "Water the tomatoes"],
+      ["--doc", ""],
+      ["--task", ID, "--doc", ID],
+      ["--project", "Garden", "--task", ID],
+      ["--stop", "--doc", ID],
+      ["--task", "Water the tomatoes", "--task", ID],
+      ["--doc", ID, "--doc", ID],
+      ["--project", "Garden", "--project", "Recipe Box"],
+    ]) {
       assert.throws(() => parseOptions(argv), (e: unknown) => e instanceof UserError && e.exitCode === 2, argv.join(" "));
     }
   });
@@ -154,15 +196,178 @@ describe("matchProject", () => {
   });
 });
 
-describe("loadProjects", () => {
-  it("reads id and name of each project", async () => {
-    const url = await base(200, JSON.stringify({ projects: [{ id: "a", name: "Garden", area: null }, { id: 3 }], tasks: [], docs: [] }));
-    assert.deepEqual(await loadProjects(url), [{ id: "a", name: "Garden" }]);
+describe("loadWorkspace", () => {
+  it("reads projects, tasks and docs, keeping only the fields it needs and well-formed rows", async () => {
+    const url = await base(
+      200,
+      JSON.stringify({
+        projects: [{ id: "a", name: "Garden", area: null }, { id: 3 }],
+        tasks: [{ id: "t", name: "Water the tomatoes", projectId: "a", status: "todo" }, { id: "u", name: "No project field" }],
+        docs: [{ id: "d", name: "Planting plan", projectId: null }],
+      }),
+    );
+    assert.deepEqual(await loadWorkspace(url), {
+      projects: [{ id: "a", name: "Garden" }],
+      tasks: [{ id: "t", name: "Water the tomatoes", projectId: "a" }],
+      docs: [{ id: "d", name: "Planting plan", projectId: null }],
+    });
   });
 
   it("passes on the server's error message", async () => {
     const url = await base(503, JSON.stringify({ error: "No Notion token in the Keychain." }));
-    await assert.rejects(loadProjects(url), /No Notion token in the Keychain/);
+    await assert.rejects(loadWorkspace(url), /No Notion token in the Keychain/);
+  });
+
+  it("calls a 200 answer without the lists, or not JSON, incomplete (not an HTTP error)", async () => {
+    for (const body of [JSON.stringify({ projects: [] }), "<html>"]) {
+      const url = await base(200, body);
+      await assert.rejects(loadWorkspace(url), (e: unknown) => e instanceof UserError && /incomplete/.test(e.message) && !/HTTP/.test(e.message));
+    }
+  });
+
+  it("names the status of a failed answer without an error message", async () => {
+    await assert.rejects(loadWorkspace(await base(502, "<html>")), /Couldn't read the workspace: HTTP 502/);
+  });
+});
+
+describe("parseNotionId", () => {
+  it("takes the ID with or without dashes, in any case", () => {
+    assert.equal(parseNotionId(ID), ID);
+    assert.equal(parseNotionId(` ${ID.toUpperCase()} `), ID);
+    assert.equal(parseNotionId(ID_DASHED), ID);
+  });
+
+  it("takes the ID out of Notion page links", () => {
+    for (const link of [
+      `https://app.notion.com/p/${ID}`,
+      `https://app.notion.com/p/${ID}?pvs=204`,
+      `https://www.notion.so/garden-club/Water-the-tomatoes-${ID}`,
+      `https://www.notion.so/${ID}#0f1e2d3c4b5a69788796a5b4c3d2e1f0`,
+      `https://garden-club.notion.site/Planting-plan-${ID}`,
+    ]) {
+      assert.equal(parseNotionId(link), ID, link);
+    }
+  });
+
+  it("takes the page, not the database, from a view with the page open on the side (?p=)", () => {
+    assert.equal(parseNotionId(`https://www.notion.so/garden-club/ffffffffffffffffffffffffffffffff?v=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee&p=${ID}&pm=s`), ID);
+  });
+
+  it("is null for names, other hosts, other schemes and links without a page ID", () => {
+    for (const input of [
+      "",
+      "Water the tomatoes",
+      `${ID}0`,
+      `https://example.com/p/${ID}`,
+      `https://notion.so.example.com/${ID}`,
+      `ftp://www.notion.so/${ID}`,
+      "https://www.notion.so/garden-club",
+      `https://www.notion.so/garden-club/x?p=not-an-id`,
+    ]) {
+      assert.equal(parseNotionId(input), null, input);
+    }
+  });
+});
+
+describe("pageTarget", () => {
+  const BASE = "http://127.0.0.1:4310";
+  const workspace: WorkspaceRefs = {
+    projects: [{ id: "p1", name: "Garden" }],
+    tasks: [
+      { id: "t1", name: "Water the tomatoes", projectId: "p1" },
+      { id: "t2", name: "Buy seeds", projectId: null },
+    ],
+    docs: [
+      { id: "d1", name: "Planting plan", projectId: "p1" },
+      { id: "d2", name: "Loose notes", projectId: null },
+    ],
+  };
+
+  it("opens a task over its project's list", () => {
+    assert.deepEqual(pageTarget(workspace, "task", "t1", BASE), {
+      url: `${BASE}/project?id=p1&task=t1`,
+      label: 'Task "Water the tomatoes"',
+    });
+  });
+
+  it("opens a task without a project over the home page", () => {
+    assert.equal(pageTarget(workspace, "task", "t2", BASE).url, `${BASE}/?task=t2`);
+  });
+
+  it("shows a doc's row in its project's Docs tab", () => {
+    assert.deepEqual(pageTarget(workspace, "doc", "d1", BASE), {
+      url: `${BASE}/project/docs?id=p1#doc-d1`,
+      label: 'Doc "Planting plan"',
+    });
+  });
+
+  it("says when the ID belongs to the other kind of page", () => {
+    assert.throws(() => pageTarget(workspace, "task", "d1", BASE), /is a doc, not a task: use --doc/);
+    assert.throws(() => pageTarget(workspace, "doc", "t1", BASE), /is a task, not a doc: use --task/);
+  });
+
+  it("escapes control characters in the page's name", () => {
+    const withNewline: WorkspaceRefs = { ...workspace, tasks: [{ id: "t3", name: "Line one\nLine two", projectId: "p1" }] };
+    assert.equal(pageTarget(withNewline, "task", "t3", BASE).label, 'Task "Line one\\u{a}Line two"');
+  });
+
+  it("opens a task over the home page when its project isn't in the workspace", () => {
+    const orphan: WorkspaceRefs = { ...workspace, tasks: [{ id: "t4", name: "Orphan", projectId: "gone" }] };
+    assert.equal(pageTarget(orphan, "task", "t4", BASE).url, `${BASE}/?task=t4`);
+  });
+
+  it("says when a doc's project isn't in the workspace", () => {
+    const orphan: WorkspaceRefs = { ...workspace, docs: [{ id: "d3", name: "Old plan", projectId: "gone" }] };
+    assert.throws(() => pageTarget(orphan, "doc", "d3", BASE), /"Old plan" belongs to a project the dashboard doesn't have/);
+  });
+
+  it("says when the ID isn't in the workspace, or the doc has no project", () => {
+    assert.throws(() => pageTarget(workspace, "task", "zz", BASE), (e: unknown) => e instanceof UserError && /No task with ID zz/.test(e.message));
+    assert.throws(() => pageTarget(workspace, "doc", "d2", BASE), /"Loose notes" has no project/);
+  });
+});
+
+describe("resolvePage", () => {
+  const before: WorkspaceRefs = { projects: [{ id: "p1", name: "Garden" }], tasks: [], docs: [{ id: "d1", name: "Planting plan", projectId: "p1" }] };
+  const after: WorkspaceRefs = { ...before, tasks: [{ id: "t1", name: "Water the tomatoes", projectId: "p1" }] };
+
+  /** A server that answers with each workspace in turn; records the loads, waits and notes. */
+  function fake(answers: WorkspaceRefs[]) {
+    const log: string[] = [];
+    let call = 0;
+    return {
+      log,
+      load: async () => {
+        log.push("load");
+        return answers[Math.min(call++, answers.length - 1)];
+      },
+      wait: async (ms: number) => {
+        log.push(`wait ${ms}`);
+      },
+      onRecheck: () => log.push("note"),
+    };
+  }
+
+  it("asks once when the page is there", async () => {
+    const f = fake([after]);
+    assert.equal((await resolvePage("task", "t1", f.load, f.wait, f.onRecheck, "http://h")).url, "http://h/project?id=p1&task=t1");
+    assert.deepEqual(f.log, ["load"]);
+  });
+
+  it("asks again after the server's check gap when the page isn't there yet (a snapshot older than the page)", async () => {
+    const f = fake([before, after]);
+    assert.equal((await resolvePage("task", "t1", f.load, f.wait, f.onRecheck, "http://h")).label, 'Task "Water the tomatoes"');
+    assert.deepEqual(f.log, ["load", "note", `wait ${RECHECK_MS}`, "load"]);
+    assert.ok(RECHECK_MS > 5_000);
+  });
+
+  it("doesn't ask again when the ID is the other kind of page, and gives up after the second miss", async () => {
+    const other = fake([before]);
+    await assert.rejects(resolvePage("task", "d1", other.load, other.wait, other.onRecheck), /is a doc, not a task/);
+    assert.deepEqual(other.log, ["load"]);
+    const missing = fake([before, before]);
+    await assert.rejects(resolvePage("task", "zz", missing.load, missing.wait, missing.onRecheck), /No task with ID zz/);
+    assert.equal(missing.log.filter((l) => l === "load").length, 2);
   });
 });
 
@@ -171,6 +376,29 @@ describe("URLs", () => {
     assert.equal(projectUrl("a b&c", "http://127.0.0.1:4310"), "http://127.0.0.1:4310/project?id=a%20b%26c");
   });
 
+  it("encodes the IDs in task and doc URLs", () => {
+    assert.equal(taskUrl({ id: "t&1", name: "x", projectId: "p 1" }, "http://h"), "http://h/project?id=p%201&task=t%261");
+    assert.equal(taskUrl({ id: "t&1", name: "x", projectId: null }, "http://h"), "http://h/?task=t%261");
+    assert.equal(docUrl({ id: "d#1", name: "x", projectId: "p&1" }, "http://h"), "http://h/project/docs?id=p%261#doc-d%231");
+  });
+
+  it("gives a doc fragment that decodes to the row's id (doc-<id>, as the Docs tab reads it)", () => {
+    const url = new URL(docUrl({ id: "d#1 é", name: "x", projectId: "p1" }, "http://h"));
+    assert.equal(url.searchParams.get("id"), "p1");
+    assert.equal(decodeURIComponent(url.hash.slice(1)), "doc-d#1 é");
+  });
+});
+
+describe("printable", () => {
+  it("keeps ordinary text, accents and emoji", () => {
+    assert.equal(printable("🌱 Café · Seed Bank"), "🌱 Café · Seed Bank");
+  });
+
+  it("shows control characters and bidirectional overrides as \\u{…}", () => {
+    assert.equal(printable("a\nb\tc\u001b[31md\u007f"), "a\\u{a}b\\u{9}c\\u{1b}[31md\\u{7f}");
+    assert.equal(printable("x\u202Ey"), "x\\u{202e}y");
+    assert.equal(printable("x\u061Cy\u2067z"), "x\\u{61c}y\\u{2067}z");
+  });
 });
 
 describe("findAppWindow", () => {

@@ -46,6 +46,12 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # The scorcio launcher (scripts/scorcio): a standalone package without dependencies, so
+      # nothing to install; Node runs its TypeScript tests directly.
+      - name: Launcher tests
+        working-directory: scripts/scorcio
+        run: npm test
+
       - name: Build
         run: npm run build
 
