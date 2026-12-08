@@ -3,7 +3,7 @@
 // module (app/layout.local.tsx), so the demo export never contains it.
 
 import { DataSourceError, type DataSource } from "./source"
-import type { TaskComments, TaskContent, Workspace } from "./types"
+import type { DocContent, TaskComments, TaskContent, Workspace } from "./types"
 
 /** Body of an API error response. */
 export interface ApiError {
@@ -30,6 +30,10 @@ export function isTaskContent(v: unknown): v is TaskContent {
 
 export function isTaskComments(v: unknown): v is TaskComments {
   return arrays(v, ["comments"]) && typeof v.commentsTruncated === "boolean"
+}
+
+export function isDocContent(v: unknown): v is DocContent {
+  return arrays(v, ["body"]) && typeof v.bodyTruncated === "boolean" && typeof v.bodyReadFailed === "boolean"
 }
 
 async function getJson<T>(url: string, valid: (body: unknown) => body is T, signal?: AbortSignal): Promise<T> {
@@ -66,5 +70,6 @@ export function createNotionSource(): DataSource {
       getJson(`/api/tasks/${encodeURIComponent(taskId)}/content`, isTaskContent, signal),
     loadTaskComments: (taskId, signal) =>
       getJson(`/api/tasks/${encodeURIComponent(taskId)}/comments`, isTaskComments, signal),
+    loadDocContent: (docId, signal) => getJson(`/api/docs/${encodeURIComponent(docId)}/content`, isDocContent, signal),
   }
 }

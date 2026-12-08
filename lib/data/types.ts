@@ -144,6 +144,12 @@ export interface TaskContent {
 /** A task's page-level comments alone: an open task window polls them, as they don't change Last edited. */
 export type TaskComments = Pick<TaskContent, "comments" | "commentsTruncated">
 
+/**
+ * What an open doc window loads: the page body, read like a task's (bodyTruncated and bodyReadFailed
+ * mean the same) but with higher limits, and without comments or a checklist.
+ */
+export type DocContent = Pick<TaskContent, "body" | "bodyTruncated" | "bodyReadFailed">
+
 export interface Project {
   id: string
   name: string

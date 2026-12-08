@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react"
 import { useToday } from "@/components/dashboard/DataProvider"
 import { createDemoSource } from "@/lib/data/demo-source"
-import { createNotionSource, isTaskComments, isTaskContent, isWorkspace } from "@/lib/data/notion-source"
+import { createNotionSource, isDocContent, isTaskComments, isTaskContent, isWorkspace } from "@/lib/data/notion-source"
 import { DataSourceError } from "@/lib/data/source"
 import { msUntilNextDay } from "@/lib/data/today"
 
@@ -34,6 +34,16 @@ describe("demo source", () => {
       commentsTruncated: content.commentsTruncated,
     })
     await expect(source.loadTaskComments("nope")).rejects.toMatchObject({ permanent: true })
+  })
+
+  it("serves a body for every doc, and says when a doc doesn't exist", async () => {
+    const source = createDemoSource()
+    const { docs } = await source.loadWorkspace()
+    for (const doc of docs) expect((await source.loadDocContent(doc.id)).body.length).toBeGreaterThan(0)
+    // The garden brief shows every block a doc window draws, the "open in Notion" lines included.
+    const kinds = new Set((await source.loadDocContent("d-garden-brief")).body.map(b => b.kind))
+    expect(kinds).toEqual(new Set(["heading", "paragraph", "bulleted", "table", "inNotion", "toggle", "divider"]))
+    await expect(source.loadDocContent("nope")).rejects.toEqual(new DataSourceError("Doc not found.", true))
   })
 })
 
@@ -68,6 +78,13 @@ describe("Notion source (browser side)", () => {
       global.fetch = answer(200, body)
       await expect(createNotionSource().loadTaskComments("abc")).rejects.toBeInstanceOf(DataSourceError)
     }
+    for (const body of [
+      { body: [], bodyTruncated: false },
+      { body: {}, bodyTruncated: false, bodyReadFailed: false },
+    ]) {
+      global.fetch = answer(200, body)
+      await expect(createNotionSource().loadDocContent("abc")).rejects.toBeInstanceOf(DataSourceError)
+    }
   })
 
   it("accepts the shapes both sources produce", async () => {
@@ -75,6 +92,7 @@ describe("Notion source (browser side)", () => {
     expect(isWorkspace(await demo.loadWorkspace())).toBe(true)
     expect(isTaskContent(await demo.loadTaskContent("g1"))).toBe(true)
     expect(isTaskComments(await demo.loadTaskComments("g1"))).toBe(true)
+    expect(isDocContent(await demo.loadDocContent("d-garden-brief"))).toBe(true)
   })
 
   it("reads the local API without caching", async () => {
@@ -90,6 +108,13 @@ describe("Notion source (browser side)", () => {
     await createNotionSource().loadTaskComments("abc")
     expect(global.fetch).toHaveBeenLastCalledWith(
       "/api/tasks/abc/comments",
+      expect.objectContaining({ cache: "no-store" }),
+    )
+
+    global.fetch = answer(200, { body: [], bodyTruncated: false, bodyReadFailed: false })
+    await createNotionSource().loadDocContent("abc")
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      "/api/docs/abc/content",
       expect.objectContaining({ cache: "no-store" }),
     )
   })

@@ -181,6 +181,7 @@ describe("App shell", () => {
       .mockImplementation(() => createDemoSource().loadWorkspace())
     const source: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace,
       loadTaskContent: jest.fn(),
       loadTaskComments: jest.fn(),
@@ -498,6 +499,7 @@ describe("Task window", () => {
     const noToken = () => Promise.reject(new DataSourceError("No Notion token in the Keychain"))
     const source: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace: jest
         .fn()
         .mockImplementationOnce(noToken)
@@ -522,6 +524,7 @@ describe("Task window", () => {
     const loadWorkspace = jest.fn(() => demo.loadWorkspace())
     const source: DataSource = {
       kind: "notion",
+      loadDocContent: jest.fn(),
       loadWorkspace,
       loadTaskContent: jest
         .fn()

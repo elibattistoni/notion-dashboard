@@ -3,8 +3,12 @@ import { APIErrorCode, APIResponseError } from "@notionhq/client"
 import { readWithNotion } from "@/lib/notion/client"
 import { currentReadSignal } from "@/lib/notion/read-signal"
 import {
+  DOC_LIMITS,
+  DocCache,
+  isDocPage,
   isTaskPage,
   loadChildren,
+  loadDocContent,
   loadTaskComments,
   loadTaskContent,
   mapBlocks,
@@ -758,6 +762,187 @@ describe("loadTaskContent", () => {
   it("isTaskPage accepts the data source ID with or without dashes", () => {
     expect(isTaskPage({ parent: { type: "data_source_id", data_source_id: compactId(TASKS_DS) } })).toBe(true)
     expect(isTaskPage({})).toBe(false)
+  })
+})
+
+describe("loadDocContent", () => {
+  const DOC = compactId(ID(3))
+  const EDITED = "2026-12-08T09:15:00.000Z"
+  const page = (results: unknown[], has_more = false) => ({ results, has_more, next_cursor: has_more ? "next" : null })
+  const docParent = { type: "data_source_id", data_source_id: DOCUMENTS_DS }
+  /** A Notion client whose page has `parent` and `lastEdited`, and whose blocks come from `blocks`. */
+  const notionWith = (
+    parent: unknown,
+    blocks: jest.Mock = jest.fn().mockResolvedValue(page([])),
+    lastEdited = EDITED,
+  ) => {
+    const notion = {
+      pages: {
+        retrieve: jest.fn().mockResolvedValue({
+          object: "page",
+          id: ID(3),
+          url: "",
+          properties: {},
+          parent,
+          last_edited_time: lastEdited,
+        }),
+      },
+      blocks: { children: { list: blocks } },
+    }
+    mockedRead.mockImplementation(read => read(notion as never))
+    return notion
+  }
+  const oneParagraph = () =>
+    jest.fn().mockResolvedValue(page([{ id: "p", type: "paragraph", paragraph: { rich_text: text("Sow in March") } }]))
+  /** Minutes after EDITED, as this machine's clock. */
+  const after = (minutes: number) => () => Date.parse(EDITED) + minutes * 60_000
+
+  it("serves only rows of the Documents data source, and reads no blocks for any other page", async () => {
+    const blocks = oneParagraph()
+    notionWith(docParent, blocks)
+    expect(await loadDocContent(DOC, undefined, { cache: new DocCache() })).toEqual({
+      body: [{ kind: "paragraph", text: [{ text: "Sow in March" }], children: [] }],
+      bodyTruncated: false,
+      bodyReadFailed: false,
+    })
+    blocks.mockClear()
+    for (const parent of [
+      { type: "data_source_id", data_source_id: TASKS_DS },
+      { type: "page_id", page_id: ID(2) },
+      { type: "workspace", workspace: true },
+    ]) {
+      notionWith(parent, blocks)
+      expect(await loadDocContent(DOC, undefined, { cache: new DocCache() })).toBeNull()
+    }
+    expect(blocks).not.toHaveBeenCalled()
+  })
+
+  it("serves an unchanged doc from the cache: 1 request, the page check", async () => {
+    const cache = new DocCache()
+    const notion = notionWith(docParent, oneParagraph())
+    const first = await loadDocContent(DOC, undefined, { cache, now: after(5) })
+    const second = await loadDocContent(DOC, undefined, { cache, now: after(10) })
+    expect(second).toBe(first)
+    expect(notion.pages.retrieve).toHaveBeenCalledTimes(2)
+    expect(notion.blocks.children.list).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads the body again when Last edited changed", async () => {
+    const cache = new DocCache()
+    const blocks = oneParagraph()
+    notionWith(docParent, blocks)
+    await loadDocContent(DOC, undefined, { cache, now: after(5) })
+    notionWith(docParent, blocks, "2026-12-08T09:30:00.000Z")
+    await loadDocContent(DOC, undefined, { cache, now: after(20) })
+    expect(blocks).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads again a body read less than 2 minutes after its Last edited (same minute, clocks apart), then keeps it", async () => {
+    const cache = new DocCache()
+    const blocks = oneParagraph()
+    notionWith(docParent, blocks)
+    await loadDocContent(DOC, undefined, { cache, now: after(0.5) }) // an edit later in the minute keeps EDITED
+    await loadDocContent(DOC, undefined, { cache, now: after(1.9) })
+    expect(blocks).toHaveBeenCalledTimes(2)
+    await loadDocContent(DOC, undefined, { cache, now: after(2) })
+    await loadDocContent(DOC, undefined, { cache, now: after(3) })
+    expect(blocks).toHaveBeenCalledTimes(3) // read at 2 min is kept
+  })
+
+  it("doesn't keep a body cut short by a failed read, but keeps one past the size limits", async () => {
+    const cache = new DocCache()
+    const toggle = { id: "t", type: "toggle", has_children: true, toggle: { rich_text: text("More") } }
+    const failing = jest.fn(async ({ block_id }: { block_id: string }) => {
+      if (block_id === DOC) return page([toggle])
+      throw new Error("upstream error")
+    })
+    notionWith(docParent, failing)
+    const partial = await loadDocContent(DOC, undefined, { cache, now: after(5) })
+    expect(partial).toMatchObject({ bodyTruncated: true, bodyReadFailed: true })
+    await loadDocContent(DOC, undefined, { cache, now: after(6) })
+    expect(failing).toHaveBeenCalledTimes(4) // read twice: blocks and the toggle each time
+
+    const long = jest.fn().mockResolvedValue(page([{ id: "p", type: "divider", divider: {} }], true))
+    notionWith(docParent, long, "2026-12-08T10:00:00.000Z")
+    const truncated = await loadDocContent(DOC, undefined, { cache, now: after(60) })
+    expect(truncated).toMatchObject({ bodyTruncated: true, bodyReadFailed: false })
+    expect(long).toHaveBeenCalledTimes(DOC_LIMITS.maxPages)
+    await loadDocContent(DOC, undefined, { cache, now: after(61) })
+    expect(long).toHaveBeenCalledTimes(DOC_LIMITS.maxPages) // reading again would change nothing
+  })
+
+  it("reads more nested blocks than a task window may, up to DOC_LIMITS", async () => {
+    const tables = Array.from({ length: MAX_CHILD_LISTS + 20 }, (_, i) => ({
+      id: `t${i}`,
+      type: "table",
+      has_children: true,
+      table: { has_column_header: false, has_row_header: false },
+    }))
+    const blocks = jest.fn(async ({ block_id }: { block_id: string }) =>
+      block_id === DOC ? page(tables) : page([{ id: `${block_id}-r`, type: "table_row", table_row: { cells: [] } }]),
+    )
+    notionWith(docParent, blocks)
+    const content = await loadDocContent(DOC, undefined, { cache: new DocCache() })
+    expect(blocks).toHaveBeenCalledTimes(1 + MAX_CHILD_LISTS + 20)
+    expect(content?.bodyTruncated).toBe(false)
+    expect(DOC_LIMITS.maxChildLists).toBeGreaterThanOrEqual(38) // the largest doc measured
+  })
+
+  it("forgets a doc that left the Documents database", async () => {
+    const cache = new DocCache()
+    const blocks = oneParagraph()
+    notionWith(docParent, blocks)
+    await loadDocContent(DOC, undefined, { cache, now: after(5) })
+    notionWith({ type: "page_id", page_id: ID(2) }, blocks)
+    expect(await loadDocContent(DOC, undefined, { cache, now: after(6) })).toBeNull()
+    notionWith(docParent, blocks) // moved back, same Last edited
+    await loadDocContent(DOC, undefined, { cache, now: after(7) })
+    expect(blocks).toHaveBeenCalledTimes(2)
+  })
+
+  it("passes on a page error (e.g. 404) and sends every request under the window's signal", async () => {
+    const controller = new AbortController()
+    const seen: (AbortSignal | undefined)[] = []
+    const toggle = { id: "t", type: "toggle", has_children: true, toggle: { rich_text: text("More") } }
+    const blocks = jest.fn(async ({ block_id }: { block_id: string }) => {
+      seen.push(currentReadSignal())
+      return block_id === DOC ? page([toggle]) : page([])
+    })
+    const notion = notionWith(docParent, blocks)
+    const answer = notion.pages.retrieve.getMockImplementation()!
+    notion.pages.retrieve.mockImplementation((...args: unknown[]) => (seen.push(currentReadSignal()), answer(...args)))
+    await loadDocContent(DOC, controller.signal, { cache: new DocCache() })
+    expect(seen).toHaveLength(3) // page, top-level blocks, the toggle's children
+    expect(seen.every(s => s !== undefined && !s.aborted)).toBe(true)
+    controller.abort()
+    expect(seen.every(s => s?.aborted)).toBe(true)
+
+    notion.pages.retrieve.mockRejectedValue(new Error("object_not_found"))
+    await expect(loadDocContent(DOC, undefined, { cache: new DocCache() })).rejects.toThrow("object_not_found")
+  })
+
+  it("keeps at most `size` docs, dropping the least recently used", () => {
+    const cache = new DocCache(2)
+    const entry = (n: number) => ({
+      lastEdited: EDITED,
+      readStartedAt: after(10)(),
+      content: { body: [p(n)], bodyTruncated: false, bodyReadFailed: false },
+    })
+    const p = (n: number) => ({ kind: "paragraph" as const, text: [{ text: `Doc ${n}` }], children: [] })
+    cache.set("a", entry(1))
+    cache.set("b", entry(2))
+    expect(cache.get("a", EDITED)).not.toBeNull() // a is now the most recently used
+    cache.set("c", entry(3))
+    expect(cache.get("b", EDITED)).toBeNull()
+    expect(cache.get("a", EDITED)).not.toBeNull()
+    expect(cache.get("c", EDITED)).not.toBeNull()
+  })
+
+  it("isDocPage accepts the data source ID with or without dashes, and nothing else", () => {
+    expect(isDocPage({ parent: { type: "data_source_id", data_source_id: compactId(DOCUMENTS_DS) } })).toBe(true)
+    expect(isDocPage({ parent: { type: "data_source_id", data_source_id: DOCUMENTS_DS } })).toBe(true)
+    expect(isDocPage({ parent: { type: "data_source_id", data_source_id: TASKS_DS } })).toBe(false)
+    expect(isDocPage({})).toBe(false)
   })
 })
 
