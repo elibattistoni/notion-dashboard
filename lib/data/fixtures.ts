@@ -46,7 +46,16 @@ function docBodies(): Record<string, BodyBlock[]> {
   return {
     "d-garden-brief": [
       h(1, "Why"),
-      p("Plan what to sow and when, for a small garden on a balcony and two raised beds."),
+      {
+        kind: "paragraph",
+        text: [
+          { text: "Plan what to sow and when, for a small garden on a " },
+          { text: "balcony", color: "green" },
+          { text: " and two raised beds. " },
+          { text: "The calendar comes first; everything else waits for it.", color: "yellow_background" },
+        ],
+        children: [],
+      },
       h(2, "Goals"),
       li("A planting calendar for the year, by month."),
       li("Reminders for watering on hot days."),
@@ -64,7 +73,12 @@ function docBodies(): Record<string, BodyBlock[]> {
       },
       { kind: "inNotion", what: "image" },
       h(3, "Raised beds"),
-      p("Bed A gets the morning sun; bed B is in the shade after 3 pm."),
+      {
+        kind: "callout",
+        text: plain("Bed A gets the morning sun; bed B is in the shade after 3 pm."),
+        children: [],
+        color: "blue_background",
+      },
       h(4, "Measurements"),
       p("Each bed is 120 × 80 cm and 40 cm deep."),
       { kind: "inNotion", what: "embed" },
@@ -243,7 +257,11 @@ export function buildFixtures(today: string): Fixtures {
           text: [
             { text: "Show each plant's " },
             { text: "sowing and harvest windows", bold: true },
-            { text: " on a month grid, so the next two weeks of work are visible at a glance." },
+            { text: " on a month grid, so " },
+            { text: "the next two weeks of work", color: "yellow_background" },
+            { text: " are visible " },
+            { text: "at a glance", color: "red" },
+            { text: "." },
           ],
           children: [],
         },
