@@ -8,6 +8,8 @@ import { previousEntryIsSamePage } from "@/components/dashboard/TaskLink"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { DocWindow } from "@/components/dashboard/DocWindow"
+import { DataProvider } from "@/components/dashboard/DataProvider"
+import { SourceProvider } from "@/components/sources/SourceContext"
 import { createDemoSource } from "@/lib/data/demo-source"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
 import { fixedSource, navigation, renderWithData } from "@/test/render-with-data"
@@ -702,6 +704,42 @@ describe("Doc window", () => {
     await act(async () => answer(await demo.loadDocContent("d-garden-spec")))
     expect(screen.getByRole("heading", { name: "Calendar view" })).toBeInTheDocument()
     expect(screen.queryByText(/Reading the doc from Notion/)).not.toBeInTheDocument()
+  })
+
+  it("moves focus into the dialog when it switches between a task and a doc, and back to the opener at the end", async () => {
+    const shell = () => (
+      <SourceProvider source={createDemoSource()}>
+        <DataProvider>
+          <AppShell>
+            <button type="button">Opener</button>
+          </AppShell>
+        </DataProvider>
+      </SourceProvider>
+    )
+    const { rerender } = render(shell())
+    const opener = screen.getByRole("button", { name: "Opener" })
+    opener.focus()
+
+    navigation.search = "task=g1"
+    rerender(shell())
+    const task = await screen.findByRole("dialog", { name: "Planting calendar view" })
+    expect(task).toHaveFocus()
+    fireEvent.click(within(task).getByRole("button", { name: /Linked docs/ }))
+    within(task).getByRole("link", { name: "Planting calendar spec" }).focus()
+
+    navigation.search = "doc=d-garden-spec" // the Linked docs link was followed: it goes away
+    rerender(shell())
+    const doc = await screen.findByRole("dialog", { name: "Planting calendar spec" })
+    expect(doc).toHaveFocus()
+    within(doc).getByRole("button", { name: "Close (Esc)" }).focus()
+
+    navigation.search = "task=g1" // the doc closed back to the task: its close button goes away
+    rerender(shell())
+    expect(await screen.findByRole("dialog", { name: "Planting calendar view" })).toHaveFocus()
+
+    navigation.search = ""
+    rerender(shell())
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 
   it("closes with × back to the page, without ?doc", async () => {

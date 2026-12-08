@@ -74,20 +74,26 @@ export function ShellPlaceholder() {
   )
 }
 
-/** The task or doc window, one at a time (see withWindow). */
+/**
+ * The task or doc window, one at a time (see withWindow). The key makes a switch between a task and a
+ * doc (Linked docs, and closing the doc) a new modal: the old one hands focus back to the element that
+ * opened the first window, and the new one moves it into the dialog. The link that was clicked is gone
+ * by then, so without this focus would fall to the page body. Task to task (a subtask) keeps the same
+ * modal and its open side panels.
+ */
 function WindowModal() {
   const taskId = useOpenTaskId()
   const docId = useOpenDocId()
   if (taskId) {
     return (
-      <Modal labelledBy={`task-title-${taskId}`}>
+      <Modal key="task" labelledBy={`task-title-${taskId}`}>
         <TaskWindow taskId={taskId} />
       </Modal>
     )
   }
   if (!docId) return null
   return (
-    <Modal labelledBy={`doc-title-${docId}`}>
+    <Modal key="doc" labelledBy={`doc-title-${docId}`}>
       <DocWindow docId={docId} />
     </Modal>
   )
