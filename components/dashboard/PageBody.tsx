@@ -1,9 +1,24 @@
 // A Notion page body (BodyBlock[]) drawn as HTML: headings, paragraphs, lists, to-dos, toggles,
-// quotes, callouts, code, tables and dividers, with bold/italic/code/links inside the text.
+// quotes, callouts, code, tables and dividers, with bold/italic/code/links/colours inside the text.
 // Plain React elements only: no HTML strings from Notion reach the DOM, and links are already limited
 // to http(s) and mailto by the source (see safeHref).
 
-import type { BodyBlock, RichSpan } from "@/lib/data/types"
+import type { BodyBlock, NotionColor, RichSpan } from "@/lib/data/types"
+
+/**
+ * The classes (app/globals.css) for a Notion text colour or highlight: no style attributes, which the
+ * CSP blocks. A block's colour goes on its outer element, so it covers its nested blocks too.
+ */
+function colorClass(color: NotionColor | undefined): string | undefined {
+  if (!color) return undefined
+  return color.endsWith("_background")
+    ? `nc-highlight nc-${color.replace("_background", "-bg")}`
+    : `nc-text nc-${color}`
+}
+
+function blockColorClass(color: NotionColor | undefined): string | undefined {
+  return color && `nc-block ${colorClass(color)}`
+}
 
 export function PageBody({ blocks }: { blocks: BodyBlock[] }) {
   return (
@@ -41,7 +56,7 @@ function Group({ group }: { group: Group }) {
     return (
       <ul className="space-y-1.5">
         {group.items.map((item, i) => (
-          <li key={i}>
+          <li key={i} className={blockColorClass(item.color)}>
             {item.kind === "todo" && (
               <>
                 {/* The label names the checkbox, so assistive technology reads text and state together. */}
@@ -69,7 +84,7 @@ function Group({ group }: { group: Group }) {
   return (
     <List className={`space-y-1 pl-5 ${group.list === "numbered" ? "list-decimal" : "list-disc"}`}>
       {group.items.map((item, i) => (
-        <li key={i}>
+        <li key={i} className={blockColorClass(item.color)}>
           <Rich spans={item.text} />
           <Nested blocks={item.children} />
         </li>
@@ -108,9 +123,9 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
       if (block.toggleable) {
         // Folded like in Notion: the heading is the summary, its children open under it.
         return (
-          <details>
+          <details className={blockColorClass(block.color)}>
             <summary className="cursor-pointer rounded pt-2 outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-              <H className={`inline ${HEADING_CLASS[block.level]}`}>
+              <H className={`inline ${HEADING_CLASS[block.level]} ${colorClass(block.color) ?? ""}`}>
                 <Rich spans={block.text} />
               </H>
             </summary>
@@ -118,18 +133,20 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
           </details>
         )
       }
-      return (
+      const heading = (
         <>
-          <H className={`pt-2 ${HEADING_CLASS[block.level]}`}>
+          {/* The class is on the heading too: a level 4's own grey would win over an inherited colour. */}
+          <H className={`pt-2 ${HEADING_CLASS[block.level]} ${colorClass(block.color) ?? ""}`}>
             <Rich spans={block.text} />
           </H>
           <Nested blocks={block.children} />
         </>
       )
+      return block.color ? <div className={blockColorClass(block.color)}>{heading}</div> : heading
     }
     case "paragraph":
       return (
-        <div>
+        <div className={blockColorClass(block.color)}>
           <p>
             <Rich spans={block.text} />
           </p>
@@ -138,21 +155,23 @@ function Block({ block }: { block: Exclude<BodyBlock, ListBlock> }) {
       )
     case "quote":
       return (
-        <blockquote className="border-l-2 border-(--outline-line) pl-3 text-neutral-700 dark:text-neutral-300">
+        <blockquote
+          className={`border-l-2 border-(--outline-line) pl-3 text-neutral-700 dark:text-neutral-300 ${blockColorClass(block.color) ?? ""}`}
+        >
           <Rich spans={block.text} />
           <Nested blocks={block.children} />
         </blockquote>
       )
     case "callout":
       return (
-        <div className="rounded-md bg-(--tag-bg) px-3 py-2">
+        <div className={`rounded-md bg-(--tag-bg) px-3 py-2 ${blockColorClass(block.color) ?? ""}`}>
           <Rich spans={block.text} />
           <Nested blocks={block.children} />
         </div>
       )
     case "toggle":
       return (
-        <details>
+        <details className={blockColorClass(block.color)}>
           <summary className="cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
             <Rich spans={block.text} />
           </summary>
@@ -266,7 +285,11 @@ export function Rich({ spans }: { spans: RichSpan[] }) {
         </a>
       )
     }
-    return <span key={i}>{node}</span>
+    return (
+      <span key={i} className={colorClass(s.color)}>
+        {node}
+      </span>
+    )
   })
 }
 
