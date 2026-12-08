@@ -403,13 +403,40 @@ describe("Task window", () => {
       ...demo,
       loadTaskContent: async id => ({
         ...(await demo.loadTaskContent(id))!,
-        body: [{ kind: "unsupported", type: "image" }],
+        body: [{ kind: "unsupported", type: "video" }],
         bodyTruncated: true,
       }),
     }
     renderWithData(<TaskWindow taskId="g1" />, source)
-    expect(await screen.findByText(/An image isn't shown here/)).toBeInTheDocument()
+    expect(await screen.findByText(/A video isn't shown here: open the page in Notion/)).toBeInTheDocument()
     expect(screen.getByText(/This page is longer than the dashboard reads/)).toBeInTheDocument()
+  })
+
+  it("draws a level-4 heading, and images, embeds and sub-pages as lines that link to Notion", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadTaskContent: async id => ({
+        ...(await demo.loadTaskContent(id))!,
+        body: [
+          { kind: "heading", level: 4, text: [{ text: "Fine print" }], children: [] },
+          { kind: "inNotion", what: "image", href: "https://app.notion.com/p/g1#b1" },
+          { kind: "inNotion", what: "sub-page", href: "https://app.notion.com/p/s1", title: "Seed list" },
+          { kind: "inNotion", what: "embed" },
+        ],
+      }),
+    }
+    renderWithData(<TaskWindow taskId="g1" />, source)
+    expect(await screen.findByRole("heading", { level: 6, name: "Fine print" })).toBeInTheDocument()
+    const image = screen.getByRole("link", { name: "Image: open in Notion" })
+    expect(image).toHaveAttribute("href", "https://app.notion.com/p/g1#b1")
+    expect(image).toHaveAttribute("target", "_blank")
+    expect(screen.getByRole("link", { name: "Sub-page “Seed list”: open in Notion" })).toHaveAttribute(
+      "href",
+      "https://app.notion.com/p/s1",
+    )
+    // Without a link (the demo has no Notion pages), the line still says what is there.
+    expect(screen.getByText("Embed: shown in Notion only")).toBeInTheDocument()
   })
 
   it("says part of the body couldn't be read when a read failed, not that the page is too long", async () => {

@@ -321,7 +321,8 @@ describe("task content", () => {
         { id: "5", type: "paragraph", paragraph: { rich_text: [] } },
         { id: "6", type: "code", code: { rich_text: text("npm test"), language: "shell" } },
         { id: "7", type: "divider", divider: {} },
-        { id: "8", type: "image", image: {} },
+        { id: "8", type: "video", video: {} },
+        { id: "9", type: "heading_4", heading_4: { rich_text: text("Fine print") } },
       ]),
     ).toEqual([
       { kind: "paragraph", text: [{ text: "Water at dawn." }], children: [] },
@@ -330,7 +331,47 @@ describe("task content", () => {
       { kind: "numbered", text: [{ text: "First" }], children: [] },
       { kind: "code", code: "npm test", language: "shell" },
       { kind: "divider" },
-      { kind: "unsupported", type: "image" },
+      { kind: "unsupported", type: "video" },
+      { kind: "heading", level: 4, text: [{ text: "Fine print" }], children: [] },
+    ])
+  })
+
+  it("turns images, embeds and sub-pages into lines that link to them in Notion", () => {
+    const blocks: BlockLike[] = [
+      { id: ID(5), type: "image", image: { type: "file", file: { url: "https://files.example/x.png" } } },
+      { id: ID(6), type: "embed", embed: { url: "https://maps.example/plot" } },
+      { id: ID(7), type: "child_page", child_page: { title: "Seed list" } },
+    ]
+    expect(mapBlocks(blocks, new Map(), compactId(ID(1)))).toEqual([
+      { kind: "inNotion", what: "image", href: `https://app.notion.com/p/${compactId(ID(1))}#${compactId(ID(5))}` },
+      { kind: "inNotion", what: "embed", href: `https://app.notion.com/p/${compactId(ID(1))}#${compactId(ID(6))}` },
+      { kind: "inNotion", what: "sub-page", href: `https://app.notion.com/p/${compactId(ID(7))}`, title: "Seed list" },
+    ])
+    // Without the page's ID, an image or embed has nowhere to link to; a sub-page is its own page.
+    expect(mapBlocks(blocks).map(b => (b.kind === "inNotion" ? b.href : null))).toEqual([
+      undefined,
+      undefined,
+      `https://app.notion.com/p/${compactId(ID(7))}`,
+    ])
+  })
+
+  it("reads the children of a toggleable level-4 heading", () => {
+    const heading: BlockLike = {
+      id: "h",
+      type: "heading_4",
+      has_children: true,
+      heading_4: { rich_text: text("More"), is_toggleable: true },
+    }
+    expect(
+      mapBlocks([heading], new Map([["h", [{ id: "p", type: "paragraph", paragraph: { rich_text: text("In") } }]]])),
+    ).toEqual([
+      {
+        kind: "heading",
+        level: 4,
+        text: [{ text: "More" }],
+        children: [{ kind: "paragraph", text: [{ text: "In" }], children: [] }],
+        toggleable: true,
+      },
     ])
   })
 

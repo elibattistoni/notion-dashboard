@@ -2,7 +2,16 @@ import "server-only"
 import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
 import { checklistOf, spanText } from "@/lib/data/tasks"
-import type { BodyBlock, Comment, RichSpan, TaskComments, TaskContent, TextBlockKind } from "@/lib/data/types"
+import { notionPageUrl } from "@/lib/data/links"
+import type {
+  BodyBlock,
+  Comment,
+  InNotionKind,
+  RichSpan,
+  TaskComments,
+  TaskContent,
+  TextBlockKind,
+} from "@/lib/data/types"
 import { readWithNotion } from "./client"
 import { paceBlockRead, type Pacer } from "./pacing"
 import { withReadSignal } from "./read-signal"
@@ -61,7 +70,20 @@ const TEXT_KINDS: Record<string, TextBlockKind> = {
   numbered_list_item: "numbered",
   toggle: "toggle",
 }
-const HEADINGS: Record<string, 1 | 2 | 3> = { heading_1: 1, heading_2: 2, heading_3: 3 }
+const HEADINGS: Record<string, 1 | 2 | 3 | 4> = { heading_1: 1, heading_2: 2, heading_3: 3, heading_4: 4 }
+
+/** Blocks drawn as one line that links to them in Notion (no image proxy, no embedded frames). */
+const IN_NOTION: Record<string, InNotionKind> = { image: "image", embed: "embed", child_page: "sub-page" }
+
+/**
+ * Where an "open in Notion" line points: a sub-page is a page of its own (its block ID is its page ID);
+ * an image or embed is a block in its page, reached with the block's ID as the URL's fragment.
+ * Undefined without the page's ID.
+ */
+function inNotionHref(block: BlockLike, pageId: string | undefined): string | undefined {
+  if (block.type === "child_page") return notionPageUrl(block.id)
+  return pageId ? `${notionPageUrl(pageId)}#${compactId(block.id)}` : undefined
+}
 
 /** Blocks whose nested blocks the body shows, so their children are read. */
 export function readsChildren(block: BlockLike): boolean {
@@ -101,9 +123,14 @@ export function mapRichText(items: RichTextLike[] | undefined): RichSpan[] {
 
 /**
  * The page body from its blocks; `children` holds the nested blocks read for a block id (see
- * readsChildren). Empty paragraphs are left out, as Notion's blank lines carry nothing.
+ * readsChildren). Empty paragraphs are left out, as Notion's blank lines carry nothing. `pageId`
+ * (the page the blocks belong to) lets an image or embed link to its place in Notion.
  */
-export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]> = new Map()): BodyBlock[] {
+export function mapBlocks(
+  blocks: BlockLike[],
+  children: Map<string, BlockLike[]> = new Map(),
+  pageId?: string,
+): BodyBlock[] {
   return blocks.flatMap((block): BodyBlock[] => {
     const value = (block[block.type] ?? {}) as {
       rich_text?: RichTextLike[]
@@ -112,8 +139,9 @@ export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]
       has_column_header?: boolean
       has_row_header?: boolean
       is_toggleable?: boolean
+      title?: string
     }
-    const nested = () => mapBlocks(children.get(block.id) ?? [], children)
+    const nested = () => mapBlocks(children.get(block.id) ?? [], children, pageId)
     const text = mapRichText(value.rich_text)
     if (block.type in TEXT_KINDS) {
       const kids = nested()
@@ -123,6 +151,13 @@ export function mapBlocks(blocks: BlockLike[], children: Map<string, BlockLike[]
     if (block.type in HEADINGS) {
       const heading: BodyBlock = { kind: "heading", level: HEADINGS[block.type], text, children: nested() }
       return [value.is_toggleable ? { ...heading, toggleable: true } : heading]
+    }
+    if (block.type in IN_NOTION) {
+      const line: BodyBlock = { kind: "inNotion", what: IN_NOTION[block.type] }
+      const href = inNotionHref(block, pageId)
+      if (href) line.href = href
+      if (block.type === "child_page" && value.title) line.title = value.title
+      return [line]
     }
     switch (block.type) {
       case "to_do":
@@ -296,7 +331,7 @@ export async function loadTaskContent(pageId: string, signal?: AbortSignal): Pro
   } finally {
     clearTimeout(timer)
   }
-  const body = mapBlocks(top, nested.children)
+  const body = mapBlocks(top, nested.children, pageId)
   return {
     body,
     checklist: checklistOf(body),
