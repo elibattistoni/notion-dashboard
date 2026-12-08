@@ -4,15 +4,17 @@ import { toLocalISO } from "@/lib/data/format"
 import { LAST_EDITED_SLACK_MS } from "@/lib/data/polling"
 import { checklistOf, spanText } from "@/lib/data/tasks"
 import { notionPageUrl } from "@/lib/data/links"
-import type {
-  BodyBlock,
-  Comment,
-  DocContent,
-  InNotionKind,
-  RichSpan,
-  TaskComments,
-  TaskContent,
-  TextBlockKind,
+import {
+  NOTION_HUES,
+  type BodyBlock,
+  type Comment,
+  type DocContent,
+  type InNotionKind,
+  type RichSpan,
+  type TaskComments,
+  type TaskContent,
+  type TextBlockKind,
+  type NotionColor,
 } from "@/lib/data/types"
 import { readWithNotion } from "./client"
 import { paceBlockRead, type Pacer } from "./pacing"
@@ -71,7 +73,9 @@ export const DOC_LIMITS: ReadLimits = { maxPages: 10, maxChildLists: 60, nestedB
 export interface RichTextLike {
   plain_text: string
   href?: string | null
-  annotations?: Partial<Record<"bold" | "italic" | "strikethrough" | "underline" | "code", boolean>>
+  annotations?: Partial<Record<"bold" | "italic" | "strikethrough" | "underline" | "code", boolean>> & {
+    color?: string
+  }
 }
 
 /** The parts of a block this module reads. */
@@ -133,6 +137,13 @@ export function safeHref(href: string | null | undefined): string | undefined {
   }
 }
 
+const COLORS: ReadonlySet<string> = new Set(NOTION_HUES.flatMap(hue => [hue, `${hue}_background`]))
+
+/** `value` as a colour the dashboard draws; "default" and colours added to Notion later are ignored. */
+function colorOf(value: unknown): NotionColor | undefined {
+  return typeof value === "string" && COLORS.has(value) ? (value as NotionColor) : undefined
+}
+
 export function mapRichText(items: RichTextLike[] | undefined): RichSpan[] {
   return (items ?? []).flatMap((item): RichSpan[] => {
     if (!item.plain_text) return []
@@ -143,6 +154,8 @@ export function mapRichText(items: RichTextLike[] | undefined): RichSpan[] {
     if (a.strikethrough) span.strikethrough = true
     if (a.underline) span.underline = true
     if (a.code) span.code = true
+    const color = colorOf(a.color)
+    if (color) span.color = color
     const href = safeHref(item.href)
     if (href) span.href = href
     return [span]
@@ -168,16 +181,20 @@ export function mapBlocks(
       has_row_header?: boolean
       is_toggleable?: boolean
       title?: string
+      color?: string
     }
     const nested = () => mapBlocks(children.get(block.id) ?? [], children, pageId)
     const text = mapRichText(value.rich_text)
+    const color = colorOf(value.color)
+    const colored = color ? { color } : {}
     if (block.type in TEXT_KINDS) {
       const kids = nested()
       if (text.length === 0 && kids.length === 0) return []
-      return [{ kind: TEXT_KINDS[block.type], text, children: kids }]
+      return [{ kind: TEXT_KINDS[block.type], text, children: kids, ...colored }]
     }
     if (block.type in HEADINGS) {
-      const heading: BodyBlock = { kind: "heading", level: HEADINGS[block.type], text, children: nested() }
+      const level = HEADINGS[block.type]
+      const heading: BodyBlock = { kind: "heading", level, text, children: nested(), ...colored }
       return [value.is_toggleable ? { ...heading, toggleable: true } : heading]
     }
     if (block.type in IN_NOTION) {
@@ -189,7 +206,7 @@ export function mapBlocks(
     }
     switch (block.type) {
       case "to_do":
-        return [{ kind: "todo", text, checked: value.checked === true, children: nested() }]
+        return [{ kind: "todo", text, checked: value.checked === true, children: nested(), ...colored }]
       case "code":
         return [{ kind: "code", code: spanText(text), language: value.language || null }]
       case "divider":

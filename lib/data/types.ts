@@ -79,6 +79,12 @@ export interface Task {
   lastEdited: string
 }
 
+/** Notion's text colours; each also exists as a highlight, "<name>_background". */
+export const NOTION_HUES = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const
+
+/** A text colour or a highlight. Notion's "default" is no colour, so it is left out. */
+export type NotionColor = (typeof NOTION_HUES)[number] | `${(typeof NOTION_HUES)[number]}_background`
+
 /** A run of text with one set of marks, as Notion splits rich text. */
 export interface RichSpan {
   text: string
@@ -87,6 +93,7 @@ export interface RichSpan {
   strikethrough?: true
   underline?: true
   code?: true
+  color?: NotionColor
   /** Only http(s) and mailto links; any other scheme is dropped and the text stays plain. */
   href?: string
 }
@@ -99,10 +106,17 @@ export type TextBlockKind = "paragraph" | "quote" | "callout" | "bulleted" | "nu
  * depth and request budget (see lib/notion/content.ts); what is past it sets bodyTruncated.
  */
 export type BodyBlock =
-  | { kind: TextBlockKind; text: RichSpan[]; children: BodyBlock[] }
+  | { kind: TextBlockKind; text: RichSpan[]; children: BodyBlock[]; color?: NotionColor }
   /** toggleable: a Notion toggle heading, folded with its children under it. */
-  | { kind: "heading"; level: 1 | 2 | 3 | 4; text: RichSpan[]; children: BodyBlock[]; toggleable?: true }
-  | { kind: "todo"; text: RichSpan[]; checked: boolean; children: BodyBlock[] }
+  | {
+      kind: "heading"
+      level: 1 | 2 | 3 | 4
+      text: RichSpan[]
+      children: BodyBlock[]
+      toggleable?: true
+      color?: NotionColor
+    }
+  | { kind: "todo"; text: RichSpan[]; checked: boolean; children: BodyBlock[]; color?: NotionColor }
   | { kind: "code"; code: string; language: string | null }
   | { kind: "table"; columnHeader: boolean; rowHeader: boolean; rows: RichSpan[][][] }
   | { kind: "divider" }
