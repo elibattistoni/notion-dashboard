@@ -87,7 +87,8 @@ blocked_styles() { # <html file> <nonce>
   done < <(tr '\n\r\t' '   ' <"$file" | { grep -oE "$TAG_RE" || true; })
 }
 
-# Own Host: page with all headers, and every script but the theme script carries this response's nonce.
+# Own Host: page with all headers, and every script but the two head scripts (theme, sidebar width)
+# carries this response's nonce. Those two are allowed by their hashes (lib/security.ts).
 status=$(curl -s -D "$TMP/own.h" -o "$TMP/own.html" -w "%{http_code}" "$BASE/")
 check "own Host, page: status 200 (got $status)" test "$status" = 200
 csp=$(header content-security-policy "$TMP/own.h")
@@ -99,9 +100,30 @@ check "production CSP has no 'unsafe-inline'" lacks "$csp" "'unsafe-inline'"
 check "X-Content-Type-Options: nosniff" test "$(header x-content-type-options "$TMP/own.h")" = "nosniff"
 check "Referrer-Policy: no-referrer" test "$(header referrer-policy "$TMP/own.h")" = "no-referrer"
 scripts=$(script_tags "$TMP/own.html" | wc -l | tr -d ' ')
-with_nonce=$(script_tags "$TMP/own.html" | grep -cF "nonce=\"$nonce\"" || true)
-check "$with_nonce of $scripts scripts carry the nonce (the other one is the theme script, allowed by hash)" \
-  test "$scripts" -gt 1 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 1))"
+# " nonce=": the whole attribute name, so data-nonce="…" doesn't count (React writes one space between attributes).
+with_nonce=$(script_tags "$TMP/own.html" | grep -cF " nonce=\"$nonce\"" || true)
+check "$with_nonce of $scripts scripts carry the nonce (the other two are the head scripts, allowed by hash)" \
+  test "$scripts" -gt 2 -a -n "$nonce" -a "$with_nonce" = "$((scripts - 2))"
+# The count alone would pass if a head script gained the nonce while another script lost it: every
+# script without this response's nonce must be inline, and its exact text must hash to a source in
+# script-src. Prints the scripts that fail; empty output means none.
+unhashed_scripts() { # <html file> <nonce> <csp>
+  HTML_FILE=$1 NONCE=$2 CSP=$3 node -e '
+    const { createHash } = require("node:crypto")
+    const html = require("node:fs").readFileSync(process.env.HTML_FILE, "utf8")
+    const scriptSrc = (process.env.CSP.split("; ").find(d => d.startsWith("script-src ")) ?? "").split(" ")
+    for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (attrs.includes(` nonce="${process.env.NONCE}"`)) continue // whole name: not data-nonce
+      const hash = `'\''sha256-${createHash("sha256").update(body).digest("base64")}'\''`
+      if (/\ssrc\s*=/i.test(attrs) || !scriptSrc.includes(hash)) console.log(`<script${attrs}>${body.slice(0, 80)}`)
+    }'
+}
+unhashed=$(unhashed_scripts "$TMP/own.html" "$nonce" "$csp")
+if [ -z "$unhashed" ]; then
+  pass "every script without the nonce is inline and allowed by its hash in script-src"
+else
+  fail "scripts without the nonce that no hash in script-src allows: $(head -c 200 <<<"$unhashed")"
+fi
 
 status=$(curl -s -D "$TMP/404.h" -o "$TMP/404.html" -w "%{http_code}" "$BASE/no-such-page")
 check "own Host, missing page: status 404 (got $status)" test "$status" = 404

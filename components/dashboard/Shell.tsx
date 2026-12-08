@@ -9,22 +9,32 @@ import { useEffect, useState } from "react"
 import { relativeTime, timeOrDateTime } from "@/lib/data/format"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
 import { WORDMARK } from "@/components/typography"
-import { APP_FRAME_ID } from "@/lib/dom"
+import { APP_FRAME_ID, SIDEBAR_ID } from "@/lib/dom"
 import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
 import { ThemeToggle } from "../ThemeToggle"
 import { useData } from "./DataProvider"
 import { Modal } from "./Modal"
+import { SidebarResizer } from "./SidebarResizer"
 import { Skeleton, SkeletonRows } from "./Skeleton"
 import { DocWindow } from "./DocWindow"
 import { useOpenDocId, useOpenTaskId } from "./TaskLink"
 import { TaskWindow } from "./TaskWindow"
 
+/**
+ * The sidebar's frame, the same in the app and its loading placeholder. On wide screens its width is
+ * --sidebar-width (lib/sidebar.ts): set before the first paint, so the placeholder already has it.
+ * Sticky also makes it the positioning parent of the resize handle on its right edge.
+ */
+const SIDEBAR_FRAME =
+  "shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-(--sidebar-width) md:border-r md:border-b-0"
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div id={APP_FRAME_ID} className="flex min-h-screen flex-col md:flex-row">
-        <aside className="shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0">
+        <aside id={SIDEBAR_ID} className={SIDEBAR_FRAME}>
           <Sidebar />
+          <SidebarResizer />
         </aside>
         <div className="min-w-0 flex-1">
           <div className="flex justify-end px-6 pt-4 md:px-10">
@@ -48,7 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 export function ShellPlaceholder() {
   return (
     <div className="flex min-h-screen flex-col md:flex-row" aria-busy="true">
-      <aside className="shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-b-0">
+      <aside className={SIDEBAR_FRAME}>
         <div className="flex flex-col gap-6 p-3">
           <p className={`px-2.5 pt-1 ${WORDMARK}`}>Scorcio</p>
           <div aria-hidden className="space-y-2 px-2.5">
