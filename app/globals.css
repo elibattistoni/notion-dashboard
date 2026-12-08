@@ -80,6 +80,26 @@
 
   /* Tree connectors (below) */
   --tree-line: #d2d2ce;
+
+  /* Notion text colours and highlights in page bodies (below) */
+  --nc-gray: #5a5a57;
+  --nc-gray-bg: #ebebe8;
+  --nc-brown: #7a4a2e;
+  --nc-brown-bg: #f4e8e0;
+  --nc-orange: #8f4400;
+  --nc-orange-bg: #fde8d4;
+  --nc-yellow: #6e5200;
+  --nc-yellow-bg: #fbefb8;
+  --nc-green: #1f6137;
+  --nc-green-bg: #ddf1e0;
+  --nc-blue: #1f559e;
+  --nc-blue-bg: #deebfb;
+  --nc-purple: #68399e;
+  --nc-purple-bg: #eee4fa;
+  --nc-pink: #9c2765;
+  --nc-pink-bg: #fae2ee;
+  --nc-red: #a52a27;
+  --nc-red-bg: #fbe3e1;
 }
 :root.dark {
   /* Surfaces: graphite */
@@ -137,6 +157,25 @@
   --demo-bg: #3a2c10;
 
   --tree-line: #404040;
+
+  --nc-gray: #b4b4b0;
+  --nc-gray-bg: #2f2f2e;
+  --nc-brown: #d3a78c;
+  --nc-brown-bg: #35271f;
+  --nc-orange: #f0a860;
+  --nc-orange-bg: #3a2612;
+  --nc-yellow: #e0c25c;
+  --nc-yellow-bg: #332b0c;
+  --nc-green: #7fca97;
+  --nc-green-bg: #172e1f;
+  --nc-blue: #8ab8f4;
+  --nc-blue-bg: #17283f;
+  --nc-purple: #c3a6ef;
+  --nc-purple-bg: #2b2140;
+  --nc-pink: #ee9cc6;
+  --nc-pink-bg: #3a1d2d;
+  --nc-red: #f49a94;
+  --nc-red-bg: #3b1f1e;
 }
 
 @theme inline {
@@ -152,6 +191,77 @@
   --color-hover: var(--hover);
   --color-link: var(--link);
   --color-muted: var(--muted);
+}
+
+/* Notion's text colours and highlights (components/dashboard/PageBody.tsx). Plain rules outside any
+   @layer, so they win over the utility classes of the same element (a callout's grey background, a
+   quote's text colour). Every text colour, the link colour and the grey of secondary text reach 4.5:1
+   on every highlight (__tests__/notion-colors.test.ts). */
+.nc-gray {
+  color: var(--nc-gray);
+}
+.nc-gray-bg {
+  --nc-fill: var(--nc-gray-bg);
+}
+.nc-brown {
+  color: var(--nc-brown);
+}
+.nc-brown-bg {
+  --nc-fill: var(--nc-brown-bg);
+}
+.nc-orange {
+  color: var(--nc-orange);
+}
+.nc-orange-bg {
+  --nc-fill: var(--nc-orange-bg);
+}
+.nc-yellow {
+  color: var(--nc-yellow);
+}
+.nc-yellow-bg {
+  --nc-fill: var(--nc-yellow-bg);
+}
+.nc-green {
+  color: var(--nc-green);
+}
+.nc-green-bg {
+  --nc-fill: var(--nc-green-bg);
+}
+.nc-blue {
+  color: var(--nc-blue);
+}
+.nc-blue-bg {
+  --nc-fill: var(--nc-blue-bg);
+}
+.nc-purple {
+  color: var(--nc-purple);
+}
+.nc-purple-bg {
+  --nc-fill: var(--nc-purple-bg);
+}
+.nc-pink {
+  color: var(--nc-pink);
+}
+.nc-pink-bg {
+  --nc-fill: var(--nc-pink-bg);
+}
+.nc-red {
+  color: var(--nc-red);
+}
+.nc-red-bg {
+  --nc-fill: var(--nc-red-bg);
+}
+.nc-highlight {
+  background-color: var(--nc-fill);
+  border-radius: 3px;
+}
+/* A little room around a highlighted block, without moving its text. */
+.nc-block.nc-highlight {
+  box-shadow: 0 0 0 3px var(--nc-fill);
+}
+/* Inline code's own grey would hide the highlight under it. */
+.nc-highlight :not(pre) > code {
+  background-color: transparent;
 }
 
 /* Tree connectors for grouped lists (status group → tasks → subtasks):
