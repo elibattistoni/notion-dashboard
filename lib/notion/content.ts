@@ -310,7 +310,7 @@ export interface ParentLike {
   parent?: { type: string; data_source_id?: string }
   /** A page in the trash keeps its parent, and the API still serves it by ID. */
   in_trash?: boolean
-  /** The older name of in_trash, still sent alongside it. */
+  /** The older name of in_trash (deprecated): checked as a fallback. */
   archived?: boolean
 }
 

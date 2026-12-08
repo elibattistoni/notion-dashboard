@@ -121,7 +121,7 @@ function DocBody({ content, slowFirstLoad }: { content: DocContentResult; slowFi
         {/* A doc with many tables needs up to about 40 requests the first time (DOC_LIMITS). */}
         {slowFirstLoad && (
           <p className="mb-3 text-xs text-muted">
-            Reading the doc from Notion: the first time, a long doc can take up to 30 s.
+            Reading the doc from Notion: the first read of a long doc can take a while.
           </p>
         )}
         <Skeleton className="h-4 w-full" />
