@@ -39,6 +39,11 @@ struct OwnServer(Mutex<Option<Arc<server::Server>>>);
 #[derive(Default)]
 struct PendingPage(Mutex<Option<Url>>);
 
+/// The page the start sent the window to, until the dashboard has loaded: a ⌘R or a retry in
+/// between shows this page again instead of Home.
+#[derive(Default)]
+struct StartupPage(Mutex<Option<Url>>);
+
 /// True while a worker reuses or starts the server: one at a time.
 #[derive(Default)]
 struct Connecting(AtomicBool);
@@ -88,6 +93,7 @@ fn main() {
     let mut builder = tauri::Builder::default()
         .manage(OwnServer::default())
         .manage(PendingPage(Mutex::new(first_page)))
+        .manage(StartupPage::default())
         .manage(Connecting::default());
     if let Some(instance) = instance {
         builder = builder.manage(instance);
@@ -133,8 +139,10 @@ fn main() {
                     NewWindowResponse::Deny
                 })
                 .on_page_load(|window, payload| {
-                    // A page asked for while the window wasn't on the dashboard yet.
                     if payload.event() == PageLoadEvent::Finished && links::is_dashboard(payload.url()) {
+                        // The start is over; then a page asked for while the window wasn't on the
+                        // dashboard yet.
+                        window.state::<StartupPage>().0.lock().unwrap().take();
                         show_pending(&window);
                     }
                 })
@@ -221,8 +229,16 @@ fn connect(app: AppHandle, window: WebviewWindow) {
         app.state::<Connecting>().0.store(false, Ordering::SeqCst);
         match result {
             Ok(()) => {
-                let page = app.state::<PendingPage>().0.lock().unwrap().take();
-                let _ = window.navigate(page.unwrap_or_else(links::home));
+                // A page asked for meanwhile, else the one an earlier start didn't get to load.
+                let pending = app.state::<PendingPage>().0.lock().unwrap().take();
+                let startup = app.state::<StartupPage>();
+                let page = {
+                    let mut startup = startup.0.lock().unwrap();
+                    let page = pending.or_else(|| startup.take()).unwrap_or_else(links::home);
+                    *startup = Some(page.clone());
+                    page
+                };
+                let _ = window.navigate(page);
             }
             Err(message) => show_status(&window, &message),
         }
@@ -286,19 +302,26 @@ fn show_status(window: &WebviewWindow, message: &str) {
     let _ = window.set_title("Scorcio");
 }
 
-/// ⌘R: reloads the dashboard, or on the error page tries the server again. While the app is still
-/// starting (its own page without a message, or a navigation not yet applied) it does nothing, so
-/// a second attempt can't replace the page the first one is about to show.
+/// ⌘R: on the error page, tries the server again (keeping the page asked for); while the start's
+/// dashboard page hasn't loaded yet, loads that page again (WebKit may already report its URL
+/// while still showing the starting page); on the dashboard, reloads it. On the plain starting
+/// page it does nothing, so a second attempt can't replace the page the first one will show.
 fn reload(app: &AppHandle, window: &WebviewWindow) {
     let Ok(url) = window.url() else { return };
-    if links::is_dashboard(&url) {
+    let connecting = app.state::<Connecting>().0.load(Ordering::SeqCst);
+    if links::is_app_page(&url) && url.fragment().is_some_and(|message| !message.is_empty()) {
+        if !connecting {
+            let url = Url::parse("tauri://localhost/index.html").expect("valid app page URL");
+            let _ = window.navigate(url);
+            connect(app.clone(), window.clone());
+        }
+        return;
+    }
+    let startup = app.state::<StartupPage>().0.lock().unwrap().clone();
+    if let Some(page) = startup {
+        let _ = window.navigate(page);
+    } else if links::is_dashboard(&url) {
         let _ = window.reload();
-    } else if url.fragment().is_some_and(|message| !message.is_empty())
-        && !app.state::<Connecting>().0.load(Ordering::SeqCst)
-    {
-        let url = Url::parse("tauri://localhost/index.html").expect("valid app page URL");
-        let _ = window.navigate(url);
-        connect(app.clone(), window.clone());
     }
 }
 
