@@ -177,10 +177,47 @@ describe("buildProjectGraph: columns", () => {
     expect(graph.edges[0].crossLane).toBe(true)
   })
 
-  it("ignores milestones and unknown ids in Blocked by", () => {
-    const { graph, at } = place([task({ id: "m", type: "milestone" }), task({ id: "t", blockedBy: ["m", "missing"] })])
-    expect(at.t.column).toBe(0)
-    expect(graph.edges).toEqual([])
+  it("draws no arrow for a milestone in Blocked by, but keeps a task waiting on an open one out of Ready now", () => {
+    const { graph, at } = place([
+      task({ id: "m", type: "milestone", name: "M" }),
+      task({ id: "done-m", type: "milestone", status: "done" }),
+      task({ id: "t", blockedBy: ["m", "missing"] }),
+      task({ id: "u", blockedBy: ["done-m"] }),
+      task({ id: "v", blockedBy: ["t"] }),
+    ])
+    expect(at.t.column).toBe(1)
+    expect(at.u.column).toBe(0)
+    expect(at.v.column).toBe(2)
+    expect(graph.cards.find(c => c.task.id === "t")?.milestoneBlockers.map(m => m.name)).toEqual(["M"])
+    expect(graph.edges.map(e => `${e.from}>${e.to}`)).toEqual(["t>v"])
+  })
+
+  it("says there are links when the only blocker is a milestone or a Blocked by list is partial", () => {
+    expect(place([task({ id: "m", type: "milestone" }), task({ id: "t", blockedBy: ["m"] })]).graph.hasLinks).toBe(true)
+    expect(place([task({ id: "t", blockedByTruncated: true })]).graph.hasLinks).toBe(true)
+    expect(place([task({ id: "t", blockedBy: ["missing"] })]).graph.hasLinks).toBe(false)
+  })
+
+  it("keeps a loop with nothing before it out of Ready now", () => {
+    const { at } = place([
+      task({ id: "a", blockedBy: ["b"] }),
+      task({ id: "b", blockedBy: ["a"] }),
+      task({ id: "self", blockedBy: ["self"] }),
+    ])
+    expect([at.a.column, at.b.column, at.self.column]).toEqual([1, 1, 1])
+  })
+
+  it("stays fast when many tasks wait on one blocker", () => {
+    const n = 10000
+    const tasks = [
+      task({ id: "root" }),
+      ...Array.from({ length: n }, (_, i) => task({ id: `t${i}`, blockedBy: ["root"] })),
+    ]
+    const started = performance.now()
+    const { graph } = place(tasks)
+    expect(graph.columns).toBe(2)
+    expect(graph.lanes[0].rows).toBe(n)
+    expect(performance.now() - started).toBeLessThan(1000)
   })
 
   it("puts tasks that wait on each other in one column, reports the loop and doesn't hang", () => {
@@ -246,6 +283,35 @@ describe("graph geometry", () => {
     })
     expect(geo.cards.get("c")?.x).toBe(GRAPH.sidePadding + 2 * step)
     expect(geo.height).toBe(GRAPH.headerHeight + laneHeight + 2 * GRAPH.lanePadding + GRAPH.cardHeight)
+  })
+
+  it("gives a lane whose header shows chips room for them", () => {
+    const { graph } = place([
+      task({ id: "m", type: "milestone", status: "done" }),
+      task({ id: "a", parentId: "m" }),
+      task({ id: "b" }),
+    ])
+    expect(graph.lanes.map(l => l.badges)).toEqual([1, 0])
+    const geo = graphGeometry(graph)
+    expect(geo.lanes[0].height).toBe(GRAPH.laneHeightWithBadges)
+    expect(geo.lanes[1].height).toBe(2 * GRAPH.lanePadding + GRAPH.cardHeight)
+  })
+
+  it("routes an arrow that skips a column above the cards in between", () => {
+    // A → B → C and A → C, all in the first row: A → C must not run through B.
+    const { graph } = place([
+      task({ id: "a" }),
+      task({ id: "b", blockedBy: ["a"] }),
+      task({ id: "c", blockedBy: ["a", "b"] }),
+    ])
+    const geo = graphGeometry(graph)
+    const [a, b, c] = ["a", "b", "c"].map(id => geo.cards.get(id)!)
+    const direct = edgePath(a, c)
+    const above = a.y - GRAPH.rowGap / 2
+    expect(above).toBeLessThan(b.y)
+    expect(direct).toContain(`L ${c.x - GRAPH.columnGap / 2} ${above}`)
+    expect(direct).not.toBe(edgePath(a, b))
+    expect(edgePath(a, b)).not.toContain(" L ")
   })
 
   it("draws forward arrows through the gap and loop arrows round the cards", () => {

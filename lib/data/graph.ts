@@ -6,12 +6,13 @@
 //   tasks of other projects only when they block one (lane "Other projects").
 // - Lanes: the nearest milestone above the task (Parent task, walked up). A task without one goes in
 //   the lane of a milestone with its release (byRelease), else in "No milestone".
-// - Columns: 0 ("Ready now") when no open card blocks the task, else 1 + the highest column among
-//   its open blockers. Tasks that wait on each other (a loop) share a column and are reported, so a
-//   loop never hangs the layout. A blocker in another project counts as column 0: its own chain is
-//   not followed.
-// - Milestones in Blocked by are not cards: the lane header counts a milestone's own open blockers,
-//   and a task waiting on a milestone keeps its Blocked chip without an arrow.
+// - Columns: 0 ("Ready now") when nothing open blocks the task, else 1 + the highest column among
+//   its open blockers. Tasks that wait on each other (a loop) share a column, at least 1, and are
+//   reported, so a loop never hangs the layout. A blocker in another project counts as column 0: its
+//   own chain is not followed.
+// - Milestones in Blocked by are not cards and draw no arrow: the lane header counts a milestone's
+//   own open blockers, and a task waiting on an open milestone goes in column 1 at least, so "Ready
+//   now" only holds tasks that wait on nothing open (a partial Blocked by list still shows Blocked?).
 
 import { isOpen, openBlockers } from "./tasks"
 import { PRIORITIES, RELEASES, type Task } from "./types"
@@ -33,6 +34,8 @@ export interface GraphLane {
   subtasks: { closed: number; total: number }
   /** Open tasks the milestone itself is blocked by (its own Blocked by). */
   milestoneBlockers: number
+  /** Chips the lane header shows (closed with open sub-tasks; Blocked or Blocked?): they need height. */
+  badges: number
 }
 
 export interface GraphCard {
@@ -49,6 +52,8 @@ export interface GraphCard {
   external: boolean
   /** Part of a loop of tasks that wait on each other. */
   inLoop: boolean
+  /** Open milestones the task waits on: no card and no arrow, so named in the card's description. */
+  milestoneBlockers: Task[]
 }
 
 export interface GraphEdge {
@@ -77,7 +82,10 @@ export interface ProjectGraph {
   closedBlockerCount: number
   /** Groups of tasks that wait on each other, each sorted by name. */
   loops: Task[][]
-  /** At least one Blocked by link between cards, closed blockers included. */
+  /**
+   * Some open task has a known blocker (a card, closed ones included, or an open milestone) or a
+   * partial Blocked by list. False: every task is ready now, as far as Notion says.
+   */
   hasLinks: boolean
 }
 
@@ -125,12 +133,23 @@ export function buildProjectGraph(
     return matches[0] ?? null
   }
 
+  const laneCache = new Map<string, { lane: string; byRelease: boolean }>()
   function laneOf(task: Task): { lane: string; byRelease: boolean } {
-    if (task.projectId !== projectId) return { lane: OTHER_PROJECTS, byRelease: false }
-    const parent = parentMilestone(task)
-    if (parent) return { lane: parent.id, byRelease: false }
-    const release = releaseMilestone(task)
-    return release ? { lane: release.id, byRelease: true } : { lane: NO_MILESTONE, byRelease: false }
+    let lane = laneCache.get(task.id)
+    if (!lane) {
+      const parent = task.projectId === projectId ? parentMilestone(task) : null
+      const release = task.projectId === projectId && !parent ? releaseMilestone(task) : null
+      lane =
+        task.projectId !== projectId
+          ? { lane: OTHER_PROJECTS, byRelease: false }
+          : parent
+            ? { lane: parent.id, byRelease: false }
+            : release
+              ? { lane: release.id, byRelease: true }
+              : { lane: NO_MILESTONE, byRelease: false }
+      laneCache.set(task.id, lane)
+    }
+    return lane
   }
 
   const isCard = (t: Task) => t.type !== "milestone"
@@ -138,13 +157,17 @@ export function buildProjectGraph(
 
   // Blockers of the open cards: open ones of other projects become cards too; closed ones go in Done.
   const blockersOf = new Map<string, Task[]>()
+  const milestonesOf = new Map<string, Task[]>()
   const externalOpen = new Map<string, Task>()
   const closedBlockers = new Map<string, Task>()
   for (const t of openOwn) {
-    const blockers = [...new Set(t.blockedBy)]
-      .map(id => byId.get(id))
-      .filter((b): b is Task => b !== undefined && isCard(b))
+    const known = [...new Set(t.blockedBy)].map(id => byId.get(id)).filter(b => b !== undefined)
+    const blockers = known.filter(isCard)
     blockersOf.set(t.id, blockers)
+    milestonesOf.set(
+      t.id,
+      known.filter(b => !isCard(b) && isOpen(b)),
+    )
     for (const b of blockers) {
       if (!isOpen(b)) closedBlockers.set(b.id, b)
       else if (b.projectId !== projectId) externalOpen.set(b.id, b)
@@ -156,7 +179,10 @@ export function buildProjectGraph(
   const dependents = new Map<string, string[]>()
   for (const [id, blockers] of blockersOf) {
     for (const b of blockers) {
-      if (isOpen(b)) dependents.set(b.id, [...(dependents.get(b.id) ?? []), id])
+      if (!isOpen(b)) continue
+      const list = dependents.get(b.id)
+      if (list) list.push(id)
+      else dependents.set(b.id, [id])
     }
   }
   const groups = stronglyConnected(
@@ -165,10 +191,13 @@ export function buildProjectGraph(
   )
   const groupOf = new Map<string, number>()
   groups.forEach((g, i) => g.forEach(id => groupOf.set(id, i)))
+  const isLoop = (g: string[]) => g.length > 1 || (blockersOf.get(g[0]) ?? []).some(b => b.id === g[0])
   const column = new Map<string, number>()
   // Tarjan's algorithm lists a group after every group it reaches: reversed, blockers come first.
+  // A loop, or a task waiting on an open milestone, is not ready: column 1 at least.
   for (let i = groups.length - 1; i >= 0; i--) {
-    let col = 0
+    const waits = isLoop(groups[i]) || groups[i].some(id => (milestonesOf.get(id) ?? []).length > 0)
+    let col = waits ? 1 : 0
     for (const id of groups[i]) {
       for (const b of blockersOf.get(id) ?? []) {
         if (isOpen(b) && groupOf.get(b.id) !== i) col = Math.max(col, (column.get(b.id) ?? 0) + 1)
@@ -179,8 +208,7 @@ export function buildProjectGraph(
   const loopIds = new Set<string>()
   const loops: Task[][] = []
   for (const g of groups) {
-    const selfLoop = g.length === 1 && (blockersOf.get(g[0]) ?? []).some(b => b.id === g[0])
-    if (g.length > 1 || selfLoop) {
+    if (isLoop(g)) {
       g.forEach(id => loopIds.add(id))
       loops.push(g.map(id => byId.get(id)!).sort(byName))
     }
@@ -196,6 +224,7 @@ export function buildProjectGraph(
     closed: !isOpen(task),
     external: task.projectId !== projectId,
     inLoop: loopIds.has(task.id),
+    milestoneBlockers: milestonesOf.get(task.id) ?? [],
   }))
   const cardById = new Map(cards.map(c => [c.task.id, c]))
 
@@ -213,7 +242,9 @@ export function buildProjectGraph(
   const cells = new Map<string, GraphCard[]>()
   for (const c of cards) {
     const key = `${c.lane}|${c.column}`
-    cells.set(key, [...(cells.get(key) ?? []), c])
+    const cell = cells.get(key)
+    if (cell) cell.push(c)
+    else cells.set(key, [c])
   }
   const laneRows = new Map<string, number>()
   for (const cell of cells.values()) {
@@ -227,12 +258,17 @@ export function buildProjectGraph(
   }
   const lanes: GraphLane[] = orderedKeys.map(key => {
     const milestone = byId.get(key) ?? null
+    const subtasks = milestone ? subtasksOf(milestone) : { closed: 0, total: 0 }
+    const milestoneBlockers = milestone ? openBlockers(milestone, byId).length : 0
+    const closedWithOpen = milestone !== null && !isOpen(milestone) && subtasks.closed < subtasks.total
+    const blockedChip = milestone !== null && (milestoneBlockers > 0 || milestone.blockedByTruncated)
     return {
       key,
       milestone,
       rows: laneRows.get(key) ?? 1,
-      subtasks: milestone ? subtasksOf(milestone) : { closed: 0, total: 0 },
-      milestoneBlockers: milestone ? openBlockers(milestone, byId).length : 0,
+      subtasks,
+      milestoneBlockers,
+      badges: Number(closedWithOpen) + Number(blockedChip),
     }
   })
 
@@ -261,7 +297,8 @@ export function buildProjectGraph(
     hasDoneColumn: shownClosed.length > 0,
     closedBlockerCount: closedBlockers.size,
     loops,
-    hasLinks: allEdges.length > 0,
+    hasLinks:
+      allEdges.length > 0 || openOwn.some(t => (milestonesOf.get(t.id) ?? []).length > 0 || t.blockedByTruncated),
   }
 }
 
@@ -289,15 +326,16 @@ export function stronglyConnected(nodes: string[], next: Map<string, string[]>):
   for (const root of nodes) {
     if (index.has(root)) continue
     visit(root)
-    const work: { v: string; i: number }[] = [{ v: root, i: 0 }]
+    // Each node's links are filtered once, when it is visited (not again after every neighbour).
+    const frameOf = (v: string) => ({ v, i: 0, out: (next.get(v) ?? []).filter(w => known.has(w)) })
+    const work = [frameOf(root)]
     while (work.length > 0) {
       const frame = work[work.length - 1]
-      const out = (next.get(frame.v) ?? []).filter(w => known.has(w))
-      if (frame.i < out.length) {
-        const w = out[frame.i++]
+      if (frame.i < frame.out.length) {
+        const w = frame.out[frame.i++]
         if (!index.has(w)) {
           visit(w)
-          work.push({ v: w, i: 0 })
+          work.push(frameOf(w))
         } else if (onStack.has(w)) {
           low.set(frame.v, Math.min(low.get(frame.v)!, index.get(w)!))
         }
@@ -336,6 +374,8 @@ export const GRAPH = {
   sidePadding: 16,
   /** The row of column titles at the top. */
   headerHeight: 32,
+  /** A lane whose header shows chips: room for a two-line title, the count and two rows of chips. */
+  laneHeightWithBadges: 152,
 } as const
 
 export interface GraphGeometry {
@@ -363,7 +403,8 @@ export function graphGeometry(graph: ProjectGraph): GraphGeometry {
 
   let top = g.headerHeight
   const lanes = graph.lanes.map(lane => {
-    const height = 2 * g.lanePadding + lane.rows * g.cardHeight + (lane.rows - 1) * g.rowGap
+    const cardsHeight = 2 * g.lanePadding + lane.rows * g.cardHeight + (lane.rows - 1) * g.rowGap
+    const height = lane.badges > 0 ? Math.max(cardsHeight, g.laneHeightWithBadges) : cardsHeight
     const box = { top, height }
     top += height
     return box
@@ -388,9 +429,13 @@ export function graphGeometry(graph: ProjectGraph): GraphGeometry {
 }
 
 /**
- * An arrow's SVG path from the blocker's right edge to the waiting card's left edge. Forward: one
- * S-curve through the gap. Same column or backwards (only inside a loop): out to the right, round
- * below the blocker and in from the left.
+ * An arrow's SVG path from the blocker's right edge to the waiting card's left edge.
+ * - To the next column: one S-curve through the gap between them.
+ * - Further right: it would cross the cards of the columns in between (and hide behind them, looking
+ *   like two shorter arrows), so it rises into the gap above the higher card's row, runs along it
+ *   (every column has that gap, as rows line up across a lane) and comes down into the card.
+ * - Same column or backwards (only inside a loop): out to the right, round below the blocker and in
+ *   from the left.
  */
 export function edgePath(from: { x: number; y: number }, to: { x: number; y: number }): string {
   const g = GRAPH
@@ -398,9 +443,14 @@ export function edgePath(from: { x: number; y: number }, to: { x: number; y: num
   const sy = from.y + g.cardHeight / 2
   const ex = to.x
   const ey = to.y + g.cardHeight / 2
-  if (ex > sx) {
+  if (ex > sx && ex - sx <= g.columnGap) {
     const dx = (ex - sx) / 2
     return `M ${sx} ${sy} C ${sx + dx} ${sy} ${ex - dx} ${ey} ${ex} ${ey}`
+  }
+  if (ex > sx) {
+    const half = g.columnGap / 2
+    const above = Math.min(from.y, to.y) - g.rowGap / 2
+    return `M ${sx} ${sy} C ${sx + half / 2} ${sy} ${sx + half / 2} ${above} ${sx + half} ${above} L ${ex - half} ${above} C ${ex - half / 2} ${above} ${ex - half / 2} ${ey} ${ex} ${ey}`
   }
   const reach = g.columnGap / 2
   const below = Math.max(from.y, to.y) + g.cardHeight + g.rowGap / 2
