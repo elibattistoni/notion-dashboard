@@ -2,7 +2,7 @@
   "name": "scorcio",
   "private": true,
   "type": "module",
-  "description": "The scorcio command: starts the local dashboard server if needed and opens or focuses its Chrome app window",
+  "description": "The scorcio command: opens the Scorcio desktop app or brings it to the front, on a project, task or doc",
   "engines": {
     "node": ">=22.18.0"
   },
