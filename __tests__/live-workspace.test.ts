@@ -165,7 +165,7 @@ describe("live workspace", () => {
 
   it("merges projects and docs too, projects sorted by name", async () => {
     const { live, read, advance } = setup()
-    const project = (id: string, name: string) => ({ id, name, area: null, type: null })
+    const project = (id: string, name: string) => ({ id, name, area: null, type: null, stage: null })
     read.mockResolvedValueOnce(ws([], { projects: [project("p1", "Beta")] }))
     await live.load()
     advance(MIN_CHECK_GAP_MS)

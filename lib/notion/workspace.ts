@@ -3,6 +3,7 @@ import { isFullPage, type Client } from "@notionhq/client"
 import { toLocalISO } from "@/lib/data/format"
 import {
   AREAS,
+  STAGES,
   DOC_TYPES,
   PRIORITIES,
   PROJECT_TYPES,
@@ -123,6 +124,7 @@ export function mapProject(page: PageLike): Project {
     name: titleOf(page.properties, "Untitled project"),
     area: option(select(page.properties, "Area"), AREAS),
     type: option(select(page.properties, "Type"), PROJECT_TYPES),
+    stage: option(select(page.properties, "Stage"), STAGES),
   }
 }
 

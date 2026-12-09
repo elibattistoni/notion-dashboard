@@ -18,7 +18,7 @@ afterEach(() => jest.useRealTimers())
 
 // Made-up rows (AGENTS.md: no real Notion content in tests).
 const workspace = (status: "todo" | "in progress"): Workspace => ({
-  projects: [{ id: "p1", name: "Garden", area: null, type: null }],
+  projects: [{ id: "p1", name: "Garden", area: null, type: null, stage: null }],
   tasks: [
     {
       id: "t1",
@@ -198,8 +198,8 @@ describe("live updates in the dashboard", () => {
     })
     const both: Workspace = {
       projects: [
-        { id: "p1", name: "Garden", area: null, type: null },
-        { id: "p2", name: "Kitchen", area: null, type: null },
+        { id: "p1", name: "Garden", area: null, type: null, stage: null },
+        { id: "p2", name: "Kitchen", area: null, type: null, stage: null },
       ],
       tasks: [t("t1", "Sow tomatoes", "p1"), t("t2", "Bake bread", "p2")],
       docs: [],

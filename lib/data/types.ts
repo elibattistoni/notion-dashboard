@@ -26,6 +26,10 @@ export type ProjectType = (typeof PROJECT_TYPES)[number]
 export const AREAS = ["Portfolio", "Freelance", "AI & GitHub"] as const
 export type Area = (typeof AREAS)[number]
 
+/** Work Hub › Projects › Stage: whether a project is being worked on. */
+export const STAGES = ["active", "backlog", "paused"] as const
+export type Stage = (typeof STAGES)[number]
+
 export interface ChecklistItem {
   text: string
   checked: boolean
@@ -170,6 +174,8 @@ export interface Project {
   /** null: no area set (the sidebar lists these last). */
   area: Area | null
   type: ProjectType | null
+  /** null: no stage set in Notion (the sidebar filter counts it as active). */
+  stage: Stage | null
 }
 
 export interface Doc {
