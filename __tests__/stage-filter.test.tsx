@@ -1,7 +1,8 @@
-import { act, fireEvent, screen } from "@testing-library/react"
+import { act, fireEvent, screen, within } from "@testing-library/react"
 import { hydrateRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { StageFilter } from "@/components/dashboard/StageFilter"
+import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { AppShell } from "@/components/dashboard/Shell"
 import { filterByStage } from "@/lib/data/stage-filter"
 import type { Project, Workspace } from "@/lib/data/types"
@@ -107,19 +108,39 @@ describe("sidebar stage filter", () => {
   it("is strict: the open project of another stage is not listed, and is listed and highlighted under its own", async () => {
     navigation.pathname = "/project"
     navigation.search = "?id=Shed"
-    renderWithData(<AppShell>page</AppShell>, fixedSource(workspace))
-    await screen.findByRole("link", { name: /Garden/ })
-    expect(screen.getByText("page")).toBeInTheDocument() // the open project's page stays in the main area
-    expect(has("Shed")).toBe(false)
-    expect(screen.getAllByRole("link").filter(l => l.getAttribute("aria-current") === "page")).toEqual([])
+    renderWithData(
+      <AppShell>
+        <ProjectPage tab="list" />
+      </AppShell>,
+      fixedSource(workspace),
+    )
+    const sidebar = screen.getByRole("navigation", { name: "Projects" })
+    const listed = () =>
+      within(sidebar)
+        .queryAllByRole("link")
+        .map(l => l.textContent ?? "")
+    const current = () =>
+      within(sidebar)
+        .queryAllByRole("link")
+        .filter(l => l.getAttribute("aria-current") === "page")
+    const pageStays = () => expect(screen.getByRole("heading", { level: 1, name: /Shed/ })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Paused" }))
-    expect(screen.getByRole("link", { name: /Shed/ })).toHaveAttribute("aria-current", "page")
-    expect(has("Garden")).toBe(false)
+    await within(sidebar).findByRole("link", { name: /Garden/ })
+    pageStays()
+    expect(listed().some(t => t.includes("Shed"))).toBe(false)
+    expect(current()).toEqual([])
 
-    fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
-    expect(has("Shed")).toBe(false)
-    expect(screen.getByText("page")).toBeInTheDocument()
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Paused" }))
+    expect(within(sidebar).getByRole("link", { name: /Shed/ })).toHaveAttribute("aria-current", "page")
+    expect(listed().some(t => t.includes("Garden"))).toBe(false)
+    pageStays()
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Backlog" }))
+    expect(listed().some(t => t.includes("Shed"))).toBe(false)
+    pageStays()
+    // Switching the filter never navigates away from the open project.
+    expect(navigation.push).not.toHaveBeenCalled()
+    expect(navigation.replace).not.toHaveBeenCalled()
   })
 })
 
