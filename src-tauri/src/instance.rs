@@ -8,9 +8,10 @@
 //! ends in any way, so a crash leaves no stale owner.
 //!
 //! Hand-off: the later launch sends its message, closes its side for writing, and waits for "ok".
-//! The first instance answers "ok" only once it has taken the message, and stops answering when it
-//! starts to quit (it removes its socket first). A launch that gets no "ok" tries again, taking the
-//! lock itself once the old instance has gone, for up to HANDOFF_WAIT; then it gives up with an
+//! The first instance answers "ok" only if it took the message (its window is still there), and
+//! takes nothing once it starts to quit (`Listening::close`, under the same lock as taking a
+//! message, so the two can't overlap). A launch that gets no "ok" tries again, taking the lock
+//! itself once the old instance has gone, for up to HANDOFF_WAIT in all; then it gives up with an
 //! error instead of opening a second window.
 
 use std::fs::{self, File, OpenOptions};
@@ -21,8 +22,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,8 +30,10 @@ use crate::server::ensure_private_dir;
 
 /// A message is one dashboard URL (or nothing): far below this.
 const MAX_MESSAGE: usize = 4 * 1024;
-/// The whole read of one message, and the wait for its "ok".
+/// The whole read of one message.
 const IO_TIMEOUT: Duration = Duration::from_secs(1);
+/// One hand-off attempt: send, then the app reads (up to IO_TIMEOUT) and answers.
+const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long a later launch keeps trying to hand over its page, or to become the first instance.
 /// Longer than a quitting instance can take to stop its server (server::STOP_TIMEOUT, then a kill).
 pub const HANDOFF_WAIT: Duration = Duration::from_secs(8);
@@ -78,7 +80,7 @@ pub fn acquire(dir: &Path, message: &str, wait: Duration) -> Result<Role, Acquir
         if try_lock(&lock).map_err(AcquireError::Setup)? {
             return listen(lock, socket).map_err(AcquireError::Setup);
         }
-        let attempt = hand_over(&socket, message);
+        let attempt = hand_over(&socket, message, end.min(Instant::now() + ATTEMPT_TIMEOUT));
         if attempt.is_ok() {
             return Ok(Role::Forwarded);
         }
@@ -141,30 +143,44 @@ fn open_lock(path: &Path) -> Result<File, String> {
     Ok(file)
 }
 
-/// One attempt: send the message to the first instance and wait for its "ok".
-fn hand_over(socket: &Path, message: &str) -> Result<(), String> {
+fn time_left(deadline: Instant) -> Option<Duration> {
+    deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())
+}
+
+/// One attempt, all of it by `deadline`: send the message to the first instance and wait for "ok".
+fn hand_over(socket: &Path, message: &str, deadline: Instant) -> Result<(), String> {
     let mut stream = UnixStream::connect(socket).map_err(|e| format!("no answer on {}: {e}", socket.display()))?;
     if peer_uid(&stream) != Some(my_uid()) {
         return Err(format!("{} belongs to another user", socket.display()));
     }
-    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+    let late = || "no answer in time".to_string();
+    let _ = stream.set_write_timeout(Some(time_left(deadline).ok_or_else(late)?));
     stream
         .write_all(message.as_bytes())
         .and_then(|()| stream.shutdown(Shutdown::Write))
         .map_err(|e| format!("couldn't send: {e}"))?;
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let mut answer = Vec::new();
-    let _ = (&stream).take(ACK.len() as u64).read_to_end(&mut answer);
+    let mut buf = [0u8; 2];
+    while answer.len() < ACK.len() {
+        let Some(left) = time_left(deadline) else { break };
+        let _ = stream.set_read_timeout(Some(left));
+        match (&stream).read(&mut buf[..ACK.len() - answer.len()]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => answer.extend_from_slice(&buf[..n]),
+        }
+    }
     if answer == ACK {
         Ok(())
     } else {
-        Err("it is quitting or busy".to_string())
+        Err("it is quitting, or its window is gone".to_string())
     }
 }
 
-/// The first instance's side: call `close` when the app starts to quit.
+/// The first instance's side: call `close` as soon as the app starts to quit (more than once is fine).
+#[derive(Clone)]
 pub struct Listening {
-    closing: Arc<AtomicBool>,
+    /// True once closed. Held while a message is taken, so `close` waits for one in progress.
+    closed: Arc<Mutex<bool>>,
     socket: PathBuf,
 }
 
@@ -172,31 +188,44 @@ impl Listening {
     /// Stops taking messages: later launches can't connect any more, and one already waiting gets
     /// no "ok", so it tries again (and takes the lock once this process has gone).
     pub fn close(&self) {
-        self.closing.store(true, Ordering::SeqCst);
-        let _ = fs::remove_file(&self.socket);
+        let mut closed = self.closed.lock().unwrap();
+        if !*closed {
+            *closed = true;
+            let _ = fs::remove_file(&self.socket);
+        }
     }
 }
 
-/// Reads each later launch's message (from this user only, bounded in size and time), hands it to
-/// `on_message`, then answers "ok". Nothing is taken once `close` has been called.
-pub fn serve(listener: UnixListener, socket: PathBuf, on_message: impl Fn(String) + Send + 'static) -> Listening {
-    let closing = Arc::new(AtomicBool::new(false));
-    let flag = closing.clone();
+/// Reads each later launch's message (from this user only, bounded in size and time) and hands it
+/// to `on_message`, which says whether it took it (it must return quickly: `close` waits for it);
+/// answers "ok" only then. Nothing is taken once `close` has been called.
+pub fn serve(
+    listener: UnixListener,
+    socket: PathBuf,
+    on_message: impl Fn(String) -> bool + Send + 'static,
+) -> Listening {
+    let listening = Listening {
+        closed: Arc::new(Mutex::new(false)),
+        socket,
+    };
+    let closed = listening.closed.clone();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            if flag.load(Ordering::SeqCst) {
-                break;
-            }
             let Some(message) = receive(&stream) else { continue };
-            if flag.load(Ordering::SeqCst) {
-                break;
+            let taken = {
+                let closed = closed.lock().unwrap();
+                if *closed {
+                    break;
+                }
+                on_message(message)
+            };
+            if taken {
+                let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+                let _ = (&stream).write_all(ACK);
             }
-            on_message(message);
-            let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-            let _ = (&stream).write_all(ACK);
         }
     });
-    Listening { closing, socket }
+    listening
 }
 
 fn receive(stream: &UnixStream) -> Option<String> {
@@ -262,7 +291,7 @@ mod tests {
         let (lock, listener, socket) = first(&dir);
         assert_eq!(fs::metadata(&socket).unwrap().mode() & 0o777, 0o600);
         let (tx, rx) = mpsc::channel();
-        let _listening = serve(listener, socket, move |message| tx.send(message).unwrap());
+        let _listening = serve(listener, socket, move |message| tx.send(message).is_ok());
 
         let page = "http://127.0.0.1:4310/projects/p?task=t";
         assert!(matches!(acquire(&dir, page, SHORT), Ok(Role::Forwarded)));
@@ -280,7 +309,7 @@ mod tests {
         let dir = temp_dir("instance-quit");
         let (lock, listener, socket) = first(&dir);
         let (tx, rx) = mpsc::channel();
-        let listening = serve(listener, socket, move |message| tx.send(message).unwrap());
+        let listening = serve(listener, socket, move |message| tx.send(message).is_ok());
         listening.close();
 
         // Still holding the lock, quitting: the launch can't hand over and doesn't take over.
@@ -305,10 +334,40 @@ mod tests {
         let dir = temp_dir("instance-big");
         let (_lock, listener, socket) = first(&dir);
         let (tx, rx) = mpsc::channel();
-        let _listening = serve(listener, socket, move |message| tx.send(message).unwrap());
+        let _listening = serve(listener, socket, move |message| tx.send(message).is_ok());
         let big = "x".repeat(MAX_MESSAGE + 10);
         assert!(matches!(acquire(&dir, &big, SHORT), Err(AcquireError::Handoff(_))));
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_page_the_app_declines_gets_no_ok() {
+        let dir = temp_dir("instance-declined");
+        let (_lock, listener, socket) = first(&dir);
+        let (tx, rx) = mpsc::channel();
+        // E.g. the window is already gone.
+        let _listening = serve(listener, socket, move |message| {
+            tx.send(message).unwrap();
+            false
+        });
+        assert!(matches!(acquire(&dir, "x", SHORT), Err(AcquireError::Handoff(_))));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), "x");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_silent_first_instance_doesnt_hold_a_launch_past_its_wait() {
+        let dir = temp_dir("instance-silent");
+        // Holds the lock and the socket but never reads or answers.
+        let (_lock, _listener, _socket) = first(&dir);
+        let started = Instant::now();
+        assert!(matches!(acquire(&dir, "x", SHORT), Err(AcquireError::Handoff(_))));
+        assert!(
+            started.elapsed() < SHORT + Duration::from_millis(200),
+            "{:?}",
+            started.elapsed()
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 

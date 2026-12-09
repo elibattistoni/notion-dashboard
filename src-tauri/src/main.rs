@@ -18,7 +18,7 @@ use std::thread;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 
 const WINDOW: &str = "main";
 
@@ -94,6 +94,12 @@ fn main() {
     }
     let app = builder
         .menu(build_menu)
+        .on_window_event(|window, event| {
+            // The window is about to go (⌘W, which quits): no more pages from later launches.
+            if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                stop_taking_pages(window.app_handle());
+            }
+        })
         .on_menu_event(|app, event| {
             let Some(window) = app.get_webview_window(WINDOW) else {
                 return;
@@ -149,38 +155,52 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Scorcio");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
-            // First stop taking pages: a launch now waits for this process to go, then starts anew.
-            if let Some(instance) = app.try_state::<Instance>() {
-                if let Some(listening) = instance.listening.lock().unwrap().take() {
-                    listening.close();
-                }
-            }
+    app.run(|app, event| match event {
+        // First stop taking pages: a launch now waits for this process to go, then starts anew.
+        RunEvent::ExitRequested { .. } => stop_taking_pages(app),
+        RunEvent::Exit => {
+            stop_taking_pages(app);
             if let Some(own) = app.state::<OwnServer>().0.lock().unwrap().take() {
                 own.stop();
             }
         }
+        _ => {}
     });
 }
 
-/// A later launch: bring the window forward and, if it asked for a dashboard page, show it.
-fn on_second_launch(app: &AppHandle, message: &str) {
-    if let Some(window) = app.get_webview_window(WINDOW) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+fn stop_taking_pages(app: &AppHandle) {
+    if let Some(instance) = app.try_state::<Instance>() {
+        if let Some(listening) = instance.listening.lock().unwrap().as_ref() {
+            listening.close();
+        }
+    }
+}
+
+/// A later launch (on the socket's thread, which must not wait for the UI thread: closing waits
+/// for this): keep its page, then bring the window forward and show the page on the UI thread.
+/// False when the window is gone (the app is quitting), so the launch gets no "ok".
+fn on_second_launch(app: &AppHandle, message: &str) -> bool {
+    if app.get_webview_window(WINDOW).is_none() {
+        return false;
     }
     if let Some(page) = links::dashboard_page(message) {
         *app.state::<PendingPage>().0.lock().unwrap() = Some(page);
-        if let Some(window) = app.get_webview_window(WINDOW) {
-            if window.url().is_ok_and(|url| links::is_dashboard(&url)) {
-                show_pending(&window);
-            }
-            // Otherwise the window is still starting (or shows an error): on_page_load shows the
-            // page once the dashboard has loaded.
-        }
     }
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window(WINDOW) else {
+            return;
+        };
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        // On the dashboard: show the page now. Still starting (or an error): on_page_load shows it
+        // once the dashboard has loaded.
+        if window.url().is_ok_and(|url| links::is_dashboard(&url)) {
+            show_pending(&window);
+        }
+    })
+    .is_ok()
 }
 
 fn show_pending(window: &WebviewWindow) {
