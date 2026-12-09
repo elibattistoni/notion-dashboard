@@ -40,6 +40,8 @@ const workspace = (status: "todo" | "in progress"): Workspace => ({
       branch: null,
       prLink: null,
       checklistProgress: null,
+      timeSpentMin: null,
+      timeSpentPartial: false,
       lastEdited: "2026-11-29T20:00:00",
     },
   ],
@@ -52,6 +54,7 @@ const source = (loadWorkspace: jest.Mock): DataSource => ({
   loadTaskContent: jest.fn(),
   loadTaskComments: jest.fn(),
   loadDocContent: jest.fn(),
+  loadTaskTimeLog: jest.fn(),
 })
 
 /** What the views read, plus every workspace object they were handed. */
@@ -232,6 +235,7 @@ describe("live updates in an open task window", () => {
       loadTaskContent: jest.fn().mockReturnValue(new Promise(() => {})), // the body isn't needed here
       loadTaskComments: jest.fn().mockReturnValue(new Promise(() => {})),
       loadDocContent: jest.fn(),
+      loadTaskTimeLog: jest.fn(),
     }
     renderWithData(
       <Modal labelledBy="task-title-t1">
@@ -291,8 +295,8 @@ describe("live body and comments in an open task window", () => {
   }
   afterEach(() => delete (document as { visibilityState?: unknown }).visibilityState)
   /** A task window on `src`; no doc is read in these tests. */
-  const open = async (src: Omit<DataSource, "loadDocContent">) => {
-    renderWithData(<TaskWindow taskId="t1" />, { loadDocContent: never, ...src })
+  const open = async (src: Omit<DataSource, "loadDocContent" | "loadTaskTimeLog">) => {
+    renderWithData(<TaskWindow taskId="t1" />, { loadDocContent: never, loadTaskTimeLog: never, ...src })
     await act(() => jest.advanceTimersByTimeAsync(0))
   }
 
@@ -395,6 +399,7 @@ describe("live body and comments in an open task window", () => {
     const src: DataSource = {
       kind: "notion",
       loadDocContent: jest.fn(),
+      loadTaskTimeLog: jest.fn(),
       loadWorkspace: jest.fn().mockResolvedValue(edited("2026-11-29T20:00:00")),
       loadTaskContent: jest.fn().mockResolvedValue(content("Water daily")),
       loadTaskComments,
@@ -572,6 +577,7 @@ describe("live body and comments in an open task window", () => {
     const src: DataSource = {
       kind: "notion",
       loadDocContent: jest.fn(),
+      loadTaskTimeLog: jest.fn(),
       loadWorkspace: jest.fn().mockResolvedValue(edited("2026-11-29T20:00:00")),
       loadTaskContent,
       loadTaskComments: never,
@@ -605,6 +611,7 @@ describe("live body and comments in an open task window", () => {
     const { unmount } = renderWithData(<TaskWindow taskId="t1" />, {
       kind: "notion",
       loadDocContent: jest.fn(),
+      loadTaskTimeLog: jest.fn(),
       loadWorkspace,
       loadTaskContent,
       loadTaskComments: never,
@@ -675,6 +682,7 @@ describe("live body in an open doc window", () => {
     loadWorkspace,
     loadTaskContent: jest.fn(),
     loadTaskComments: jest.fn(),
+    loadTaskTimeLog: jest.fn(),
     loadDocContent,
   })
   const open = async (source: DataSource) => {

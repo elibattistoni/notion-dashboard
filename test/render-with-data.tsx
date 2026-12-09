@@ -46,6 +46,7 @@ export function fixedSource(workspace: Workspace | null): DataSource {
     loadWorkspace: () => (workspace ? Promise.resolve(workspace) : new Promise(() => {})),
     loadTaskContent: () => new Promise(() => {}),
     loadTaskComments: () => new Promise(() => {}),
+    loadTaskTimeLog: () => new Promise(() => {}),
     loadDocContent: () => new Promise(() => {}),
   }
 }

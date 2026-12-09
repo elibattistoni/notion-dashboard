@@ -192,6 +192,7 @@ describe("App shell", () => {
     const source: DataSource = {
       kind: "notion",
       loadDocContent: jest.fn(),
+      loadTaskTimeLog: jest.fn(),
       loadWorkspace,
       loadTaskContent: jest.fn(),
       loadTaskComments: jest.fn(),
@@ -513,6 +514,7 @@ describe("Task window", () => {
     const source: DataSource = {
       kind: "notion",
       loadDocContent: jest.fn(),
+      loadTaskTimeLog: jest.fn(),
       loadWorkspace: jest
         .fn()
         .mockImplementationOnce(noToken)
@@ -538,6 +540,7 @@ describe("Task window", () => {
     const source: DataSource = {
       kind: "notion",
       loadDocContent: jest.fn(),
+      loadTaskTimeLog: jest.fn(),
       loadWorkspace,
       loadTaskContent: jest
         .fn()
