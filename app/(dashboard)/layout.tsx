@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { DataProvider } from "@/components/dashboard/DataProvider"
+import { DataProvider, HydrationMark } from "@/components/dashboard/DataProvider"
 import { AppShell, ShellPlaceholder } from "@/components/dashboard/Shell"
 
 // Shared by both builds. The data comes from the source the root layout chose (Notion or demo).
@@ -7,8 +7,9 @@ import { AppShell, ShellPlaceholder } from "@/components/dashboard/Shell"
 // the browser: Suspense lets the static export prerender a placeholder and fill this in after load.
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <DataProvider>
+    <DataProvider waitForHydration>
       <Suspense fallback={<ShellPlaceholder />}>
+        <HydrationMark />
         <AppShell>{children}</AppShell>
       </Suspense>
     </DataProvider>

@@ -62,8 +62,29 @@ interface Loaded {
   refreshError: string | null
 }
 
-export function DataProvider({ children }: { children: React.ReactNode }) {
+const MarkHydratedCtx = createContext<(() => void) | null>(null)
+
+/**
+ * Render this inside the part of the page that hydrates after the provider (e.g. inside Suspense) and
+ * give the provider `waitForHydration`. The first load then starts only once that part has hydrated, so
+ * its first browser render matches the server HTML even when the data arrives at once (the demo).
+ */
+export function HydrationMark() {
+  const mark = useContext(MarkHydratedCtx)
+  useEffect(() => mark?.(), [mark])
+  return null
+}
+
+export function DataProvider({
+  children,
+  waitForHydration = false,
+}: {
+  children: React.ReactNode
+  waitForHydration?: boolean
+}) {
   const source = useDataSource()
+  const [hydrated, setHydrated] = useState(!waitForHydration)
+  const markHydrated = useCallback(() => setHydrated(true), [])
   const today = useToday()
   const [loaded, setLoaded] = useState<Loaded>({
     status: "loading",
@@ -81,34 +102,36 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // keeps the data on screen and says it is older.
   useEffect(
     () =>
-      startPolling(async signal => {
-        try {
-          const workspace = await source.loadWorkspace(signal)
-          // Stopped meanwhile (another source, Try again, unmount): a source that ignores the signal
-          // must not replace what the newer polling shows.
-          if (signal.aborted) return
-          const json = JSON.stringify(workspace)
-          const same = json === lastJson.current
-          lastJson.current = json
-          setLoaded(l => ({
-            status: "ready",
-            // Unchanged data keeps its identity, so nothing that depends on it is worked out again.
-            workspace: same && l.lastSync !== null ? l.workspace : workspace,
-            error: null,
-            lastSync: Date.now(),
-            refreshError: null,
-          }))
-        } catch (e) {
-          if (!signal.aborted) {
-            const message = errorMessage(e)
-            setLoaded(l =>
-              l.lastSync === null ? { ...l, status: "error", error: message } : { ...l, refreshError: message },
-            )
-          }
-          throw e
-        }
-      }),
-    [source, attempt],
+      !hydrated
+        ? undefined
+        : startPolling(async signal => {
+            try {
+              const workspace = await source.loadWorkspace(signal)
+              // Stopped meanwhile (another source, Try again, unmount): a source that ignores the signal
+              // must not replace what the newer polling shows.
+              if (signal.aborted) return
+              const json = JSON.stringify(workspace)
+              const same = json === lastJson.current
+              lastJson.current = json
+              setLoaded(l => ({
+                status: "ready",
+                // Unchanged data keeps its identity, so nothing that depends on it is worked out again.
+                workspace: same && l.lastSync !== null ? l.workspace : workspace,
+                error: null,
+                lastSync: Date.now(),
+                refreshError: null,
+              }))
+            } catch (e) {
+              if (!signal.aborted) {
+                const message = errorMessage(e)
+                setLoaded(l =>
+                  l.lastSync === null ? { ...l, status: "error", error: message } : { ...l, refreshError: message },
+                )
+              }
+              throw e
+            }
+          }),
+    [source, attempt, hydrated],
   )
 
   const reload = useCallback(() => {
@@ -131,7 +154,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [source.kind, loaded, today, attempt, reload],
   )
 
-  return <Ctx value={value}>{children}</Ctx>
+  return (
+    <MarkHydratedCtx value={waitForHydration ? markHydrated : null}>
+      <Ctx value={value}>{children}</Ctx>
+    </MarkHydratedCtx>
+  )
 }
 
 export function useData(): DataState {
