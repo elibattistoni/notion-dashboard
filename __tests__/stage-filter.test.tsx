@@ -1,4 +1,7 @@
-import { fireEvent, screen } from "@testing-library/react"
+import { act, fireEvent, screen } from "@testing-library/react"
+import { hydrateRoot } from "react-dom/client"
+import { renderToString } from "react-dom/server"
+import { StageFilter } from "@/components/dashboard/StageFilter"
 import { AppShell } from "@/components/dashboard/Shell"
 import { filterByStage } from "@/lib/data/stage-filter"
 import type { Project, Workspace } from "@/lib/data/types"
@@ -90,5 +93,56 @@ describe("sidebar stage filter", () => {
     await screen.findByRole("link", { name: /Garden/ })
     fireEvent.click(screen.getByRole("button", { name: "Paused" }))
     expect(screen.getByText("No paused projects.")).toBeInTheDocument()
+  })
+
+  it("says nothing about an empty stage before the data has loaded, or when the load failed", async () => {
+    const failing = { ...fixedSource(null), loadWorkspace: () => Promise.reject(new Error("offline")) }
+    renderWithData(<AppShell>page</AppShell>, failing)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try again")
+    expect(screen.queryByText(/No .*projects/)).not.toBeInTheDocument()
+  })
+
+  it("says No projects. (not No all projects.) when All is empty", async () => {
+    renderWithData(<AppShell>page</AppShell>, fixedSource({ projects: [], tasks: [], docs: [] }))
+    fireEvent.click(await screen.findByRole("button", { name: "All" }))
+    expect(screen.getByText("No projects.").closest("[role=status]")).not.toBeNull()
+  })
+
+  it("keeps a hidden project listed only on its own project pages", async () => {
+    navigation.pathname = "/"
+    navigation.search = "?id=Shed"
+    const dashboard = renderWithData(<AppShell>page</AppShell>, fixedSource(workspace))
+    await screen.findByRole("link", { name: /Garden/ })
+    expect(has("Shed")).toBe(false) // an ?id= on the Dashboard belongs to nothing
+    dashboard.unmount()
+
+    navigation.pathname = "/project"
+    renderWithData(<AppShell>page</AppShell>, fixedSource(workspace))
+    await screen.findByRole("link", { name: /Shed/ })
+    expect(screen.getByRole("link", { name: /Shed/ })).toHaveAttribute("aria-current", "page")
+  })
+})
+
+describe("stage filter hydration", () => {
+  it("hydrates a saved choice without a mismatch: the server's Active first, the saved one after", async () => {
+    const container = document.createElement("div")
+    document.body.append(container)
+    container.innerHTML = renderToString(<StageFilter />)
+    expect(container.querySelector('[aria-pressed="true"]')).toHaveTextContent("Active")
+
+    localStorage.setItem("project-stage-filter", "paused")
+    const errors: unknown[] = []
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {})
+    let root!: ReturnType<typeof hydrateRoot>
+    await act(async () => {
+      root = hydrateRoot(container, <StageFilter />, { onRecoverableError: e => errors.push(e) })
+    })
+    expect(errors).toEqual([])
+    expect(consoleError).not.toHaveBeenCalled()
+    expect(container.querySelector('[aria-pressed="true"]')).toHaveTextContent("Paused")
+
+    act(() => root.unmount())
+    consoleError.mockRestore()
+    container.remove()
   })
 })

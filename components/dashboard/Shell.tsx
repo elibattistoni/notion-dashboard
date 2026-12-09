@@ -136,7 +136,9 @@ const SECTION_LABEL = "px-2.5 pb-1 text-xs font-medium tracking-wide text-muted 
 
 export function Sidebar() {
   const pathname = usePathname()
-  const openProject = useSearchParams().get("id")
+  // The project's id counts only on the project pages: elsewhere an ?id= belongs to nothing.
+  const projectParam = useSearchParams().get("id")
+  const openProject = pathname.startsWith(PROJECT_LIST) ? projectParam : null
   const { workspace, status, source } = useData()
   const stageFilter = useStageFilter()
   const shown = filterByStage(workspace.projects, stageFilter, openProject)
@@ -186,7 +188,15 @@ export function Sidebar() {
         ) : (
           // One section per Area; the area names replace the "Projects" label (no area at all: "Projects").
           <div className="space-y-5">
-            {shown.length === 0 && <p className="px-2.5 text-xs text-muted">No {stageFilter} projects.</p>}
+            {/* A live region, so the empty result is read out while focus stays on the filter button. Only
+                after a successful load: before it, and after a failed one, the list is empty for another reason. */}
+            <div role="status">
+              {status === "ready" && shown.length === 0 && (
+                <p className="px-2.5 text-xs text-muted">
+                  {stageFilter === "all" ? "No projects." : `No ${stageFilter} projects.`}
+                </p>
+              )}
+            </div>
             {groupByArea(shown).map((group, i) => (
               <div key={group.area ?? "none"} role="group" aria-labelledby={`area-${i}`}>
                 <p id={`area-${i}`} className={SECTION_LABEL}>
@@ -194,7 +204,7 @@ export function Sidebar() {
                 </p>
                 <ul className="space-y-0.5">
                   {group.projects.map(p => {
-                    const active = pathname.startsWith(PROJECT_LIST) && openProject === p.id
+                    const active = openProject === p.id
                     const open = workspace.tasks.filter(t => t.projectId === p.id && isOpen(t)).length
                     return (
                       <li key={p.id}>
