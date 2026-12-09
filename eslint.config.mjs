@@ -29,6 +29,8 @@ export default defineConfig([
     "dist-pages/**",
     "coverage/**",
     "next-env.d.ts",
+    "src-tauri/target/**",
+    "src-tauri/gen/**",
     "spikes/**",
     "scripts/**",
   ]),

@@ -11,6 +11,10 @@ dist/
 *.tsbuildinfo
 next-env.d.ts
 
+# desktop app (Rust build output, files Tauri generates)
+src-tauri/target/
+src-tauri/gen/
+
 # test output
 coverage/
 

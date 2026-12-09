@@ -5,6 +5,8 @@ dist-pages/
 coverage/
 package-lock.json
 next-env.d.ts
+src-tauri/target/
+src-tauri/gen/
 # standalone Node packages with their own package.json
 spikes/
 scripts/
