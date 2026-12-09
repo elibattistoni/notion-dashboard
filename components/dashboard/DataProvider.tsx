@@ -452,9 +452,10 @@ export function useTaskContent(taskId: string): ContentResult {
 
 /** What the Time log panel shows: the task's entries, loading or failed (useTaskTimeLog). */
 export type TimeLogState =
-  | { status: "loading"; log: null; error: null }
-  | { status: "ready"; log: TaskTimeLog; error: null }
-  | { status: "error"; log: null; error: string }
+  | { status: "loading"; log: null; error: null; refreshError: null }
+  /** refreshError: the latest reload failed; the entries shown are from the load before it. */
+  | { status: "ready"; log: TaskTimeLog; error: null; refreshError: string | null }
+  | { status: "error"; log: null; error: string; refreshError: null }
 
 export type TimeLogResult = TimeLogState & {
   /** Loads the entries again (the panel's own Try again). */
@@ -462,56 +463,60 @@ export type TimeLogResult = TimeLogState & {
 }
 
 /**
- * The Time log entries of one task, loaded only while `enabled` (the window's Time log panel is open):
- * one request (one Notion query) per load. Loaded again when the task's total (Task.timeSpentMin, from
- * the workspace checks) changes, on its own retry and on the page's Try again; reopening the panel
- * reloads only what isn't on screen yet. A new entry doesn't change the task's Last edited, so the total
- * and with it the list follow the server's full read, every 5 minutes (README, "Live updates").
- * While a reload runs, and when it fails, the entries on screen stay.
+ * The Time log entries of one task, loaded only while its panel is open: one request (one Notion
+ * query) per load. `opened` counts the times the panel was opened (0 or less: closed). Loaded each time
+ * the panel opens, when the task's total (Task.timeSpentMin, from the workspace checks) changes while it
+ * is open, on its own retry and on the page's Try again. A new entry doesn't change the task's Last
+ * edited, so the total follows the server's full read, every 5 minutes (README, "Live updates").
+ * While a reload runs the entries on screen stay; when it fails they stay too, with refreshError set
+ * until a later load works.
  */
-export function useTaskTimeLog(taskId: string, enabled: boolean): TimeLogResult {
+export function useTaskTimeLog(taskId: string, opened: number): TimeLogResult {
   const source = useDataSource()
   const { retries, workspace } = useData()
   const task = workspace.tasks.find(t => t.id === taskId)
   const [ownRetries, setOwnRetries] = useState(0)
   const retry = useCallback(() => setOwnRetries(n => n + 1), [])
-  // The total is part of the key: when it changes, the entries changed too.
-  const key = `${taskId}:${retries}:${ownRetries}:${task?.timeSpentMin ?? ""}`
+  // Each opening and each new total is a new key: the entries may have changed.
+  const key = `${taskId}:${retries}:${ownRetries}:${opened}:${task?.timeSpentMin ?? ""}`
   const [state, setState] = useState<{ taskId: string; key: string; value: TimeLogState } | null>(null)
+  const enabled = opened > 0
   const present = task !== undefined
-  /** The key of the entries on screen: no reload for them when the panel opens again. */
-  const shownKey = state?.taskId === taskId && state.value.status === "ready" ? state.key : null
 
   useEffect(() => {
-    if (!enabled || !present || shownKey === key) return
+    if (!enabled || !present) return
     const controller = new AbortController()
     source.loadTaskTimeLog(taskId, controller.signal).then(
       log => {
         if (controller.signal.aborted) return
         setState(s =>
-          s?.taskId === taskId && s.value.status === "ready" && JSON.stringify(s.value.log) === JSON.stringify(log)
+          s?.taskId === taskId &&
+          s.value.status === "ready" &&
+          s.value.refreshError === null &&
+          JSON.stringify(s.value.log) === JSON.stringify(log)
             ? { ...s, key } // Nothing new: the same object stays on screen.
-            : { taskId, key, value: { status: "ready", log, error: null } },
+            : { taskId, key, value: { status: "ready", log, error: null, refreshError: null } },
         )
       },
       e => {
         if (controller.signal.aborted) return
-        // A failed reload keeps the entries on screen; a failed first load says why.
+        // A failed reload keeps the entries on screen and says so; a failed first load says why.
+        const message = errorMessage(e)
         setState(s =>
           s?.taskId === taskId && s.value.status === "ready"
-            ? s
-            : { taskId, key, value: { status: "error", log: null, error: errorMessage(e) } },
+            ? { ...s, key, value: { ...s.value, refreshError: message } }
+            : { taskId, key, value: { status: "error", log: null, error: message, refreshError: null } },
         )
       },
     )
     return () => controller.abort()
-  }, [source, taskId, key, enabled, present, shownKey])
+  }, [source, taskId, key, enabled, present])
 
   // Entries of another task count as loading; an error stays only for the attempt it belongs to.
   const value: TimeLogState =
     state?.taskId === taskId && (state.value.status === "ready" || state.key === key)
       ? state.value
-      : { status: "loading", log: null, error: null }
+      : { status: "loading", log: null, error: null, refreshError: null }
   return { ...value, retry }
 }
 

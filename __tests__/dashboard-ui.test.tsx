@@ -304,6 +304,60 @@ describe("Task window", () => {
     expect(await within(panel).findByText("1 h 35 min")).toBeInTheDocument()
   })
 
+  describe("Time log panel", () => {
+    const log = (source: "Claude" | "Codex") => ({
+      entries: [{ id: "e1", start: "2026-12-08T10:00:00", minutes: 30, source }],
+      truncated: false,
+    })
+    const openPanel = async (loadTaskTimeLog: jest.Mock) => {
+      renderWithData(<TaskWindow taskId="g1" />, { ...createDemoSource(), loadTaskTimeLog })
+      const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+      const button = within(rail).getByRole("button", { name: /Time log/ })
+      fireEvent.click(button)
+      return { button, panel: () => screen.getByRole("region", { name: "Time log" }) }
+    }
+
+    it("loads again each time it opens, so an edit that keeps the total shows up", async () => {
+      const loadTaskTimeLog = jest.fn().mockResolvedValueOnce(log("Claude")).mockResolvedValue(log("Codex"))
+      const { button, panel } = await openPanel(loadTaskTimeLog)
+      expect(await within(panel()).findByText("Claude")).toBeInTheDocument()
+      fireEvent.click(button) // close
+      fireEvent.click(button) // open again
+      expect(await within(panel()).findByText("Codex")).toBeInTheDocument()
+      expect(loadTaskTimeLog).toHaveBeenCalledTimes(2)
+    })
+
+    it("keeps the entries when a reload fails, says so, and Try again loads them again", async () => {
+      const loadTaskTimeLog = jest
+        .fn()
+        .mockResolvedValueOnce(log("Claude"))
+        .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
+        .mockResolvedValue(log("Codex"))
+      const { button, panel } = await openPanel(loadTaskTimeLog)
+      expect(await within(panel()).findByText("Claude")).toBeInTheDocument()
+      fireEvent.click(button)
+      fireEvent.click(button)
+      expect(await within(panel()).findByRole("alert")).toHaveTextContent("Couldn't update the time log")
+      expect(within(panel()).getByText("Claude")).toBeInTheDocument()
+      fireEvent.click(within(panel()).getByRole("button", { name: "Try again" }))
+      expect(await within(panel()).findByText("Codex")).toBeInTheDocument()
+      expect(within(panel()).queryByRole("alert")).not.toBeInTheDocument()
+    })
+
+    it("moves focus to the panel when Try again goes away, and announces the load", async () => {
+      const loadTaskTimeLog = jest
+        .fn()
+        .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
+        .mockResolvedValue({ entries: [], truncated: false })
+      const { panel } = await openPanel(loadTaskTimeLog)
+      fireEvent.click(await within(panel()).findByRole("button", { name: "Try again" }))
+      expect(document.activeElement).toBe(panel())
+      expect(within(panel()).getByRole("status")).toHaveTextContent("Loading the time log")
+      expect(await within(panel()).findByText("No time logged yet.")).toBeInTheDocument()
+      expect(within(panel()).getByRole("status")).toHaveTextContent("0 time entries")
+    })
+  })
+
   it("says when the dependencies are only partly known, and doesn't claim the blockers are done", async () => {
     renderWithData(<TaskWindow taskId="g4" />, partialBlockers())
     const rail = await screen.findByRole("toolbar", { name: "Side panels" })

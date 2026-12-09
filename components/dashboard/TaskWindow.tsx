@@ -98,8 +98,9 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   const { workspace, status, today, error, reload, source } = useData()
   const content = useTaskContent(taskId)
   const [openPanels, setOpenPanels] = useState<PanelId[]>(["comments"])
-  // Loaded only while its panel is open: most windows never need it.
-  const timeLog = useTaskTimeLog(taskId, openPanels.includes("time"))
+  // Loaded only while its panel is open (most windows never need it), and again each time it opens.
+  const [timeLogOpenings, setTimeLogOpenings] = useState(0)
+  const timeLog = useTaskTimeLog(taskId, openPanels.includes("time") ? timeLogOpenings : 0)
   const close = useCloseWindow()
   const taskHref = useTaskHref()
   const titleId = `task-title-${taskId}`
@@ -117,6 +118,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   const toggle = (id: PanelId, from: "toolbar" | "panel") => {
     const opening = !openPanels.includes(id)
     setOpenPanels(open => (open.includes(id) ? open.filter(p => p !== id) : [...open, id]))
+    if (opening && id === "time") setTimeLogOpenings(n => n + 1)
     requestAnimationFrame(() => {
       if (opening) {
         const panel = document.getElementById(panelId(id))
@@ -599,26 +601,66 @@ function PanelBody({
   }
 }
 
+/**
+ * Try again in a side panel: the button goes away while the panel loads, so focus moves to the panel
+ * itself (focusable from code, see toggle) instead of falling back to the page.
+ */
+function retryInPanel(retry: () => void) {
+  return (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.closest<HTMLElement>("section")?.focus()
+    retry()
+  }
+}
+
+const retryButtonClass =
+  "mt-2 rounded px-2 py-0.5 font-medium outline-none hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-950"
+
 /** The task's Time log entries, newest first: when, who logged it, how long. */
 function TimeLogBody({ task, timeLog }: { task: Task; timeLog: TimeLogResult }) {
-  if (timeLog.status === "loading") return <Muted>Loading…</Muted>
+  // Always in the panel, so screen readers hear the load start and end (an empty result included).
+  const status = (
+    <p role="status" className="sr-only">
+      {timeLog.status === "loading"
+        ? "Loading the time log"
+        : timeLog.status === "ready"
+          ? `${timeLog.log.entries.length} time ${timeLog.log.entries.length === 1 ? "entry" : "entries"}`
+          : ""}
+    </p>
+  )
+  if (timeLog.status === "loading") {
+    return (
+      <>
+        {status}
+        <p aria-hidden className="text-sm text-muted">
+          Loading…
+        </p>
+      </>
+    )
+  }
   if (timeLog.status === "error") {
     return (
-      <div role="alert" className="text-sm text-red-700 dark:text-red-400">
-        <p>Couldn&apos;t load the time log: {timeLog.error}</p>
-        <button
-          type="button"
-          onClick={timeLog.retry}
-          className="mt-2 rounded px-2 py-0.5 font-medium outline-none hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-950"
-        >
-          Try again
-        </button>
-      </div>
+      <>
+        {status}
+        <div role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p>Couldn&apos;t load the time log: {timeLog.error}</p>
+          <button type="button" onClick={retryInPanel(timeLog.retry)} className={retryButtonClass}>
+            Try again
+          </button>
+        </div>
+      </>
     )
   }
   const { entries, truncated } = timeLog.log
   const notes = (
     <>
+      {timeLog.refreshError !== null && (
+        <div role="alert" className="mb-3 text-xs text-red-700 dark:text-red-400">
+          <p>Couldn&apos;t update the time log: {timeLog.refreshError}. These entries may be out of date.</p>
+          <button type="button" onClick={retryInPanel(timeLog.retry)} className={retryButtonClass}>
+            Try again
+          </button>
+        </div>
+      )}
       {truncated && <Truncated what="time log" />}
       {!truncated && task.timeSpentPartial && <Truncated what="time total" />}
     </>
@@ -626,6 +668,7 @@ function TimeLogBody({ task, timeLog }: { task: Task; timeLog: TimeLogResult }) 
   if (entries.length === 0) {
     return (
       <>
+        {status}
         {notes}
         <Muted>No time logged yet.</Muted>
       </>
@@ -633,6 +676,7 @@ function TimeLogBody({ task, timeLog }: { task: Task; timeLog: TimeLogResult }) 
   }
   return (
     <>
+      {status}
       {notes}
       <ol className="space-y-2">
         {entries.map(e => (
@@ -670,7 +714,7 @@ const TRUNCATED: Record<"page" | "unread page" | "comments" | "time log" | "time
   comments:
     "This task has more comments than the dashboard reads: some comments and status changes are missing. Open the task in Notion for the rest.",
   "time log":
-    "This task has more time entries than the dashboard reads: the oldest are missing. Open the Time log in Notion for the rest.",
+    "This task has more time entries than the dashboard reads: some are missing. Open the Time log in Notion for the rest.",
   "time total":
     "This task has more than 25 time entries: Notion's total may leave some out. The entries below are complete.",
 }
