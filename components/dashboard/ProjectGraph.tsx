@@ -8,6 +8,8 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   buildProjectGraph,
   edgePath,
+  columnTitle,
+  DONE_COLUMN,
   GRAPH,
   graphGeometry,
   NO_MILESTONE,
@@ -34,6 +36,17 @@ type EdgeKind = keyof typeof EDGE_STYLE
 const edgeKind = (e: GraphEdge): EdgeKind => (e.loop ? "loop" : e.closed ? "closed" : e.crossLane ? "cross" : "open")
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+
+/** The header row's titles: the same style as the task window's panel titles. */
+const HEADING = "text-xs font-semibold tracking-wide text-muted uppercase"
+
+/** What each column means, as a tooltip on its title. */
+const COLUMN_HINT = (column: number) =>
+  column === DONE_COLUMN
+    ? "Closed tasks that an open task was waiting on"
+    : column === 0
+      ? "Open tasks that wait on nothing open: they can run in parallel"
+      : `Open tasks that wait on a chain of ${column} open task${column === 1 ? "" : "s"} or a milestone before them`
 
 type Box = Partial<Record<"left" | "top" | "width" | "height", number>>
 
@@ -98,8 +111,8 @@ export function ProjectGraphView({ projectId }: { projectId: string }) {
       )}
       {!graph.hasLinks && (
         <p className="mb-3 text-sm text-muted">
-          No Blocked by links between these tasks yet, so they are all ready now. Add Blocked by in Notion to put them
-          in order.
+          No open task has a Blocked by link yet, so they are all ready now. Add Blocked by in Notion to put them in
+          order.
         </p>
       )}
       <Graph graph={graph} />
@@ -112,6 +125,20 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
   const geo = graphGeometry(graph)
   const byId = useMemo(() => new Map(workspace.tasks.map(t => [t.id, t])), [workspace.tasks])
   const projectName = (id: string | null) => workspace.projects.find(p => p.id === id)?.name ?? "Another project"
+  const laneName = (lane: string) => byId.get(lane)?.name ?? (lane === NO_MILESTONE ? "No milestone" : "Other projects")
+  /**
+   * What the arrows show, in words, for screen readers (the SVG is hidden from them): the card's
+   * lane and column, and the tasks and milestones it waits on.
+   */
+  const describe = (card: GraphCard) => {
+    const waitsOn = [
+      ...graph.edges.filter(e => e.to === card.task.id).map(e => byId.get(e.from)?.name ?? ""),
+      ...card.milestoneBlockers.map(m => `milestone ${m.name}`),
+    ].filter(Boolean)
+    return `Lane ${laneName(card.lane)}, ${columnTitle(card.column)}.${
+      waitsOn.length > 0 ? ` Waits on: ${waitsOn.join("; ")}.` : ""
+    }`
+  }
   // useId's characters aren't all valid in url(#…): keep letters, digits, - and _.
   const markerId = `graph${useId().replace(/[^\w-]/g, "")}`
   const root = useRef<HTMLDivElement>(null)
@@ -121,7 +148,13 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
     <div ref={root} className="flex overflow-hidden rounded-xl border border-line bg-card">
       {/* Lane titles stay put while the columns scroll sideways. */}
       <div className="w-40 shrink-0 border-r border-line sm:w-52">
-        <div {...place({ height: GRAPH.headerHeight })} />
+        <p
+          className={`flex items-center px-3 ${HEADING}`}
+          title="Each row is a milestone: its sub-tasks, and tasks with its release"
+          {...place({ height: GRAPH.headerHeight })}
+        >
+          Milestone
+        </p>
         {graph.lanes.map((lane, i) => (
           <LaneHeader
             key={lane.key}
@@ -136,7 +169,8 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
           {geo.columns.map(c => (
             <p
               key={c.column}
-              className="absolute top-0 flex items-center text-xs font-medium text-muted"
+              className={`absolute top-0 flex items-center ${HEADING}`}
+              title={COLUMN_HINT(c.column)}
               {...place({ left: c.x, width: GRAPH.cardWidth, height: GRAPH.headerHeight })}
             >
               {c.title}
@@ -197,6 +231,7 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
               <Card
                 card={card}
                 blockedByOpen={openBlockers(card.task, byId).length}
+                description={describe(card)}
                 project={card.external ? projectName(card.task.projectId) : null}
               />
             </div>
@@ -251,7 +286,17 @@ function LaneHeader({ lane, height, byRelease }: { lane: GraphLane; height: numb
   )
 }
 
-function Card({ card, blockedByOpen, project }: { card: GraphCard; blockedByOpen: number; project: string | null }) {
+function Card({
+  card,
+  blockedByOpen,
+  project,
+  description,
+}: {
+  card: GraphCard
+  blockedByOpen: number
+  project: string | null
+  description: string
+}) {
   const t: Task = card.task
   const greyed = card.closed || card.external
   const border = card.closed
@@ -287,6 +332,7 @@ function Card({ card, blockedByOpen, project }: { card: GraphCard; blockedByOpen
           />
         )}
         {card.inLoop && <span className="font-medium text-(--danger-fg)">Loop</span>}
+        <span className="sr-only">{description}</span>
       </span>
     </TaskLink>
   )

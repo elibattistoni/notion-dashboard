@@ -3,6 +3,7 @@ import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { DependencyBadge } from "@/components/dashboard/TaskBits"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
+import { ProjectGraphView } from "@/components/dashboard/ProjectGraph"
 import { AppShell } from "@/components/dashboard/Shell"
 import { previousEntryIsSamePage } from "@/components/dashboard/TaskLink"
 import { TaskList } from "@/components/dashboard/TaskList"
@@ -125,6 +126,21 @@ describe("Project page", () => {
     navigation.search = "id=nope"
     renderWithData(<ProjectPage tab="list" />)
     expect(await screen.findByText("Project not found")).toBeInTheDocument()
+  })
+})
+
+describe("Project graph", () => {
+  it("tells screen readers each card's lane, column and the tasks it waits on", async () => {
+    renderWithData(<ProjectGraphView projectId="garden" />)
+    const card = await screen.findByRole("link", { name: /Frost alerts on the phone/ })
+    expect(card).toHaveAccessibleName(
+      expect.stringContaining(
+        "Lane Weather release: R0.2, After 2 steps. Waits on: Weather service client; Frost date markers.",
+      ),
+    )
+    expect(screen.getByRole("link", { name: /^Store the API key/ })).toHaveAccessibleName(
+      expect.stringContaining("Lane No milestone, Ready now."),
+    )
   })
 })
 
