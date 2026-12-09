@@ -18,7 +18,7 @@ import { useDataSource } from "@/components/sources/SourceContext"
 import { backoffMs, COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, startPolling } from "@/lib/data/polling"
 import { errorMessage, type SourceKind } from "@/lib/data/source"
 import { currentDay, subscribeToDayChanges } from "@/lib/data/today"
-import type { DocContent, TaskComments, TaskContent, Workspace } from "@/lib/data/types"
+import type { DocContent, TaskComments, TaskContent, TaskTimeLog, Workspace } from "@/lib/data/types"
 
 export type LoadStatus = "loading" | "ready" | "error"
 
@@ -447,6 +447,71 @@ export function useTaskContent(taskId: string): ContentResult {
 
   // A result for another task or an older attempt counts as loading.
   const value: ContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }
+  return { ...value, retry }
+}
+
+/** What the Time log panel shows: the task's entries, loading or failed (useTaskTimeLog). */
+export type TimeLogState =
+  | { status: "loading"; log: null; error: null }
+  | { status: "ready"; log: TaskTimeLog; error: null }
+  | { status: "error"; log: null; error: string }
+
+export type TimeLogResult = TimeLogState & {
+  /** Loads the entries again (the panel's own Try again). */
+  retry: () => void
+}
+
+/**
+ * The Time log entries of one task, loaded only while `enabled` (the window's Time log panel is open):
+ * one request (one Notion query) per load. Loaded again when the task's total (Task.timeSpentMin, from
+ * the workspace checks) changes, on its own retry and on the page's Try again; reopening the panel
+ * reloads only what isn't on screen yet. A new entry doesn't change the task's Last edited, so the total
+ * and with it the list follow the server's full read, every 5 minutes (README, "Live updates").
+ * While a reload runs, and when it fails, the entries on screen stay.
+ */
+export function useTaskTimeLog(taskId: string, enabled: boolean): TimeLogResult {
+  const source = useDataSource()
+  const { retries, workspace } = useData()
+  const task = workspace.tasks.find(t => t.id === taskId)
+  const [ownRetries, setOwnRetries] = useState(0)
+  const retry = useCallback(() => setOwnRetries(n => n + 1), [])
+  // The total is part of the key: when it changes, the entries changed too.
+  const key = `${taskId}:${retries}:${ownRetries}:${task?.timeSpentMin ?? ""}`
+  const [state, setState] = useState<{ taskId: string; key: string; value: TimeLogState } | null>(null)
+  const present = task !== undefined
+  /** The key of the entries on screen: no reload for them when the panel opens again. */
+  const shownKey = state?.taskId === taskId && state.value.status === "ready" ? state.key : null
+
+  useEffect(() => {
+    if (!enabled || !present || shownKey === key) return
+    const controller = new AbortController()
+    source.loadTaskTimeLog(taskId, controller.signal).then(
+      log => {
+        if (controller.signal.aborted) return
+        setState(s =>
+          s?.taskId === taskId && s.value.status === "ready" && JSON.stringify(s.value.log) === JSON.stringify(log)
+            ? { ...s, key } // Nothing new: the same object stays on screen.
+            : { taskId, key, value: { status: "ready", log, error: null } },
+        )
+      },
+      e => {
+        if (controller.signal.aborted) return
+        // A failed reload keeps the entries on screen; a failed first load says why.
+        setState(s =>
+          s?.taskId === taskId && s.value.status === "ready"
+            ? s
+            : { taskId, key, value: { status: "error", log: null, error: errorMessage(e) } },
+        )
+      },
+    )
+    return () => controller.abort()
+  }, [source, taskId, key, enabled, present, shownKey])
+
+  // Entries of another task count as loading; an error stays only for the attempt it belongs to.
+  const value: TimeLogState =
+    state?.taskId === taskId && (state.value.status === "ready" || state.key === key)
+      ? state.value
+      : { status: "loading", log: null, error: null }
   return { ...value, retry }
 }
 

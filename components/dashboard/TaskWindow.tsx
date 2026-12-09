@@ -1,13 +1,14 @@
 "use client"
 
 // The task window: properties, description and checklist, plus side panels toggled by the icons
-// on its right edge (comments, linked docs, GitHub, status history, dependencies).
+// on its right edge (comments, linked docs, GitHub, status history, dependencies, time log).
 // Shown in the modal while the URL has ?task=<id>. The properties come with the workspace; the body
-// and comments load on their own when the window opens (useTaskContent).
+// and comments load on their own when the window opens (useTaskContent), the time log entries when
+// their panel opens (useTaskTimeLog).
 
 import Link from "next/link"
 import { useState } from "react"
-import { formatDateTime } from "@/lib/data/format"
+import { formatDateTime, formatMinutes } from "@/lib/data/format"
 import {
   checklistProgress,
   discussionComments,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/data/tasks"
 import type { Doc, Task } from "@/lib/data/types"
 import { projectHref } from "@/lib/routes"
-import { useData, useTaskContent, type ContentResult } from "./DataProvider"
+import { useData, useTaskContent, useTaskTimeLog, type ContentResult, type TimeLogResult } from "./DataProvider"
 import { PageBody, Rich } from "./PageBody"
 import { Skeleton } from "./Skeleton"
 import {
@@ -36,7 +37,7 @@ import { CopyLinkButton } from "./CopyLinkButton"
 import { DocLink, TaskLink, useCloseWindow, useTaskHref } from "./TaskLink"
 import { CloseButton, OpenInNotion, WindowNotFound } from "./WindowBits"
 
-export type PanelId = "comments" | "docs" | "github" | "history" | "dependencies"
+export type PanelId = "comments" | "docs" | "github" | "history" | "dependencies" | "time"
 
 const PANELS: { id: PanelId; label: string; icon: React.ReactNode }[] = [
   {
@@ -78,6 +79,12 @@ const PANELS: { id: PanelId; label: string; icon: React.ReactNode }[] = [
       <path d="M6.5 9.5 9.5 6.5M7 4.5l1.25-1.25a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.25 1.25a2.5 2.5 0 0 1-3.5-3.5L5.5 8" />
     ),
   },
+  {
+    id: "time",
+    label: "Time log",
+    // An hourglass: the status history already uses a clock.
+    icon: <path d="M4.5 2h7M4.5 14h7M5.5 2v2.5L8 8l2.5-3.5V2M5.5 14v-2.5L8 8l2.5 3.5V14" strokeLinejoin="round" />,
+  },
 ]
 
 /** Below Tailwind's md breakpoint (48rem) the side panels stack under the description. */
@@ -91,6 +98,8 @@ export function TaskWindow({ taskId }: { taskId: string }) {
   const { workspace, status, today, error, reload, source } = useData()
   const content = useTaskContent(taskId)
   const [openPanels, setOpenPanels] = useState<PanelId[]>(["comments"])
+  // Loaded only while its panel is open: most windows never need it.
+  const timeLog = useTaskTimeLog(taskId, openPanels.includes("time"))
   const close = useCloseWindow()
   const taskHref = useTaskHref()
   const titleId = `task-title-${taskId}`
@@ -223,6 +232,17 @@ export function TaskWindow({ taskId }: { taskId: string }) {
             <dd>{task.start ? formatDateTime(task.start) : <Empty />}</dd>
             <dt className="text-muted">Completed</dt>
             <dd>{task.completed ? formatDateTime(task.completed) : <Empty />}</dd>
+            <dt className="text-muted">Time spent</dt>
+            <dd>
+              {task.timeSpentMin ? (
+                <>
+                  {formatMinutes(task.timeSpentMin)}
+                  {task.timeSpentPartial && <span className="text-muted"> (may be incomplete)</span>}
+                </>
+              ) : (
+                <Empty />
+              )}
+            </dd>
             <dt className="text-muted">Tags</dt>
             <dd className="flex flex-wrap gap-1">
               {task.tags.length > 0 ? task.tags.map(t => <TagChip key={t} tag={t} />) : <Empty />}
@@ -281,7 +301,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
                   </button>
                 </header>
                 <div className="p-3 text-sm">
-                  <PanelBody id={p.id} task={task} byId={byId} content={content} docs={projectDocs} />
+                  <PanelBody id={p.id} task={task} byId={byId} content={content} docs={projectDocs} timeLog={timeLog} />
                 </div>
               </section>
             ))}
@@ -411,12 +431,14 @@ function PanelBody({
   byId,
   content,
   docs,
+  timeLog,
 }: {
   id: PanelId
   task: Task
   byId: Map<string, Task>
   content: ContentResult
   docs: Doc[]
+  timeLog: TimeLogResult
 }) {
   const { today } = useData()
 
@@ -521,6 +543,8 @@ function PanelBody({
         </ol>
       )
     }
+    case "time":
+      return <TimeLogBody task={task} timeLog={timeLog} />
     case "dependencies": {
       const blockers = task.blockedBy.map(d => byId.get(d)).filter(t => t !== undefined)
       const blocking = task.blocking.map(d => byId.get(d)).filter(t => t !== undefined)
@@ -575,6 +599,56 @@ function PanelBody({
   }
 }
 
+/** The task's Time log entries, newest first: when, who logged it, how long. */
+function TimeLogBody({ task, timeLog }: { task: Task; timeLog: TimeLogResult }) {
+  if (timeLog.status === "loading") return <Muted>Loading…</Muted>
+  if (timeLog.status === "error") {
+    return (
+      <div role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p>Couldn&apos;t load the time log: {timeLog.error}</p>
+        <button
+          type="button"
+          onClick={timeLog.retry}
+          className="mt-2 rounded px-2 py-0.5 font-medium outline-none hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-950"
+        >
+          Try again
+        </button>
+      </div>
+    )
+  }
+  const { entries, truncated } = timeLog.log
+  const notes = (
+    <>
+      {truncated && <Truncated what="time log" />}
+      {!truncated && task.timeSpentPartial && <Truncated what="time total" />}
+    </>
+  )
+  if (entries.length === 0) {
+    return (
+      <>
+        {notes}
+        <Muted>No time logged yet.</Muted>
+      </>
+    )
+  }
+  return (
+    <>
+      {notes}
+      <ol className="space-y-2">
+        {entries.map(e => (
+          <li key={e.id} className="flex items-baseline justify-between gap-3">
+            <p className="min-w-0">
+              <span className="block text-xs">{formatDateTime(e.start)}</span>
+              <span className="block text-xs text-muted">{e.source ?? "Unknown source"}</span>
+            </p>
+            <span className="shrink-0 tabular-nums">{e.minutes === null ? <Empty /> : formatMinutes(e.minutes)}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  )
+}
+
 /** A task inside the window: opens on top of this one, which × and Esc show again (see TaskLink). */
 function TaskRef({ task, today, compact = false }: { task: Task; today?: string | null; compact?: boolean }) {
   return (
@@ -589,12 +663,16 @@ function TaskRef({ task, today, compact = false }: { task: Task; today?: string 
   )
 }
 
-const TRUNCATED: Record<"page" | "unread page" | "comments", string> = {
+const TRUNCATED: Record<"page" | "unread page" | "comments" | "time log" | "time total", string> = {
   page: "This page is longer than the dashboard reads: the description and checklist are incomplete. Open the task in Notion for the rest.",
   "unread page":
     "Part of this page couldn't be read from Notion: the description and checklist are incomplete. Open the task in Notion for the rest.",
   comments:
     "This task has more comments than the dashboard reads: some comments and status changes are missing. Open the task in Notion for the rest.",
+  "time log":
+    "This task has more time entries than the dashboard reads: the oldest are missing. Open the Time log in Notion for the rest.",
+  "time total":
+    "This task has more than 25 time entries: Notion's total may leave some out. The entries below are complete.",
 }
 
 /**

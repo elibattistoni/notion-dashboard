@@ -1,5 +1,12 @@
 import { buildFixtures } from "@/lib/data/fixtures"
-import { formatDateTime, relativeDay, relativeTime, statusCommentText, timeOrDateTime } from "@/lib/data/format"
+import {
+  formatDateTime,
+  formatMinutes,
+  relativeDay,
+  relativeTime,
+  statusCommentText,
+  timeOrDateTime,
+} from "@/lib/data/format"
 import {
   addDays,
   buildListGroups,
@@ -46,6 +53,16 @@ function task(t: Partial<Task> & Pick<Task, "id">): Task {
     ...t,
   }
 }
+
+describe("formatMinutes", () => {
+  it("writes tracked time as Notion's Time spent does", () => {
+    expect(formatMinutes(0)).toBe("0 min")
+    expect(formatMinutes(45)).toBe("45 min")
+    expect(formatMinutes(60)).toBe("1 h")
+    expect(formatMinutes(130)).toBe("2 h 10 min")
+    expect(formatMinutes(1501)).toBe("25 h 1 min")
+  })
+})
 
 describe("dates", () => {
   it("adds days across month and year boundaries", () => {

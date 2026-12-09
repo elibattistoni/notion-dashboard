@@ -274,6 +274,36 @@ describe("Task window", () => {
     }
   }
 
+  it("shows the time spent, and loads the time log only when its panel opens", async () => {
+    const demo = createDemoSource()
+    const loadTaskTimeLog = jest.fn((id: string) => demo.loadTaskTimeLog(id))
+    renderWithData(<TaskWindow taskId="g1" />, { ...demo, loadTaskTimeLog })
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    // g1's made-up entries: 35 + 95 + 50 + 45 minutes.
+    expect(screen.getByText("3 h 45 min")).toBeInTheDocument()
+    expect(loadTaskTimeLog).not.toHaveBeenCalled()
+    fireEvent.click(within(rail).getByRole("button", { name: /Time log/ }))
+    const panel = screen.getByRole("region", { name: "Time log" })
+    expect(await within(panel).findByText("1 h 35 min")).toBeInTheDocument()
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(4)
+    expect(loadTaskTimeLog).toHaveBeenCalledTimes(1)
+  })
+
+  it("says when the time log couldn't load, with its own Try again", async () => {
+    const demo = createDemoSource()
+    const loadTaskTimeLog = jest
+      .fn()
+      .mockRejectedValueOnce(new DataSourceError("Notion returned an error (rate_limited)."))
+      .mockImplementation((id: string) => demo.loadTaskTimeLog(id))
+    renderWithData(<TaskWindow taskId="g1" />, { ...demo, loadTaskTimeLog })
+    const rail = await screen.findByRole("toolbar", { name: "Side panels" })
+    fireEvent.click(within(rail).getByRole("button", { name: /Time log/ }))
+    const panel = screen.getByRole("region", { name: "Time log" })
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("rate_limited")
+    fireEvent.click(within(panel).getByRole("button", { name: "Try again" }))
+    expect(await within(panel).findByText("1 h 35 min")).toBeInTheDocument()
+  })
+
   it("says when the dependencies are only partly known, and doesn't claim the blockers are done", async () => {
     renderWithData(<TaskWindow taskId="g4" />, partialBlockers())
     const rail = await screen.findByRole("toolbar", { name: "Side panels" })
