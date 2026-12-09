@@ -49,6 +49,7 @@ The demo, with made-up data: dashboard, a project's task list, and a task window
 
 - Node 26 (see `.nvmrc`) and npm.
 - Optional: `gitleaks` for the pre-commit secret scan (`brew install gitleaks`).
+- Optional, for the desktop app: Rust and cargo (stable; checked with 1.100.1), macOS.
 
 ## Case study
 
@@ -83,6 +84,7 @@ npm start             # serve the build on http://127.0.0.1:4310
 npm run dev:demo      # demo (made-up data) on http://127.0.0.1:4311/demo/
 npm run build:demo    # static demo export in out/ (overwrites .next/, so run it after test:smoke)
 npm run build:pages   # product page + demo in dist-pages/, checked (runs build:demo and test:demo)
+npm run app:build     # desktop app: src-tauri/target/release/bundle/macos/Scorcio.app (see "Desktop app")
 
 npm run format:check  # Prettier
 npm run typecheck     # TypeScript
@@ -134,12 +136,37 @@ ln -s "$PWD/scripts/scorcio/scorcio" ~/.local/bin/scorcio
 - **The window, Linux:** with `wmctrl` installed and an X11 session, the window is found by its title (every page title ends with "Scorcio"; the demo's "Scorcio (demo)" doesn't match) and focused. On Wayland, or without `wmctrl`, or with `--project`, `--task` or `--doc` (wmctrl can't change a window's page), it opens a new window with `google-chrome` (or `chromium`) `--app=<url>`. A Chrome that can't be started is reported; one that starts and exits at once (e.g. no display) isn't detected yet. The server can't read the token on Linux yet (macOS Keychain only), so the dashboard shows the token error there.
 - **Timing** (this Mac, measured once): focus 0.2 s, cold start with the server 0.5–0.6 s, `--project` 1.2 s (it reads the project list from the server).
 
+## Desktop app
+
+Scorcio as a Mac app (Tauri 2) instead of a Chrome window: the app starts the dashboard server or reuses one that is running, shows the dashboard in its own window, opens links to other sites in the default browser, and stops the server it started when it quits. macOS only for now. Until the launcher switches to the app (task 43), `scorcio` above still opens the Chrome window; both work side by side.
+
+**Build and install** (from the main checkout, on `main`: like the launcher, the app runs the build of the checkout it was built in, a path fixed when the app is compiled):
+
+```sh
+npm ci && npm run build      # the dashboard build the app serves
+npm run app:build            # the app; needs Rust and cargo
+ditto src-tauri/target/release/bundle/macos/Scorcio.app /Applications/Scorcio.app
+```
+
+The app is unsigned: built on this Mac, it opens without the warning macOS shows for downloaded apps. A dashboard change needs only `npm run build` and a restart of the app (quit and open it); a change in `src-tauri/` needs `npm run app:build` and the copy again. The icon is the product page's ring (`site/favicon.svg`) on the light page colour, drawn at 1024 px (`src-tauri/icons/icon.png`; `npx tauri icon` makes `icon.icns` from it).
+
+**How it works** (`src-tauri/`: `src/main.rs` the window, menu and app events; `src/server.rs` the server; `src/links.rs` which URLs stay in the window; `cargo test` in `src-tauri/` tests the last two):
+
+- **Server:** on launch the window shows the app's own page ("Starting the dashboard…") and the app asks `GET /api/health` (500 ms). If the dashboard answers, the app uses it and leaves it running when it quits. If nothing answers, it starts `next start` from the checkout's last build the way the launcher does: Node from nvm's install of the `.nvmrc` version, an environment with only `HOME`, user, locale, temp folder, `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, `NODE_ENV=production` and `DATA_SOURCE=notion`, output in `~/Library/Logs/scorcio/server.log` with the launcher's file checks. It waits up to 15 s. If something else answers, the build or Node is missing, or the server doesn't start, the window says what to fix, and ⌘R tries again. Measured on this Mac: the server answers 0.7 s after the app opens.
+- **Stopping:** the app holds the server's stdin open as a pipe, and `src-tauri/server/stop-with-app.js` (loaded with `node --require`) stops the server when that pipe closes. So the server stops when the app quits (⌘Q, or closing the window), and also when the app crashes or is force-quit: measured 0.14 s after both ⌘Q and `kill -9`. The app writes no PID file, so `scorcio --stop` and `--restart` don't manage a server the app started.
+- **Links:** only pages of `http://127.0.0.1:4310` and the app's own page open in the window. Links to other sites (`http`, `https`, `mailto`), `target="_blank"` ones included, go to `/usr/bin/open`, which opens them in the default browser; other schemes (`file:`, `javascript:`, other apps) are dropped. The app never opens a second window.
+- **No native access for the page:** the app grants no capabilities (there is no `src-tauri/capabilities/`) and registers no plugin commands, so the dashboard page, or a bug in it, can't call the app's native side: from the page, `app.version`, `window.title` and `webview.get_all_webviews` are refused (checked once with a debug build). The Notion token, the Host check and the CSP stay in the Next.js server as before.
+- **One instance:** a second launch focuses the open window and exits. With `--url <page>` the window moves to that page; only a URL of `http://127.0.0.1:4310` counts, anything else is ignored. Example: `/Applications/Scorcio.app/Contents/MacOS/scorcio --url 'http://127.0.0.1:4310/'`. The second launch reaches the first through a socket in `/tmp` that only your user can connect to (`tauri-plugin-single-instance`).
+- **Menu:** the usual Mac menus, plus View > Reload (⌘R), Back (⌘[) and Forward (⌘]). The window title follows the page's.
+- **Not yet:** find in page (⌘F), remembering the window's size and position, Linux, start at login, a CI check for the Rust code.
+
 ## Folders
 
 - `site/`: the Scorcio product page (static HTML and CSS, fonts) and `build.mjs`, which puts it together with the demo for GitHub Pages.
 - `app/`: routes. `(dashboard)/` holds the pages shared by both builds; `api/` (local build only) reads Notion.
 - `components/dashboard/`: the views; `components/sources/`: which data source a build uses.
 - `lib/data/`: the data model, the data-source interface, the demo source and the pure task logic; `lib/notion/`: server-only Notion reads.
+- `src-tauri/`: the desktop app (Tauri 2, Rust), see "Desktop app". Not part of CI yet: `cargo test` and `cargo clippy` run by hand in that folder.
 - `spikes/`, `scripts/`: standalone Node scripts (R0.0 API test, one-time data migration, the `scorcio` launcher), each with its own `package.json`. They are not part of the app's checks. The migration (`scripts/history-to-comments`) ran once on 27 Nov 2026; its `apply` command is disabled, so it can't run again.
 
 ## Reading a task's page
