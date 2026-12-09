@@ -26,6 +26,10 @@ export type ProjectType = (typeof PROJECT_TYPES)[number]
 export const AREAS = ["Portfolio", "Freelance", "AI & GitHub"] as const
 export type Area = (typeof AREAS)[number]
 
+/** Work Hub › Time log › Source: who logged a stretch of work. */
+export const TIME_SOURCES = ["Claude", "Codex", "dashboard", "manual"] as const
+export type TimeSource = (typeof TIME_SOURCES)[number]
+
 /** Work Hub › Projects › Stage: whether a project is being worked on. */
 export const STAGES = ["active", "backlog", "paused"] as const
 export type Stage = (typeof STAGES)[number]
@@ -79,6 +83,17 @@ export interface Task {
   prLink: string | null
   /** Checklist progress, when the source knows it without loading the page body; null otherwise. */
   checklistProgress: ChecklistProgress | null
+  /**
+   * Tracked time in whole minutes: the sum of the task's Time log entries (Tasks › Time spent (min)).
+   * 0 when nothing is logged; null when the source can't tell (a missing column, a result Notion
+   * couldn't work out).
+   */
+  timeSpentMin: number | null
+  /**
+   * True when the task has more Time log entries than Notion returns with the task (25): Notion's
+   * docs say the total may then leave some out. The Time log panel lists the entries themselves.
+   */
+  timeSpentPartial: boolean
   /** Local date-time, YYYY-MM-DDTHH:MM:SS */
   lastEdited: string
 }
@@ -167,6 +182,26 @@ export type TaskComments = Pick<TaskContent, "comments" | "commentsTruncated">
  * mean the same) but with higher limits, and without comments or a checklist.
  */
 export type DocContent = Pick<TaskContent, "body" | "bodyTruncated" | "bodyReadFailed">
+
+/** A row of the Time log database: one stretch of work on a task. */
+export interface TimeEntry {
+  id: string
+  /**
+   * When the work started: local date-time (YYYY-MM-DDTHH:MM:SS), or a date (YYYY-MM-DD) when Notion
+   * has no time. A row without a Start (a manual row with minutes only) gives the time it was created.
+   */
+  start: string
+  /** Whole minutes (Time log › Minutes); null when Notion couldn't work them out. */
+  minutes: number | null
+  source: TimeSource | null
+}
+
+/** What the task window's Time log panel loads: the task's entries, newest first. */
+export interface TaskTimeLog {
+  entries: TimeEntry[]
+  /** True when the task has more entries than a source reads (the list is partial). */
+  truncated: boolean
+}
 
 export interface Project {
   id: string

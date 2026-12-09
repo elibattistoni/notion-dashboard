@@ -11,6 +11,7 @@ import {
   ReleaseChip,
   StatusPill,
   TagChip,
+  TimeSpent,
   TypeIcon,
 } from "./TaskBits"
 import { CopyLinkButton } from "./CopyLinkButton"
@@ -102,7 +103,8 @@ export function TaskRow({
         </span>
         <span className="flex shrink-0 items-center gap-3">
           {/* Narrow rows (phones, dashboard cards): only due date and priority, so the task name keeps
-              room; from 36rem the dependencies, checklist and release; from 48rem the tags and project.
+              room; from 36rem the dependencies, checklist, time spent and release; from 48rem the tags and
+              project.
               The task window shows everything. */}
           <span className="hidden items-center gap-3 @xl:flex">
             <DependencyBadge
@@ -112,6 +114,7 @@ export function TaskRow({
               blockingPartial={task.blockingTruncated}
             />
             <ChecklistProgress progress={task.checklistProgress} />
+            <TimeSpent task={task} />
             <ReleaseChip release={task.release} />
           </span>
           {/* Fixed width from 36rem, so the release column lines up whatever the due date: 108 px fits

@@ -13,6 +13,8 @@ import type {
   RichSpan,
   Task,
   TaskContent,
+  TimeEntry,
+  TimeSource,
   Workspace,
 } from "./types"
 
@@ -20,7 +22,7 @@ import type {
  * A task as written below: properties and content together, split by buildFixtures. Most tasks give
  * their body as plain paragraphs and a checklist (drawn in that order); a task can give a full `body`.
  */
-type FixtureTask = Omit<Task, "checklistProgress"> &
+type FixtureTask = Omit<Task, "checklistProgress" | "timeSpentMin" | "timeSpentPartial"> &
   Pick<TaskContent, "comments"> & { description: string[]; checklist: ChecklistItem[]; body?: BodyBlock[] }
 
 /** Plain text as rich text. */
@@ -154,6 +156,8 @@ export interface Fixtures {
   contents: Record<string, TaskContent>
   /** Body by doc id. */
   docContents: Record<string, DocContent>
+  /** Time log entries by task id, newest first; a task without any is left out. */
+  timeLogs: Record<string, TimeEntry[]>
 }
 
 export function buildFixtures(today: string): Fixtures {
@@ -601,6 +605,28 @@ export function buildFixtures(today: string): Fixtures {
     }),
   ]
 
+  // Time log entries: a few stretches of work on the busier tasks, as the agents and Elisa log them.
+  let entrySeq = 0
+  const entry = (offset: number, time: string, minutes: number, source: TimeSource): TimeEntry => ({
+    id: `e${++entrySeq}`,
+    start: at(offset, time),
+    minutes,
+    source,
+  })
+  const timeLogs: Record<string, TimeEntry[]> = {
+    g1: [
+      entry(0, "08:40", 35, "Claude"),
+      entry(-1, "14:05", 95, "Claude"),
+      entry(-2, "10:20", 50, "Codex"),
+      entry(-4, "09:10", 45, "manual"),
+    ],
+    g1a: [entry(-2, "15:10", 70, "Claude")],
+    g5: [entry(-6, "13:00", 120, "Claude"), entry(-7, "16:30", 25, "Codex")],
+    r1: [entry(-1, "20:15", 40, "manual"), entry(-5, "14:00", 65, "Claude")],
+    b2: [entry(-2, "10:30", 150, "Claude")],
+    b4: [entry(-2, "11:00", 85, "Claude"), entry(-3, "09:15", 30, "Codex")],
+  }
+
   const contents: Record<string, TaskContent> = {}
   const rows = tasks.map(({ description, checklist: items, body: fullBody, comments, ...props }): Task => {
     const body: BodyBlock[] = fullBody ?? [
@@ -616,11 +642,12 @@ export function buildFixtures(today: string): Fixtures {
       bodyReadFailed: false,
       commentsTruncated: false,
     }
-    return { ...props, checklistProgress: checklistProgress(checklist) }
+    const timeSpentMin = (timeLogs[props.id] ?? []).reduce((sum, e) => sum + (e.minutes ?? 0), 0)
+    return { ...props, checklistProgress: checklistProgress(checklist), timeSpentMin, timeSpentPartial: false }
   })
   const bodies = docBodies()
   const docContents: Record<string, DocContent> = Object.fromEntries(
     docs.map(d => [d.id, { body: bodies[d.id] ?? [], bodyTruncated: false, bodyReadFailed: false }]),
   )
-  return { workspace: { projects, tasks: rows, docs }, contents, docContents }
+  return { workspace: { projects, tasks: rows, docs }, contents, docContents, timeLogs }
 }
