@@ -197,6 +197,8 @@ The theme (`components/ThemeToggle.tsx`) and the sidebar's width (`components/da
 
 The sidebar's width is the CSS variable `--sidebar-width` (default in `app/globals.css`), read by the sidebar's `md:w-(--sidebar-width)` class. The scripts set it through `element.style` (CSSOM), which the CSP allows; a `style` attribute in the HTML would be blocked. Drag the separator, or focus it and use ←/→ (16 px), Home and End; double-click resets it. Between 192 and 400 px, on wide screens only.
 
+The sidebar's stage filter (`components/dashboard/StageFilter.tsx`, rules in `lib/data/stage-filter.ts`) is kept in `localStorage` too, under `project-stage-filter`, but needs no head script: the server and the first browser render use the default (Active) and the saved choice applies right after. Each project has a **Stage** in Notion (Projects database, select: `active`, `backlog`, `paused`), read with the workspace query, so it costs no extra request. The filter shows one stage or All; a project without a stage counts as active, and the open project stays listed whatever its stage. A new stage in Notion needs one line in `STAGES` (`lib/data/types.ts`).
+
 ## Known limitations (R0.0)
 
 - The dashboard UI is a prototype with made-up data; only the home page reads Notion (the latest edited task).

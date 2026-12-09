@@ -284,7 +284,7 @@ describe("fixtures", () => {
 })
 
 describe("groupByArea", () => {
-  const project = (id: string, area: Project["area"]): Project => ({ id, name: id, area, type: null })
+  const project = (id: string, area: Project["area"]): Project => ({ id, name: id, area, type: null, stage: null })
 
   it("groups by Area in the Notion order, projects without an area last", () => {
     const groups = groupByArea([

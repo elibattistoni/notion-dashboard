@@ -182,7 +182,10 @@ describe("projects and docs", () => {
       name: "Garden",
       area: null,
       type: "Client",
+      stage: null,
     })
+    expect(mapProject(page({ Stage: select("backlog") })).stage).toBe("backlog")
+    expect(mapProject(page({ Stage: select("someday") })).stage).toBeNull() // an option the app doesn't know yet
     expect(mapProject(page({ Area: select("Freelance") })).area).toBe("Freelance")
     expect(mapProject(page({ Area: select("Hobby") })).area).toBeNull() // an option the app doesn't know yet
     expect(

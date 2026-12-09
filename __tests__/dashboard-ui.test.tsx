@@ -25,7 +25,10 @@ beforeAll(() => {
   })
 })
 
-beforeEach(() => navigation.reset())
+beforeEach(() => {
+  navigation.reset()
+  localStorage.clear()
+})
 
 /** Fakes the browser's Navigation API: the tab's history entries, the last one current. */
 function stubHistory(...urls: string[]) {
@@ -97,7 +100,11 @@ describe("TaskList", () => {
   })
 
   it("shows an empty state for a project without tasks", async () => {
-    const empty = { projects: [{ id: "garden", name: "Garden Planner", area: null, type: null }], tasks: [], docs: [] }
+    const empty = {
+      projects: [{ id: "garden", name: "Garden Planner", area: null, type: null, stage: null }],
+      tasks: [],
+      docs: [],
+    }
     renderWithData(<TaskList projectId="garden" />, fixedSource(empty))
     expect(await screen.findByText("No tasks in this project yet")).toBeInTheDocument()
   })
@@ -212,6 +219,7 @@ describe("App shell", () => {
 
   it("groups the projects in the sidebar by Area", async () => {
     renderWithData(<AppShell>page</AppShell>)
+    fireEvent.click(screen.getByRole("button", { name: "All" })) // Home lab is backlog, hidden by default
     const portfolio = await screen.findByRole("group", { name: "Portfolio" })
     expect(
       within(portfolio)
