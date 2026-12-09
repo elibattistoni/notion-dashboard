@@ -28,17 +28,13 @@ describe("filterByStage", () => {
   const projects = [project("a", "active"), project("b", "backlog"), project("c", "paused"), project("d", null)]
 
   it("lists one stage; a project without a stage counts as active", () => {
-    expect(filterByStage(projects, "active", null).map(p => p.id)).toEqual(["a", "d"])
-    expect(filterByStage(projects, "backlog", null).map(p => p.id)).toEqual(["b"])
-    expect(filterByStage(projects, "paused", null).map(p => p.id)).toEqual(["c"])
+    expect(filterByStage(projects, "active").map(p => p.id)).toEqual(["a", "d"])
+    expect(filterByStage(projects, "backlog").map(p => p.id)).toEqual(["b"])
+    expect(filterByStage(projects, "paused").map(p => p.id)).toEqual(["c"])
   })
 
   it("lists everything for All", () => {
-    expect(filterByStage(projects, "all", null)).toHaveLength(4)
-  })
-
-  it("keeps the open project, whatever its stage", () => {
-    expect(filterByStage(projects, "active", "c").map(p => p.id)).toEqual(["a", "c", "d"])
+    expect(filterByStage(projects, "all")).toHaveLength(4)
   })
 })
 
@@ -108,18 +104,22 @@ describe("sidebar stage filter", () => {
     expect(screen.getByText("No projects.").closest("[role=status]")).not.toBeNull()
   })
 
-  it("keeps a hidden project listed only on its own project pages", async () => {
-    navigation.pathname = "/"
-    navigation.search = "?id=Shed"
-    const dashboard = renderWithData(<AppShell>page</AppShell>, fixedSource(workspace))
-    await screen.findByRole("link", { name: /Garden/ })
-    expect(has("Shed")).toBe(false) // an ?id= on the Dashboard belongs to nothing
-    dashboard.unmount()
-
+  it("is strict: the open project of another stage is not listed, and is listed and highlighted under its own", async () => {
     navigation.pathname = "/project"
+    navigation.search = "?id=Shed"
     renderWithData(<AppShell>page</AppShell>, fixedSource(workspace))
-    await screen.findByRole("link", { name: /Shed/ })
+    await screen.findByRole("link", { name: /Garden/ })
+    expect(screen.getByText("page")).toBeInTheDocument() // the open project's page stays in the main area
+    expect(has("Shed")).toBe(false)
+    expect(screen.getAllByRole("link").filter(l => l.getAttribute("aria-current") === "page")).toEqual([])
+
+    fireEvent.click(screen.getByRole("button", { name: "Paused" }))
     expect(screen.getByRole("link", { name: /Shed/ })).toHaveAttribute("aria-current", "page")
+    expect(has("Garden")).toBe(false)
+
+    fireEvent.click(screen.getByRole("button", { name: "Backlog" }))
+    expect(has("Shed")).toBe(false)
+    expect(screen.getByText("page")).toBeInTheDocument()
   })
 })
 
