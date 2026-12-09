@@ -196,6 +196,12 @@ fn prepare_server(app: &AppHandle) -> Result<(), String> {
     match server::check_health_now() {
         server::Health::Ours => return Ok(()),
         server::Health::Other => return Err(something_else_on_port()),
+        // Something listens but doesn't answer yet: maybe another starter's server setting up.
+        server::Health::NoAnswer => match server::wait_for_health(server::START_TIMEOUT, None) {
+            server::Health::Ours => return Ok(()),
+            server::Health::Down => {} // it went away: start our own
+            _ => return Err(something_else_on_port()),
+        },
         server::Health::Down => {}
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set.")?;
@@ -204,7 +210,7 @@ fn prepare_server(app: &AppHandle) -> Result<(), String> {
     let started = Arc::new(server::start(&setup)?);
     let own = &app.state::<OwnServer>().0;
     *own.lock().unwrap() = Some(started.clone());
-    let health = server::wait_for_health(server::START_TIMEOUT, &started);
+    let health = server::wait_for_health(server::START_TIMEOUT, Some(&started));
     if health == server::Health::Ours && !started.has_exited() {
         return Ok(()); // ours: stays in OwnServer
     }
@@ -219,7 +225,7 @@ fn prepare_server(app: &AppHandle) -> Result<(), String> {
     match health {
         server::Health::Ours => Ok(()), // another starter's server answers
         server::Health::Other => Err(something_else_on_port()),
-        server::Health::Down => Err(format!(
+        server::Health::Down | server::Health::NoAnswer => Err(format!(
             "The dashboard server didn't start within {} s. Its log: {}",
             server::START_TIMEOUT.as_secs(),
             setup.log_file().display()
@@ -243,11 +249,16 @@ fn show_status(window: &WebviewWindow, message: &str) {
     let _ = window.set_title("Scorcio");
 }
 
-/// ⌘R: reloads the dashboard, or on the app's own page (an error) tries the server again.
+/// ⌘R: reloads the dashboard, or on the error page tries the server again. While the app is still
+/// starting (its own page without a message, or a navigation not yet applied) it does nothing, so
+/// a second attempt can't replace the page the first one is about to show.
 fn reload(app: &AppHandle, window: &WebviewWindow) {
-    if window.url().is_ok_and(|url| links::is_dashboard(&url)) {
+    let Ok(url) = window.url() else { return };
+    if links::is_dashboard(&url) {
         let _ = window.reload();
-    } else if !app.state::<Connecting>().0.load(Ordering::SeqCst) {
+    } else if url.fragment().is_some_and(|message| !message.is_empty())
+        && !app.state::<Connecting>().0.load(Ordering::SeqCst)
+    {
         let url = Url::parse("tauri://localhost/index.html").expect("valid app page URL");
         let _ = window.navigate(url);
         connect(app.clone(), window.clone());

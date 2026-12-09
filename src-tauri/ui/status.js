@@ -17,3 +17,10 @@ function show() {
 
 window.addEventListener("hashchange", show)
 show()
+
+// A start takes at most about 30 s (main.rs). Still here after that, the dashboard didn't load:
+// put a message in the URL, which also lets ⌘R try again (main.rs, reload).
+const GIVE_UP_MS = 40_000
+setTimeout(() => {
+  if (!location.hash) location.hash = encodeURIComponent("The dashboard didn't load.")
+}, GIVE_UP_MS)

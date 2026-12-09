@@ -40,6 +40,9 @@ pub enum Health {
     Down,
     /// Something else answers, or the answer is not the dashboard's.
     Other,
+    /// Something accepts the connection but gives no full answer in time: possibly a dashboard
+    /// server that is still setting up (Next.js accepts connections before it can answer).
+    NoAnswer,
 }
 
 /// `GET /api/health` on the dashboard port; the whole check (connect, send, read) ends within
@@ -53,52 +56,88 @@ fn check_health_at(addr: SocketAddr, timeout: Duration) -> Health {
     let mut stream = match TcpStream::connect_timeout(&addr, timeout) {
         Ok(stream) => stream,
         Err(e) if e.kind() == ErrorKind::ConnectionRefused => return Health::Down,
-        Err(_) => return Health::Other,
+        Err(_) => return Health::NoAnswer,
     };
     let remaining = || deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero());
-    let Some(left) = remaining() else { return Health::Other };
+    let Some(left) = remaining() else {
+        return Health::NoAnswer;
+    };
     let _ = stream.set_write_timeout(Some(left));
     // HTTP/1.0: the answer comes without chunked encoding and the server closes the connection.
     let request = format!("GET /api/health HTTP/1.0\r\nHost: {HOST}:{PORT}\r\nAccept: application/json\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
-        return Health::Other;
+        return Health::NoAnswer;
     }
     let mut response = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {
-        let Some(left) = remaining() else { return Health::Other };
+        let Some(left) = remaining() else {
+            return Health::NoAnswer;
+        };
         let _ = stream.set_read_timeout(Some(left));
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => response.extend_from_slice(&chunk[..n]),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Health::NoAnswer,
             Err(_) => return Health::Other,
         }
         if response.len() > MAX_HEALTH_RESPONSE {
             return Health::Other;
         }
-        if is_complete(&response) {
-            break;
+        match framing(&response) {
+            Framing::Complete => break,
+            Framing::Invalid => return Health::Other,
+            Framing::Incomplete | Framing::UntilClose => {}
         }
     }
-    parse_health(&response)
+    // The connection closed: the answer must be whole.
+    match framing(&response) {
+        Framing::Complete | Framing::UntilClose => parse_health(&response),
+        Framing::Incomplete | Framing::Invalid => Health::Other,
+    }
 }
 
 /// The health answer is tiny: anything bigger is not the dashboard.
 const MAX_HEALTH_RESPONSE: usize = 16 * 1024;
 
-/// True once the headers and as many body bytes as Content-Length says have arrived.
-fn is_complete(response: &[u8]) -> bool {
+#[derive(Debug, PartialEq, Eq)]
+enum Framing {
+    /// Headers and as many body bytes as Content-Length says.
+    Complete,
+    /// Headers not finished, or fewer body bytes than Content-Length.
+    Incomplete,
+    /// Headers without Content-Length: the body ends when the server closes the connection.
+    UntilClose,
+    /// A Content-Length that can't be right (not a number, or more than a health answer can be).
+    Invalid,
+}
+
+fn framing(response: &[u8]) -> Framing {
     let Some(head_end) = response.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return false;
+        return Framing::Incomplete;
     };
     let head = String::from_utf8_lossy(&response[..head_end]);
-    let length = head.lines().find_map(|line| {
+    let declared = head.lines().find_map(|line| {
         let (name, value) = line.split_once(':')?;
         name.trim()
             .eq_ignore_ascii_case("content-length")
-            .then(|| value.trim().parse::<usize>().ok())?
+            .then(|| value.trim().to_string())
     });
-    length.is_some_and(|length| response.len() >= head_end + 4 + length)
+    let Some(declared) = declared else {
+        return Framing::UntilClose;
+    };
+    let Ok(length) = declared.parse::<usize>() else {
+        return Framing::Invalid;
+    };
+    if length > MAX_HEALTH_RESPONSE {
+        return Framing::Invalid;
+    }
+    let body = response.len() - (head_end + 4);
+    if body >= length {
+        Framing::Complete
+    } else {
+        Framing::Incomplete
+    }
 }
 
 /// Reads a raw HTTP answer: status 200 and the JSON body `{"app":"scorcio"}`.
@@ -121,17 +160,19 @@ fn parse_health(response: &[u8]) -> Health {
     }
 }
 
-/// Checks until the dashboard answers or the time is up; returns the last answer. If the server
-/// this app started has exited and nothing listens, it failed: no point waiting. If something
-/// answers that isn't the dashboard yet, keep waiting: another starter's server (the launcher's)
-/// may still be setting up.
-pub fn wait_for_health(total: Duration, server: &Server) -> Health {
+/// Checks until the dashboard answers or the time is up; returns the last answer. With `server`
+/// (one this app started): if it has exited and nothing listens, it failed, no point waiting.
+/// Without (waiting for another starter's server): nothing listening means that one is gone. If
+/// something answers that isn't the dashboard yet, keep waiting: another starter's server (the
+/// launcher's) may still be setting up.
+pub fn wait_for_health(total: Duration, server: Option<&Server>) -> Health {
     let end = Instant::now() + total;
     loop {
         let left = end.saturating_duration_since(Instant::now());
         let health = check_health(HEALTH_TIMEOUT.min(left.max(Duration::from_millis(1))));
         let now = Instant::now();
-        if health == Health::Ours || now >= end || (health == Health::Down && server.has_exited()) {
+        let failed = health == Health::Down && server.is_none_or(Server::has_exited);
+        if health == Health::Ours || now >= end || failed {
             return health;
         }
         thread::sleep(HEALTH_INTERVAL.min(end - now));
@@ -302,14 +343,19 @@ impl Server {
 
     /// Stops the server and waits for it (up to STOP_TIMEOUT, then it is killed).
     pub fn stop(&self) {
-        if self.has_exited() {
-            return;
+        {
+            // Held from the check to the signal: no one else can reap the child in between, so its
+            // process ID can't have gone to another process.
+            let mut child = self.child.lock().unwrap();
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            // Closing the pipe asks the server to stop (SIGTERM to itself); signal it too, in case.
+            drop(self.stdin.lock().unwrap().take());
+            // SAFETY: kill(2) on the process this app spawned; it is still running (just checked)
+            // and can't be reaped while this lock is held.
+            unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
         }
-        // Closing the pipe asks the server to stop (SIGTERM to itself); signal it too, in case.
-        drop(self.stdin.lock().unwrap().take());
-        let pid = self.child.lock().unwrap().id() as libc::pid_t;
-        // SAFETY: kill(2) on the process this app spawned, which hasn't been reaped yet.
-        unsafe { libc::kill(pid, libc::SIGTERM) };
         let end = Instant::now() + STOP_TIMEOUT;
         while Instant::now() < end {
             if self.has_exited() {
@@ -392,14 +438,49 @@ mod tests {
     }
 
     #[test]
-    fn response_complete() {
-        assert!(!is_complete(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n"));
-        assert!(!is_complete(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n{\"app\""));
-        assert!(is_complete(
-            b"HTTP/1.1 200 OK\r\ncontent-length: 17\r\n\r\n{\"app\":\"scorcio\"}"
-        ));
-        // Without Content-Length the answer ends when the server closes the connection.
-        assert!(!is_complete(b"HTTP/1.1 200 OK\r\n\r\n{\"app\":\"scorcio\"}"));
+    fn response_framing() {
+        assert_eq!(
+            framing(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n"),
+            Framing::Incomplete
+        );
+        assert_eq!(
+            framing(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n{\"app\""),
+            Framing::Incomplete
+        );
+        assert_eq!(
+            framing(b"HTTP/1.1 200 OK\r\ncontent-length: 17\r\n\r\n{\"app\":\"scorcio\"}"),
+            Framing::Complete
+        );
+        assert_eq!(
+            framing(b"HTTP/1.1 200 OK\r\n\r\n{\"app\":\"scorcio\"}"),
+            Framing::UntilClose
+        );
+        // A length that would overflow an offset, or can't be a health answer.
+        let huge = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", usize::MAX);
+        assert_eq!(framing(huge.as_bytes()), Framing::Invalid);
+        assert_eq!(
+            framing(b"HTTP/1.1 200 OK\r\nContent-Length: 99999\r\n\r\n"),
+            Framing::Invalid
+        );
+        assert_eq!(
+            framing(b"HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\n"),
+            Framing::Invalid
+        );
+    }
+
+    #[test]
+    fn health_check_rejects_a_body_cut_short() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                // Declares 17 bytes, sends 7, closes.
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n{\"app\":");
+            }
+        });
+        assert_eq!(check_health_at(addr, Duration::from_millis(500)), Health::Other);
     }
 
     #[test]
@@ -418,7 +499,7 @@ mod tests {
             }
         });
         let started = Instant::now();
-        assert_eq!(check_health_at(addr, Duration::from_millis(500)), Health::Other);
+        assert_eq!(check_health_at(addr, Duration::from_millis(500)), Health::NoAnswer);
         assert!(
             started.elapsed() < Duration::from_millis(800),
             "{:?}",
