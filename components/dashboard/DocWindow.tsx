@@ -117,7 +117,7 @@ export function DocWindow({ docId }: { docId: string }) {
 function DocBody({ content, slowFirstLoad }: { content: DocContentResult; slowFirstLoad: boolean }) {
   if (content.status === "loading") {
     return (
-      <div aria-busy="true" aria-label="Loading the doc" className="max-w-3xl space-y-2">
+      <div aria-busy="true" aria-label="Loading the doc" className="max-w-[120ch] space-y-2">
         {/* A doc with many tables needs up to about 40 requests the first time (DOC_LIMITS). */}
         {slowFirstLoad && (
           <p className="mb-3 text-xs text-muted">
@@ -155,7 +155,7 @@ function DocBody({ content, slowFirstLoad }: { content: DocContentResult; slowFi
         </p>
       )}
       {body.length > 0 ? (
-        <div className="max-w-3xl text-sm leading-6">
+        <div className="max-w-[120ch] text-sm leading-6">
           <PageBody blocks={body} />
         </div>
       ) : (

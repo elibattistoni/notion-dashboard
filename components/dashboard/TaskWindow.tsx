@@ -333,7 +333,7 @@ export function TaskWindow({ taskId }: { taskId: string }) {
 function TaskBody({ content }: { content: ContentResult }) {
   if (content.status === "loading") {
     return (
-      <div aria-busy="true" aria-label="Loading the description" className="max-w-prose space-y-2">
+      <div aria-busy="true" aria-label="Loading the description" className="max-w-[120ch] space-y-2">
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-5/6" />
         <Skeleton className="h-4 w-2/3" />
@@ -366,7 +366,7 @@ function TaskBody({ content }: { content: ContentResult }) {
         </p>
       )}
       {body.length > 0 ? (
-        <div className="max-w-prose text-sm leading-6">
+        <div className="max-w-[120ch] text-sm leading-6">
           <PageBody blocks={body} />
         </div>
       ) : (
