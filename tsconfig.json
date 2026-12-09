@@ -26,5 +26,5 @@
     ".next-demo/types/**/*.ts",
     ".next-demo/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "spikes", "scripts"]
+  "exclude": ["node_modules", "spikes", "scripts", "src-tauri"]
 }

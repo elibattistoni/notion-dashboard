@@ -4,7 +4,8 @@ import nextJest from "next/jest.js"
 const createJestConfig = nextJest({ dir: "./" })
 
 const config: Config = {
-  testPathIgnorePatterns: ["/node_modules/", "/spikes/", "/scripts/"],
+  testPathIgnorePatterns: ["/node_modules/", "/spikes/", "/scripts/", "/src-tauri/"],
+  modulePathIgnorePatterns: ["<rootDir>/src-tauri/target/"],
   coverageProvider: "v8",
   testEnvironment: "jsdom",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
