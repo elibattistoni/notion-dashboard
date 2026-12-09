@@ -264,7 +264,7 @@ describe("Task window", () => {
         const tasks = w.tasks.map(t =>
           t.id === "g4"
             ? { ...t, blockedByTruncated: true }
-            : t.id === "g1" || t.id === "g3"
+            : t.id === "g1" || t.id === "g3" || t.id === "g11"
               ? { ...t, status: "done" as const }
               : t,
         )
