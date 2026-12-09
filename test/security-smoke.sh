@@ -135,7 +135,7 @@ check "/500 is the app's 404 page, not Next.js's static 500 page (status $status
   test "$status" = 404 -a "$(grep -c "Page not found" "$TMP/500.html" || true)" -gt 0
 
 # No inline styles the CSP would block, on every page (each response has its own nonce).
-for path in / /project /project/docs /no-such-page /500; do
+for path in / /project /project/graph /project/docs /no-such-page /500; do
   curl -s -D "$TMP/page.h" -o "$TMP/page.html" "$BASE$path"
   page_nonce=$(header content-security-policy "$TMP/page.h" | sed -n "s/.*'nonce-\([^']*\)'.*/\1/p")
   blocked=$(blocked_styles "$TMP/page.html" "$page_nonce")

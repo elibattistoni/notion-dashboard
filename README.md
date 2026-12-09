@@ -23,7 +23,7 @@ One codebase, two builds, chosen by `DATA_SOURCE` (see `next.config.ts`):
 | Data     | Notion, read on the server through `app/api/` (token from the Keychain) | Made-up data built in the browser after load (`lib/data/fixtures.ts`) |
 | Server   | `127.0.0.1:4310`, Host check and CSP with a nonce (`proxy.local.ts`)    | None: plain HTML, CSS and JS                                          |
 
-The views read only through the data layer (`lib/data/source.ts`), so they don't know which source they run on. Files that belong to one build end in `.local.ts(x)` or `.demo.ts(x)`; Next.js picks up a route file only with an extension listed for that build, so the demo build contains no proxy, no API routes and no Notion code. URLs work without a server: `/`, `/project?id=…`, `/project/docs?id=…`, and `?task=…` or `?doc=…` on any page opens the task or doc window, one at a time (the demo serves them under `/demo/`).
+The views read only through the data layer (`lib/data/source.ts`), so they don't know which source they run on. Files that belong to one build end in `.local.ts(x)` or `.demo.ts(x)`; Next.js picks up a route file only with an extension listed for that build, so the demo build contains no proxy, no API routes and no Notion code. URLs work without a server: `/`, `/project?id=…`, `/project/graph?id=…`, `/project/docs?id=…`, and `?task=…` or `?doc=…` on any page opens the task or doc window, one at a time (the demo serves them under `/demo/`).
 
 ## Product page and deploy
 
@@ -180,6 +180,16 @@ A doc (a row of the Documents database) opens in its own window, from the projec
 
 - **Reading:** the same block reader as a task, with higher limits (`DOC_LIMITS`): up to 10 pages of top-level blocks (100 blocks each, read one after the other, like a task's), then up to 60 nested reads within 30 s, at the task's pace (`paceBlockRead`, shared with open tasks). The 30 s count only the nested reads: a slow Notion can make the top-level pages take longer (each request has its own deadline), though most docs fit in one page. Measured on 38 docs on 8 Dec 2026: median 1.4 s, 90% within 8.5 s, the longest 16.8 s (about 40 requests, nearly one per table).
 - **Cache:** the body stays in server memory (`DocCache`, up to 50 docs), keyed by page ID and Last edited, so opening an unchanged doc again costs that 1 request (about 0.3 s). Last edited is rounded down to the minute and this machine's clock can differ from Notion's, so a body read less than 2 minutes after its Last edited is read again on the next open, and only that later read is reused. A read that a failed nested read cut short (`bodyReadFailed`) is never kept; one past the size limits is. Editing a nested block (e.g. a table cell) changes the doc's Last edited: checked on 8 Dec 2026. The cache is per server process and empties on restart.
+
+## Project graph
+
+The project page's Graph tab (`/project/graph?id=…`) shows in which order the open tasks can be done. It needs no extra Notion request: it reads Parent task and Blocked by, already in the workspace.
+
+- **Layout** (`buildProjectGraph` in `lib/data/graph.ts`, pure and tested): one card per open task (todo, in progress); milestones head the lanes instead. A task's lane is the nearest milestone above it by Parent task, else a milestone with the same release (dashed card), else "No milestone". Its column is 0 ("Ready now") when no open card blocks it, else 1 + the highest column among its open blockers: cards in one column can run in parallel.
+- **Extra cards:** a closed task that blocks an open one goes in a "Done" column on the left (a checkbox hides them); an open blocker of another project goes in the "Other projects" lane, counted as column 0 (its own chain isn't followed).
+- **Loops** (tasks that wait on each other, also a task that waits on itself) are found with Tarjan's algorithm, written without recursion: the tasks of a loop share a column and a warning names them, so the layout always ends.
+- **Milestones in Blocked by** draw no arrow: the lane header counts a milestone's own open blockers, and a task waiting on a milestone keeps its Blocked chip.
+- **Drawing** (`components/dashboard/ProjectGraph.tsx`): cards have a fixed size, so positions and SVG arrows come from numbers (`graphGeometry`, `edgePath`) without measuring the page. The CSP blocks `style` attributes, so each position is written in a `data-place` attribute and copied to `element.style` (which the CSP allows) before paint. Cards are links, in keyboard order column by column; the graph scrolls sideways inside its box.
 
 ## Live updates
 

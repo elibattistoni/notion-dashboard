@@ -41,7 +41,7 @@ done
 
 # Each page must load its own JavaScript: without it the page stays on the loading placeholder.
 # (Whether the files exist is checked below, for every reference in the export.)
-for page in index.html project/index.html project/docs/index.html 404.html; do
+for page in index.html project/index.html project/graph/index.html project/docs/index.html 404.html; do
   if [ ! -f "$OUT/$page" ]; then
     echo "FAIL: $OUT/$page missing" >&2
     fail=1
