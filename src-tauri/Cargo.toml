@@ -1,0 +1,18 @@
+[package]
+name = "scorcio"
+version = "0.0.0"
+description = "Scorcio desktop app: a window on the local dashboard server"
+license = "FSL-1.1-ALv2"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.0", features = [] }
+tauri-plugin-single-instance = "=2.5.5"
+# Both already come with tauri: kill(2), getuid(2) and open flags; the health check's JSON.
+libc = "=0.2.191"
+serde_json = "=1.0.157"

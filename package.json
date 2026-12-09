@@ -18,7 +18,8 @@
     "test": "jest",
     "test:smoke": "bash test/security-smoke.sh",
     "test:demo": "bash test/demo-export-check.sh",
-    "hooks": "sh .githooks/install.sh"
+    "hooks": "sh .githooks/install.sh",
+    "app:build": "tauri build --bundles app"
   },
   "dependencies": {
     "@notionhq/client": "5.31.1",
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
+    "@tauri-apps/cli": "2.13.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
