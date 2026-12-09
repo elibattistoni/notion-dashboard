@@ -1,20 +1,23 @@
 //! Scorcio desktop app: a window on the local dashboard server (127.0.0.1:4310).
 //!
 //! The app starts the server from this checkout's last build, or reuses one that is already
-//! running, and stops the one it started when it quits. The page gets no access to the app's
-//! native side (the app grants no capabilities, so no command can be called); links open in the
-//! default browser. A second launch focuses this window and can move it to a dashboard page
-//! (`--url`). See README "Desktop app".
+//! running, and stops the one it started when it quits. The app grants the page no capabilities
+//! and registers no commands of its own; links to other sites open in the default browser. A
+//! second launch focuses this window and can move it to a dashboard page (`--url`), see
+//! instance.rs. See README "Desktop app".
 
+mod instance;
 mod links;
 mod server;
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
 const WINDOW: &str = "main";
@@ -27,36 +30,58 @@ fn checkout() -> PathBuf {
         .to_path_buf()
 }
 
-/// The server this app started, if any: stopped when the app exits.
+/// The server this app started, if any. Set as soon as the server starts, so a quit during
+/// startup stops it too; stopped when the app exits.
 #[derive(Default)]
-struct OwnServer(Mutex<Option<server::Server>>);
+struct OwnServer(Mutex<Option<Arc<server::Server>>>);
 
-/// The page to show once the server answers: a requested one, else the home page.
+/// A page asked for by a launch, shown once the window is on the dashboard.
 #[derive(Default)]
 struct PendingPage(Mutex<Option<Url>>);
+
+/// True while a worker reuses or starts the server: one at a time.
+#[derive(Default)]
+struct Connecting(AtomicBool);
+
+/// The single-instance lock (held for the app's life) and its socket (removed on exit).
+struct Instance {
+    _lock: File,
+    socket: PathBuf,
+}
 
 fn main() {
     let first_page = links::requested_page(&std::env::args().collect::<Vec<_>>());
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            let Some(window) = app.get_webview_window(WINDOW) else {
-                return;
-            };
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-            if let Some(page) = links::requested_page(&args) {
-                if window.url().is_ok_and(|url| links::is_dashboard(&url)) {
-                    let _ = window.navigate(page);
-                } else {
-                    // Still starting (or showing an error): go there once the server answers.
-                    *app.state::<PendingPage>().0.lock().unwrap() = Some(page);
+    // One instance per user: a later launch hands its page to the first one and exits.
+    let mut listener = None;
+    let mut instance = None;
+    match std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Application Support/scorcio")) {
+        Some(dir) => {
+            let message = first_page.as_ref().map(Url::to_string).unwrap_or_default();
+            match instance::acquire(&dir, &message) {
+                Ok(instance::Role::Forwarded) => return,
+                Ok(instance::Role::First {
+                    lock,
+                    listener: l,
+                    socket,
+                }) => {
+                    listener = Some(l);
+                    instance = Some(Instance { _lock: lock, socket });
                 }
+                Err(e) => eprintln!("scorcio: running without the single-instance check: {e}"),
             }
-        }))
+        }
+        None => eprintln!("scorcio: HOME is not set: running without the single-instance check"),
+    }
+
+    let mut builder = tauri::Builder::default()
         .manage(OwnServer::default())
         .manage(PendingPage(Mutex::new(first_page)))
+        .manage(Connecting::default());
+    if let Some(instance) = instance {
+        builder = builder.manage(instance);
+    }
+    let app = builder
         .menu(build_menu)
         .on_menu_event(|app, event| {
             let Some(window) = app.get_webview_window(WINDOW) else {
@@ -73,7 +98,7 @@ fn main() {
                 _ => {}
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
                 .title("Scorcio")
                 .inner_size(1280.0, 860.0)
@@ -90,10 +115,20 @@ fn main() {
                     links::open_outside(&url);
                     NewWindowResponse::Deny
                 })
+                .on_page_load(|window, payload| {
+                    // A page asked for while the window wasn't on the dashboard yet.
+                    if payload.event() == PageLoadEvent::Finished && links::is_dashboard(payload.url()) {
+                        show_pending(&window);
+                    }
+                })
                 .on_document_title_changed(|window, title| {
                     let _ = window.set_title(&title);
                 })
                 .build()?;
+            if let Some(listener) = listener.take() {
+                let handle = app.handle().clone();
+                instance::serve(listener, move |message| on_second_launch(&handle, &message));
+            }
             connect(app.handle().clone(), window);
             Ok(())
         })
@@ -102,26 +137,63 @@ fn main() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
-            if let Some(mut own) = app.state::<OwnServer>().0.lock().unwrap().take() {
+            if let Some(own) = app.state::<OwnServer>().0.lock().unwrap().take() {
                 own.stop();
+            }
+            if let Some(instance) = app.try_state::<Instance>() {
+                let _ = std::fs::remove_file(&instance.socket);
             }
         }
     });
 }
 
-/// Reuses or starts the server off the main thread, then shows the dashboard or the error.
-fn connect(app: AppHandle, window: WebviewWindow) {
-    thread::spawn(move || match prepare_server(&app) {
-        Ok(()) => {
-            let page = app.state::<PendingPage>().0.lock().unwrap().take();
-            let _ = window.navigate(page.unwrap_or_else(links::home));
+/// A later launch: bring the window forward and, if it asked for a dashboard page, show it.
+fn on_second_launch(app: &AppHandle, message: &str) {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    if let Some(page) = links::dashboard_page(message) {
+        *app.state::<PendingPage>().0.lock().unwrap() = Some(page);
+        if let Some(window) = app.get_webview_window(WINDOW) {
+            if window.url().is_ok_and(|url| links::is_dashboard(&url)) {
+                show_pending(&window);
+            }
+            // Otherwise the window is still starting (or shows an error): on_page_load shows the
+            // page once the dashboard has loaded.
         }
-        Err(message) => show_status(&window, &message),
+    }
+}
+
+fn show_pending(window: &WebviewWindow) {
+    let page = window.state::<PendingPage>().0.lock().unwrap().take();
+    if let Some(page) = page {
+        let _ = window.navigate(page);
+    }
+}
+
+/// Reuses or starts the server off the main thread, then shows the dashboard or the error. Only
+/// one worker runs at a time: a ⌘R while one runs does nothing.
+fn connect(app: AppHandle, window: WebviewWindow) {
+    if app.state::<Connecting>().0.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    thread::spawn(move || {
+        let result = prepare_server(&app);
+        app.state::<Connecting>().0.store(false, Ordering::SeqCst);
+        match result {
+            Ok(()) => {
+                let page = app.state::<PendingPage>().0.lock().unwrap().take();
+                let _ = window.navigate(page.unwrap_or_else(links::home));
+            }
+            Err(message) => show_status(&window, &message),
+        }
     });
 }
 
 fn prepare_server(app: &AppHandle) -> Result<(), String> {
-    match server::check_health() {
+    match server::check_health_now() {
         server::Health::Ours => return Ok(()),
         server::Health::Other => return Err(something_else_on_port()),
         server::Health::Down => {}
@@ -129,25 +201,29 @@ fn prepare_server(app: &AppHandle) -> Result<(), String> {
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set.")?;
     let nvm_dir = std::env::var("NVM_DIR").ok();
     let setup = server::setup(&checkout(), &home, nvm_dir.as_deref())?;
-    let mut started = server::start(&setup)?;
-    match server::wait_for_health(server::START_TIMEOUT, &mut started) {
-        server::Health::Ours if started.has_exited() => Ok(()), // another run's server answers
-        server::Health::Ours => {
-            *app.state::<OwnServer>().0.lock().unwrap() = Some(started);
-            Ok(())
+    let started = Arc::new(server::start(&setup)?);
+    let own = &app.state::<OwnServer>().0;
+    *own.lock().unwrap() = Some(started.clone());
+    let health = server::wait_for_health(server::START_TIMEOUT, &started);
+    if health == server::Health::Ours && !started.has_exited() {
+        return Ok(()); // ours: stays in OwnServer
+    }
+    // Not ours to keep: another starter's server answers, or the start failed.
+    {
+        let mut own = own.lock().unwrap();
+        if own.as_ref().is_some_and(|s| Arc::ptr_eq(s, &started)) {
+            *own = None;
         }
-        server::Health::Other => {
-            started.stop();
-            Err(something_else_on_port())
-        }
-        server::Health::Down => {
-            started.stop();
-            Err(format!(
-                "The dashboard server didn't start within {} s. Its log: {}",
-                server::START_TIMEOUT.as_secs(),
-                setup.log_file().display()
-            ))
-        }
+    }
+    started.stop();
+    match health {
+        server::Health::Ours => Ok(()), // another starter's server answers
+        server::Health::Other => Err(something_else_on_port()),
+        server::Health::Down => Err(format!(
+            "The dashboard server didn't start within {} s. Its log: {}",
+            server::START_TIMEOUT.as_secs(),
+            setup.log_file().display()
+        )),
     }
 }
 
@@ -171,9 +247,8 @@ fn show_status(window: &WebviewWindow, message: &str) {
 fn reload(app: &AppHandle, window: &WebviewWindow) {
     if window.url().is_ok_and(|url| links::is_dashboard(&url)) {
         let _ = window.reload();
-    } else {
-        let mut url = Url::parse("tauri://localhost/index.html").expect("valid app page URL");
-        url.set_fragment(None);
+    } else if !app.state::<Connecting>().0.load(Ordering::SeqCst) {
+        let url = Url::parse("tauri://localhost/index.html").expect("valid app page URL");
         let _ = window.navigate(url);
         connect(app.clone(), window.clone());
     }

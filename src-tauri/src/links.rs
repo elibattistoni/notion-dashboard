@@ -46,7 +46,12 @@ pub fn open_outside(url: &Url) {
 /// launch can only move the window to a page of the dashboard.
 pub fn requested_page(args: &[String]) -> Option<Url> {
     let pos = args.iter().position(|a| a == "--url")?;
-    let url = Url::parse(args.get(pos + 1)?).ok()?;
+    dashboard_page(args.get(pos + 1)?)
+}
+
+/// A dashboard page given as text (a launch's `--url`, or a later launch's message).
+pub fn dashboard_page(text: &str) -> Option<Url> {
+    let url = Url::parse(text.trim()).ok()?;
     is_dashboard(&url).then_some(url)
 }
 

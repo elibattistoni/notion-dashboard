@@ -12,6 +12,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -41,26 +42,63 @@ pub enum Health {
     Other,
 }
 
-/// `GET /api/health` on the dashboard port, with a short timeout.
-pub fn check_health() -> Health {
-    let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
-    let mut stream = match TcpStream::connect_timeout(&addr, HEALTH_TIMEOUT) {
+/// `GET /api/health` on the dashboard port; the whole check (connect, send, read) ends within
+/// `timeout`, however the other side answers.
+pub fn check_health(timeout: Duration) -> Health {
+    check_health_at(SocketAddr::from(([127, 0, 0, 1], PORT)), timeout)
+}
+
+fn check_health_at(addr: SocketAddr, timeout: Duration) -> Health {
+    let deadline = Instant::now() + timeout;
+    let mut stream = match TcpStream::connect_timeout(&addr, timeout) {
         Ok(stream) => stream,
         Err(e) if e.kind() == ErrorKind::ConnectionRefused => return Health::Down,
         Err(_) => return Health::Other,
     };
-    let _ = stream.set_read_timeout(Some(HEALTH_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(HEALTH_TIMEOUT));
+    let remaining = || deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero());
+    let Some(left) = remaining() else { return Health::Other };
+    let _ = stream.set_write_timeout(Some(left));
     // HTTP/1.0: the answer comes without chunked encoding and the server closes the connection.
     let request = format!("GET /api/health HTTP/1.0\r\nHost: {HOST}:{PORT}\r\nAccept: application/json\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
         return Health::Other;
     }
     let mut response = Vec::new();
-    if stream.take(64 * 1024).read_to_end(&mut response).is_err() {
-        return Health::Other;
+    let mut chunk = [0u8; 4096];
+    loop {
+        let Some(left) = remaining() else { return Health::Other };
+        let _ = stream.set_read_timeout(Some(left));
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => response.extend_from_slice(&chunk[..n]),
+            Err(_) => return Health::Other,
+        }
+        if response.len() > MAX_HEALTH_RESPONSE {
+            return Health::Other;
+        }
+        if is_complete(&response) {
+            break;
+        }
     }
     parse_health(&response)
+}
+
+/// The health answer is tiny: anything bigger is not the dashboard.
+const MAX_HEALTH_RESPONSE: usize = 16 * 1024;
+
+/// True once the headers and as many body bytes as Content-Length says have arrived.
+fn is_complete(response: &[u8]) -> bool {
+    let Some(head_end) = response.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&response[..head_end]);
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse::<usize>().ok())?
+    });
+    length.is_some_and(|length| response.len() >= head_end + 4 + length)
 }
 
 /// Reads a raw HTTP answer: status 200 and the JSON body `{"app":"scorcio"}`.
@@ -83,16 +121,26 @@ fn parse_health(response: &[u8]) -> Health {
     }
 }
 
-/// Checks until the dashboard answers or the time is up; returns the last answer.
-pub fn wait_for_health(total: Duration, server: &mut Server) -> Health {
+/// Checks until the dashboard answers or the time is up; returns the last answer. If the server
+/// this app started has exited and nothing listens, it failed: no point waiting. If something
+/// answers that isn't the dashboard yet, keep waiting: another starter's server (the launcher's)
+/// may still be setting up.
+pub fn wait_for_health(total: Duration, server: &Server) -> Health {
     let end = Instant::now() + total;
     loop {
-        let health = check_health();
-        if health == Health::Ours || Instant::now() >= end || server.has_exited() {
+        let left = end.saturating_duration_since(Instant::now());
+        let health = check_health(HEALTH_TIMEOUT.min(left.max(Duration::from_millis(1))));
+        let now = Instant::now();
+        if health == Health::Ours || now >= end || (health == Health::Down && server.has_exited()) {
             return health;
         }
-        thread::sleep(HEALTH_INTERVAL);
+        thread::sleep(HEALTH_INTERVAL.min(end - now));
     }
+}
+
+/// The first check on launch.
+pub fn check_health_now() -> Health {
+    check_health(HEALTH_TIMEOUT)
 }
 
 /// Everything a server start needs, checked before anything starts.
@@ -206,10 +254,11 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// A server this app started. It stops on its own when the app ends (its stdin pipe closes, see
-/// server/stop-with-app.js); `stop` does it right away and waits.
+/// server/stop-with-app.js); `stop` does it right away and waits. Shared between the start worker
+/// and the exit handler, so a quit during startup stops it too.
 pub struct Server {
-    child: Child,
-    stdin: Option<ChildStdin>,
+    child: Mutex<Child>,
+    stdin: Mutex<Option<ChildStdin>>,
 }
 
 pub fn start(setup: &Setup) -> Result<Server, String> {
@@ -240,22 +289,25 @@ pub fn start(setup: &Setup) -> Result<Server, String> {
         .spawn()
         .map_err(|e| format!("Couldn't start the dashboard server: {e}"))?;
     let stdin = child.stdin.take();
-    Ok(Server { child, stdin })
+    Ok(Server {
+        child: Mutex::new(child),
+        stdin: Mutex::new(stdin),
+    })
 }
 
 impl Server {
-    pub fn has_exited(&mut self) -> bool {
-        !matches!(self.child.try_wait(), Ok(None))
+    pub fn has_exited(&self) -> bool {
+        !matches!(self.child.lock().unwrap().try_wait(), Ok(None))
     }
 
     /// Stops the server and waits for it (up to STOP_TIMEOUT, then it is killed).
-    pub fn stop(&mut self) {
+    pub fn stop(&self) {
         if self.has_exited() {
             return;
         }
         // Closing the pipe asks the server to stop (SIGTERM to itself); signal it too, in case.
-        drop(self.stdin.take());
-        let pid = self.child.id() as libc::pid_t;
+        drop(self.stdin.lock().unwrap().take());
+        let pid = self.child.lock().unwrap().id() as libc::pid_t;
         // SAFETY: kill(2) on the process this app spawned, which hasn't been reaped yet.
         unsafe { libc::kill(pid, libc::SIGTERM) };
         let end = Instant::now() + STOP_TIMEOUT;
@@ -265,8 +317,9 @@ impl Server {
             }
             thread::sleep(Duration::from_millis(50));
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut child = self.child.lock().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -300,7 +353,7 @@ fn open_log(path: &Path) -> Result<File, String> {
     Ok(file)
 }
 
-fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn ensure_private_dir(dir: &Path) -> Result<(), String> {
     if fs::symlink_metadata(dir).is_err() {
         fs::DirBuilder::new()
             .recursive(true)
@@ -336,6 +389,64 @@ mod tests {
         assert_eq!(parse_health(html), Health::Other);
         assert_eq!(parse_health(b""), Health::Other);
         assert_eq!(parse_health(b"garbage"), Health::Other);
+    }
+
+    #[test]
+    fn response_complete() {
+        assert!(!is_complete(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n"));
+        assert!(!is_complete(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n{\"app\""));
+        assert!(is_complete(
+            b"HTTP/1.1 200 OK\r\ncontent-length: 17\r\n\r\n{\"app\":\"scorcio\"}"
+        ));
+        // Without Content-Length the answer ends when the server closes the connection.
+        assert!(!is_complete(b"HTTP/1.1 200 OK\r\n\r\n{\"app\":\"scorcio\"}"));
+    }
+
+    #[test]
+    fn health_check_stops_at_its_deadline() {
+        // A listener that keeps sending one byte every 100 ms, never finishing its answer.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                for _ in 0..50 {
+                    if stream.write_all(b"x").is_err() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
+        });
+        let started = Instant::now();
+        assert_eq!(check_health_at(addr, Duration::from_millis(500)), Health::Other);
+        assert!(
+            started.elapsed() < Duration::from_millis(800),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn health_check_reads_a_complete_answer_without_waiting_for_close() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let body = r#"{"app":"scorcio"}"#;
+                let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                let _ = stream.write_all(answer.as_bytes());
+                thread::sleep(Duration::from_secs(2)); // keeps the connection open
+            }
+        });
+        let started = Instant::now();
+        assert_eq!(check_health_at(addr, Duration::from_millis(500)), Health::Ours);
+        assert!(
+            started.elapsed() < Duration::from_millis(400),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
