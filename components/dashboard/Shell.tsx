@@ -141,7 +141,7 @@ export function Sidebar() {
   const openProject = pathname.startsWith(PROJECT_LIST) ? projectParam : null
   const { workspace, status, source } = useData()
   const stageFilter = useStageFilter()
-  const shown = filterByStage(workspace.projects, stageFilter, openProject)
+  const shown = filterByStage(workspace.projects, stageFilter)
   const linkClass = (active: boolean) =>
     `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
       active

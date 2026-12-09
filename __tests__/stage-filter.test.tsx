@@ -1,7 +1,8 @@
-import { act, fireEvent, screen } from "@testing-library/react"
+import { act, fireEvent, screen, within } from "@testing-library/react"
 import { hydrateRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { StageFilter } from "@/components/dashboard/StageFilter"
+import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { AppShell } from "@/components/dashboard/Shell"
 import { filterByStage } from "@/lib/data/stage-filter"
 import type { Project, Workspace } from "@/lib/data/types"
@@ -28,17 +29,13 @@ describe("filterByStage", () => {
   const projects = [project("a", "active"), project("b", "backlog"), project("c", "paused"), project("d", null)]
 
   it("lists one stage; a project without a stage counts as active", () => {
-    expect(filterByStage(projects, "active", null).map(p => p.id)).toEqual(["a", "d"])
-    expect(filterByStage(projects, "backlog", null).map(p => p.id)).toEqual(["b"])
-    expect(filterByStage(projects, "paused", null).map(p => p.id)).toEqual(["c"])
+    expect(filterByStage(projects, "active").map(p => p.id)).toEqual(["a", "d"])
+    expect(filterByStage(projects, "backlog").map(p => p.id)).toEqual(["b"])
+    expect(filterByStage(projects, "paused").map(p => p.id)).toEqual(["c"])
   })
 
   it("lists everything for All", () => {
-    expect(filterByStage(projects, "all", null)).toHaveLength(4)
-  })
-
-  it("keeps the open project, whatever its stage", () => {
-    expect(filterByStage(projects, "active", "c").map(p => p.id)).toEqual(["a", "c", "d"])
+    expect(filterByStage(projects, "all")).toHaveLength(4)
   })
 })
 
@@ -108,18 +105,42 @@ describe("sidebar stage filter", () => {
     expect(screen.getByText("No projects.").closest("[role=status]")).not.toBeNull()
   })
 
-  it("keeps a hidden project listed only on its own project pages", async () => {
-    navigation.pathname = "/"
-    navigation.search = "?id=Shed"
-    const dashboard = renderWithData(<AppShell>page</AppShell>, fixedSource(workspace))
-    await screen.findByRole("link", { name: /Garden/ })
-    expect(has("Shed")).toBe(false) // an ?id= on the Dashboard belongs to nothing
-    dashboard.unmount()
-
+  it("is strict: the open project of another stage is not listed, and is listed and highlighted under its own", async () => {
     navigation.pathname = "/project"
-    renderWithData(<AppShell>page</AppShell>, fixedSource(workspace))
-    await screen.findByRole("link", { name: /Shed/ })
-    expect(screen.getByRole("link", { name: /Shed/ })).toHaveAttribute("aria-current", "page")
+    navigation.search = "?id=Shed"
+    renderWithData(
+      <AppShell>
+        <ProjectPage tab="list" />
+      </AppShell>,
+      fixedSource(workspace),
+    )
+    const sidebar = screen.getByRole("navigation", { name: "Projects" })
+    const listed = () =>
+      within(sidebar)
+        .queryAllByRole("link")
+        .map(l => l.textContent ?? "")
+    const current = () =>
+      within(sidebar)
+        .queryAllByRole("link")
+        .filter(l => l.getAttribute("aria-current") === "page")
+    const pageStays = () => expect(screen.getByRole("heading", { level: 1, name: /Shed/ })).toBeInTheDocument()
+
+    await within(sidebar).findByRole("link", { name: /Garden/ })
+    pageStays()
+    expect(listed().some(t => t.includes("Shed"))).toBe(false)
+    expect(current()).toEqual([])
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Paused" }))
+    expect(within(sidebar).getByRole("link", { name: /Shed/ })).toHaveAttribute("aria-current", "page")
+    expect(listed().some(t => t.includes("Garden"))).toBe(false)
+    pageStays()
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Backlog" }))
+    expect(listed().some(t => t.includes("Shed"))).toBe(false)
+    pageStays()
+    // Switching the filter never navigates away from the open project.
+    expect(navigation.push).not.toHaveBeenCalled()
+    expect(navigation.replace).not.toHaveBeenCalled()
   })
 })
 
