@@ -1,24 +1,19 @@
-// Tests for the launcher's logic: no browser, no window manager, no Notion. Local HTTP servers on a
+// Tests for the launcher's logic: no app, no Notion. Local HTTP servers on a
 // free port stand in for the dashboard. Run: node --test lib.test.ts
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import {
+  DEFAULT_APP_PATH,
   UserError,
+  appPath,
+  appSocketPath,
   checkHealth,
-  findAppWindow,
-  findOnPath,
-  formatPidRecord,
   isBuildStale,
-  isExactVersion,
-  parseLsofCwd,
   parseReflogTime,
   loadWorkspace,
   matchProject,
-  nvmNodePath,
   docUrl,
   pageTarget,
   parseNotionId,
@@ -26,13 +21,8 @@ import {
   resolvePage,
   RECHECK_MS,
   parseOptions,
-  parsePidRecord,
   projectUrl,
   taskUrl,
-  psEnv,
-  satisfiesServerNode,
-  serverEnv,
-  statePaths,
   waitForHealth,
   type Health,
   type WorkspaceRefs,
@@ -64,7 +54,7 @@ const ID_DASHED = "1A2B3C4D-5E6F-4071-8293-A4B5C6D7E8F9";
 
 describe("parseOptions", () => {
   it("defaults to opening the dashboard", () => {
-    assert.deepEqual(parseOptions([]), { project: undefined, task: undefined, doc: undefined, restart: false, stop: false, help: false });
+    assert.deepEqual(parseOptions([]), { project: undefined, task: undefined, doc: undefined, restart: false, help: false });
   });
 
   it("reads --project in both forms, trimmed", () => {
@@ -72,8 +62,8 @@ describe("parseOptions", () => {
     assert.equal(parseOptions(["--project= Garden "]).project, "Garden");
   });
 
-  it("rejects unknown options, stray words, an empty project and --stop with others (exit code 2)", () => {
-    for (const argv of [["--nope"], ["garden"], ["--project", " "], ["--stop", "--restart"], ["--stop", "--project", "x"]]) {
+  it("rejects unknown options, stray words and an empty project (exit code 2)", () => {
+    for (const argv of [["--nope"], ["garden"], ["--project", " "]]) {
       assert.throws(() => parseOptions(argv), (e: unknown) => e instanceof UserError && e.exitCode === 2, argv.join(" "));
     }
   });
@@ -93,13 +83,22 @@ describe("parseOptions", () => {
     assert.equal(parseOptions([`--doc=https://app.notion.com/p/${ID}`]).doc, ID);
   });
 
-  it("rejects a page that isn't an ID or a Notion link, two targets, and --stop with a page (exit code 2)", () => {
+  it("says that --stop is gone and the app's ⌘Q stops the server (exit code 2)", () => {
+    for (const argv of [["--stop"], ["--stop", "--restart"], ["--stop", "--doc", ID]]) {
+      assert.throws(
+        () => parseOptions(argv),
+        (e: unknown) => e instanceof UserError && e.exitCode === 2 && e.message.includes("⌘Q"),
+        argv.join(" "),
+      );
+    }
+  });
+
+  it("rejects a page that isn't an ID or a Notion link, and two targets (exit code 2)", () => {
     for (const argv of [
       ["--task", "Water the tomatoes"],
       ["--doc", ""],
       ["--task", ID, "--doc", ID],
       ["--project", "Garden", "--task", ID],
-      ["--stop", "--doc", ID],
       ["--task", "Water the tomatoes", "--task", ID],
       ["--doc", ID, "--doc", ID],
       ["--project", "Garden", "--project", "Recipe Box"],
@@ -404,48 +403,6 @@ describe("printable", () => {
   });
 });
 
-describe("findAppWindow", () => {
-  it("finds the app window by its title, not a normal Chrome window", () => {
-    const list = [
-      "0x02a00007  0 host Scorcio - Google Chrome",
-      "0x03c00004  0 host Docs · Scorcio",
-      "0x03c00009 -1 host Scorcio",
-    ].join("\n");
-    assert.equal(findAppWindow(list), "0x03c00004");
-  });
-
-  it("finds nothing in an empty list or the demo", () => {
-    assert.equal(findAppWindow(""), null);
-    assert.equal(findAppWindow("0x01 0 host Scorcio (demo)"), null);
-  });
-
-  it("skips demo pages and the product page listed before the local app", () => {
-    const list = [
-      "0x01 0 host Project · Scorcio (demo)", // every demo title ends in "(demo)" (title template)
-      "0x02 0 host Docs · Scorcio (demo)",
-      "0x03 0 host Not found · Scorcio - Google Chrome", // the product page's 404 in a normal window
-      "0x04 0 host Project · Scorcio",
-    ].join("\n");
-    assert.equal(findAppWindow(list), "0x04");
-  });
-});
-
-describe("statePaths", () => {
-  it("uses ~/Library on macOS", () => {
-    assert.deepEqual(statePaths("darwin", {}, "/Users/u"), {
-      logFile: "/Users/u/Library/Logs/scorcio/server.log",
-      pidFile: "/Users/u/Library/Application Support/scorcio/server.pid",
-      lockFile: "/Users/u/Library/Application Support/scorcio/server.starting",
-    });
-  });
-
-  it("uses XDG_STATE_HOME on Linux, or ~/.local/state when it's unset or relative", () => {
-    assert.equal(statePaths("linux", { XDG_STATE_HOME: "/s" }, "/home/u").logFile, "/s/scorcio/server.log");
-    assert.equal(statePaths("linux", { XDG_STATE_HOME: "rel" }, "/home/u").pidFile, "/home/u/.local/state/scorcio/server.pid");
-    assert.equal(statePaths("linux", {}, "/home/u").logFile, "/home/u/.local/state/scorcio/server.log");
-  });
-});
-
 describe("isBuildStale", () => {
   it("is stale only when the last commit is newer than the build", () => {
     assert.equal(isBuildStale(2_000_000, 2_001), true);
@@ -465,29 +422,6 @@ describe("parseReflogTime", () => {
   });
 });
 
-describe("parseLsofCwd", () => {
-  it("reads the folder line", () => {
-    assert.equal(parseLsofCwd("p123\nfcwd\nn/Users/u/dev/scorcio\n"), "/Users/u/dev/scorcio");
-  });
-
-  it("is null without a folder line", () => {
-    assert.equal(parseLsofCwd("p123\n"), null);
-  });
-});
-
-describe("findOnPath", () => {
-  const dir = mkdtempSync(join(tmpdir(), "scorcio-"));
-  after(() => rmSync(dir, { recursive: true, force: true }));
-
-  it("returns the first executable of the names, and skips files that aren't executable", () => {
-    writeFileSync(join(dir, "plain"), "");
-    writeFileSync(join(dir, "chromium"), "");
-    chmodSync(join(dir, "chromium"), 0o755);
-    assert.equal(findOnPath(["google-chrome", "plain", "chromium"], `/nonexistent:${dir}`), join(dir, "chromium"));
-    assert.equal(findOnPath(["google-chrome"], dir), null);
-  });
-});
-
 describe("matchProject, Unicode", () => {
   it("matches an accented name typed as letter + accent", () => {
     const projects = [{ id: "a", name: "Café Menu" }];
@@ -495,64 +429,15 @@ describe("matchProject, Unicode", () => {
   });
 });
 
-describe("satisfiesServerNode", () => {
-  it("accepts >=26.13.1 <27 only", () => {
-    for (const ok of ["26.13.1", "v26.13.1", "26.13.2", "26.14.0"]) assert.ok(satisfiesServerNode(ok), ok);
-    for (const no of ["26.13.0", "26.2.9", "24.2.0", "27.0.0", "nonsense"]) assert.ok(!satisfiesServerNode(no), no);
-  });
-});
-
-describe("nvmNodePath", () => {
-  it("uses NVM_DIR when absolute, else ~/.nvm, and accepts a leading v", () => {
-    assert.equal(nvmNodePath("26.13.1", { NVM_DIR: "/opt/nvm" }, "/Users/u"), "/opt/nvm/versions/node/v26.13.1/bin/node");
-    assert.equal(nvmNodePath("v26.13.1\n", { NVM_DIR: "rel" }, "/Users/u"), "/Users/u/.nvm/versions/node/v26.13.1/bin/node");
-  });
-});
-
-describe("serverEnv", () => {
-  it("passes only what the server needs, without secrets or NODE_OPTIONS, and fixes the build's settings", () => {
-    const env = serverEnv({
-      PATH: "/usr/bin",
-      HOME: "/Users/u",
-      NOTION_TOKEN: "fake-secret",
-      NODE_OPTIONS: "--inspect=0.0.0.0:9229",
-      DATA_SOURCE: "demo",
-      NODE_ENV: "development",
-    });
-    assert.deepEqual(env, { PATH: "/usr/bin", HOME: "/Users/u", NODE_ENV: "production", DATA_SOURCE: "notion" });
-  });
-});
-
-describe("PID record", () => {
-  it("round-trips the process ID and start time", () => {
-    const record = { pid: 4242, started: "Thu Dec  3 05:12:01 2026" };
-    assert.deepEqual(parsePidRecord(formatPidRecord(record)), record);
+describe("app", () => {
+  it("opens /Applications/Scorcio.app, or SCORCIO_APP when it is an absolute .app path", () => {
+    assert.equal(appPath({}), DEFAULT_APP_PATH);
+    assert.equal(appPath({ SCORCIO_APP: "/tmp/build/Scorcio.app/" }), "/tmp/build/Scorcio.app");
+    assert.equal(appPath({ SCORCIO_APP: "relative/Scorcio.app" }), DEFAULT_APP_PATH);
+    assert.equal(appPath({ SCORCIO_APP: "/usr/bin/open" }), DEFAULT_APP_PATH);
   });
 
-  it("rejects the old format without a start time, and bad numbers", () => {
-    assert.equal(parsePidRecord("4242\n"), null);
-    assert.equal(parsePidRecord("1\nThu Dec  3 05:12:01 2026\n"), null);
-    assert.equal(parsePidRecord("abc\nx\n"), null);
-  });
-});
-
-describe("isExactVersion", () => {
-  it("accepts only an exact release version, with or without v", () => {
-    for (const ok of ["26.13.1", "v26.13.1", " 26.13.1\n"]) assert.ok(isExactVersion(ok), ok);
-    for (const no of ["26.13.1-rc.1", "lts/*", "26", "26.13", "node", "26.13.1 # pinned"]) assert.ok(!isExactVersion(no), no);
-  });
-
-  it("is what satisfiesServerNode requires too", () => {
-    assert.ok(!satisfiesServerNode("26.13.1-rc.1"));
-  });
-});
-
-describe("psEnv", () => {
-  it("fixes time zone and language, keeps only PATH", () => {
-    assert.deepEqual(psEnv({ PATH: "/usr/bin", TZ: "EST5", LANG: "it_IT.UTF-8", LC_ALL: "it_IT.UTF-8", HOME: "/Users/u" }), {
-      PATH: "/usr/bin",
-      TZ: "UTC0",
-      LC_ALL: "C",
-    });
+  it("finds the app's socket in its state folder", () => {
+    assert.equal(appSocketPath("/Users/someone"), "/Users/someone/Library/Application Support/scorcio/app.sock");
   });
 });
