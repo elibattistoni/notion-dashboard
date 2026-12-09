@@ -1,6 +1,6 @@
 "use client"
 
-// A project's page: header with the List and Docs tabs, then the tab's content.
+// A project's page: header with the List, Graph and Docs tabs, then the tab's content.
 // The project comes from ?id= (see lib/routes.ts).
 
 import Link from "next/link"
@@ -16,6 +16,7 @@ import { EmptyState, Skeleton } from "./Skeleton"
 import { DocTypeChip } from "./TaskBits"
 import { DocLink, useDocHref } from "./TaskLink"
 import { TaskList } from "./TaskList"
+import { ProjectGraphView } from "./ProjectGraph"
 
 export function ProjectPage({ tab }: { tab: ProjectTab }) {
   const projectId = useSearchParams().get("id")
@@ -25,11 +26,19 @@ export function ProjectPage({ tab }: { tab: ProjectTab }) {
   if (status === "ready" && !known) {
     return <EmptyState title="Project not found">It may have been deleted, or the link is incomplete.</EmptyState>
   }
+  const id = projectId ?? ""
   return (
-    // Capped and centred: the row details stay close to the task names on wide windows.
-    <div className="mx-auto max-w-5xl">
-      <ProjectHeader projectId={projectId ?? ""} tab={tab} />
-      {tab === "list" ? <TaskList projectId={projectId ?? ""} /> : <DocsList projectId={projectId ?? ""} />}
+    // Capped and centred: the row details stay close to the task names on wide windows. The graph
+    // uses the whole width, as it grows sideways with every step.
+    <div className={tab === "graph" ? "" : "mx-auto max-w-5xl"}>
+      <ProjectHeader projectId={id} tab={tab} />
+      {tab === "list" ? (
+        <TaskList projectId={id} />
+      ) : tab === "graph" ? (
+        <ProjectGraphView projectId={id} />
+      ) : (
+        <DocsList projectId={id} />
+      )}
     </div>
   )
 }
@@ -39,6 +48,7 @@ export function ProjectHeader({ projectId, tab }: { projectId: string; tab: Proj
   const project = workspace.projects.find(p => p.id === projectId)
   const tabs: { id: ProjectTab; label: string }[] = [
     { id: "list", label: "List" },
+    { id: "graph", label: "Graph" },
     { id: "docs", label: "Docs" },
   ]
   const docCount = workspace.docs.filter(d => d.projectId === projectId).length
