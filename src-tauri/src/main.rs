@@ -43,10 +43,11 @@ struct PendingPage(Mutex<Option<Url>>);
 #[derive(Default)]
 struct Connecting(AtomicBool);
 
-/// The single-instance lock (held for the app's life) and its socket (removed on exit).
+/// The single-instance lock (held for the app's life) and the socket's listener (closed first
+/// when the app quits).
 struct Instance {
     _lock: File,
-    socket: PathBuf,
+    listening: Mutex<Option<instance::Listening>>,
 }
 
 fn main() {
@@ -58,17 +59,27 @@ fn main() {
     match std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Application Support/scorcio")) {
         Some(dir) => {
             let message = first_page.as_ref().map(Url::to_string).unwrap_or_default();
-            match instance::acquire(&dir, &message) {
+            match instance::acquire(&dir, &message, instance::HANDOFF_WAIT) {
                 Ok(instance::Role::Forwarded) => return,
                 Ok(instance::Role::First {
                     lock,
                     listener: l,
                     socket,
                 }) => {
-                    listener = Some(l);
-                    instance = Some(Instance { _lock: lock, socket });
+                    listener = Some((l, socket));
+                    instance = Some(Instance {
+                        _lock: lock,
+                        listening: Mutex::new(None),
+                    });
                 }
-                Err(e) => eprintln!("scorcio: running without the single-instance check: {e}"),
+                // Another instance is there but didn't take the page: no second window.
+                Err(instance::AcquireError::Handoff(e)) => {
+                    eprintln!("scorcio: {e}");
+                    std::process::exit(1);
+                }
+                Err(instance::AcquireError::Setup(e)) => {
+                    eprintln!("scorcio: running without the single-instance check: {e}")
+                }
             }
         }
         None => eprintln!("scorcio: HOME is not set: running without the single-instance check"),
@@ -125,9 +136,12 @@ fn main() {
                     let _ = window.set_title(&title);
                 })
                 .build()?;
-            if let Some(listener) = listener.take() {
+            if let Some((listener, socket)) = listener.take() {
                 let handle = app.handle().clone();
-                instance::serve(listener, move |message| on_second_launch(&handle, &message));
+                let listening = instance::serve(listener, socket, move |message| on_second_launch(&handle, &message));
+                if let Some(instance) = app.try_state::<Instance>() {
+                    *instance.listening.lock().unwrap() = Some(listening);
+                }
             }
             connect(app.handle().clone(), window);
             Ok(())
@@ -137,11 +151,14 @@ fn main() {
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {
+            // First stop taking pages: a launch now waits for this process to go, then starts anew.
+            if let Some(instance) = app.try_state::<Instance>() {
+                if let Some(listening) = instance.listening.lock().unwrap().take() {
+                    listening.close();
+                }
+            }
             if let Some(own) = app.state::<OwnServer>().0.lock().unwrap().take() {
                 own.stop();
-            }
-            if let Some(instance) = app.try_state::<Instance>() {
-                let _ = std::fs::remove_file(&instance.socket);
             }
         }
     });
