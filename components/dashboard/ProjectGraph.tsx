@@ -45,7 +45,7 @@ const COLUMN_HINT = (column: number) =>
   column === DONE_COLUMN
     ? "Closed tasks that an open task was waiting on"
     : column === 0
-      ? "Open tasks that wait on nothing open: they can run in parallel"
+      ? "Open tasks that wait on nothing open: they can run in parallel. In Other projects: blockers from other projects, whose own blockers aren't shown"
       : `Open tasks that wait on a chain of ${column} open task${column === 1 ? "" : "s"} or a milestone before them`
 
 type Box = Partial<Record<"left" | "top" | "width" | "height", number>>
@@ -126,18 +126,47 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
   const byId = useMemo(() => new Map(workspace.tasks.map(t => [t.id, t])), [workspace.tasks])
   const projectName = (id: string | null) => workspace.projects.find(p => p.id === id)?.name ?? "Another project"
   const laneName = (lane: string) => byId.get(lane)?.name ?? (lane === NO_MILESTONE ? "No milestone" : "Other projects")
+  // The arrows into each card, grouped once per graph (not searched again for every card).
+  const incoming = useMemo(() => {
+    const map = new Map<string, GraphEdge[]>()
+    for (const e of graph.edges) {
+      const list = map.get(e.to)
+      if (list) list.push(e)
+      else map.set(e.to, [e])
+    }
+    return map
+  }, [graph.edges])
   /**
    * What the arrows show, in words, for screen readers (the SVG is hidden from them): the card's
-   * lane and column, and the tasks and milestones it waits on.
+   * lane and column, the open tasks and milestones it waits on, and the closed blockers shown.
+   * A card from another project only says so: its own blockers are outside the graph.
    */
   const describe = (card: GraphCard) => {
+    if (card.external) {
+      return `From ${projectName(card.task.projectId)}: a blocker outside this project. Its own blockers aren't shown here.`
+    }
+    const name = (e: GraphEdge) => byId.get(e.from)?.name ?? ""
+    const edges = incoming.get(card.task.id) ?? []
     const waitsOn = [
-      ...graph.edges.filter(e => e.to === card.task.id).map(e => byId.get(e.from)?.name ?? ""),
+      ...edges.filter(e => !e.closed).map(name),
       ...card.milestoneBlockers.map(m => `milestone ${m.name}`),
     ].filter(Boolean)
-    return `Lane ${laneName(card.lane)}, ${columnTitle(card.column)}.${
-      waitsOn.length > 0 ? ` Waits on: ${waitsOn.join("; ")}.` : ""
-    }`
+    const closed = edges
+      .filter(e => e.closed)
+      .map(name)
+      .filter(Boolean)
+    return [
+      `Lane ${laneName(card.lane)}, ${columnTitle(card.column)}.`,
+      waitsOn.length > 0 && `Waits on: ${waitsOn.join("; ")}.`,
+      closed.length > 0 && `Closed blockers: ${closed.join("; ")}.`,
+    ]
+      .filter(Boolean)
+      .join(" ")
+  }
+  /** A sub-task's parent, when it is a task (a milestone parent is already the lane). */
+  const parentName = (card: GraphCard) => {
+    const parent = card.external || card.task.parentId === null ? undefined : byId.get(card.task.parentId)
+    return parent && parent.type !== "milestone" ? parent.name : null
   }
   // useId's characters aren't all valid in url(#…): keep letters, digits, - and _.
   const markerId = `graph${useId().replace(/[^\w-]/g, "")}`
@@ -232,6 +261,7 @@ function Graph({ graph }: { graph: ReturnType<typeof buildProjectGraph> }) {
                 card={card}
                 blockedByOpen={openBlockers(card.task, byId).length}
                 description={describe(card)}
+                parent={parentName(card)}
                 project={card.external ? projectName(card.task.projectId) : null}
               />
             </div>
@@ -291,11 +321,14 @@ function Card({
   blockedByOpen,
   project,
   description,
+  parent,
 }: {
   card: GraphCard
   blockedByOpen: number
   project: string | null
   description: string
+  /** The parent task's name, for a sub-task whose parent isn't a milestone. */
+  parent: string | null
 }) {
   const t: Task = card.task
   const greyed = card.closed || card.external
@@ -332,6 +365,12 @@ function Card({
           />
         )}
         {card.inLoop && <span className="font-medium text-(--danger-fg)">Loop</span>}
+        {/* Last, so the chips keep their room and the name is cut short when the card is full. */}
+        {parent && (
+          <span className="min-w-0 truncate text-muted" title={`Sub-task of ${parent}`}>
+            in {parent}
+          </span>
+        )}
         <span className="sr-only">{description}</span>
       </span>
     </TaskLink>
