@@ -159,6 +159,12 @@ The app is unsigned: built on this Mac, it opens without the warning macOS shows
 - **Menu:** the usual Mac menus, plus View > Reload (⌘R), Back (⌘[) and Forward (⌘]). The window title follows the page's.
 - **Not yet:** find in page (⌘F), remembering the window's size and position, Linux, start at login, a CI check for the Rust code.
 
+## Keyboard shortcuts
+
+They work while Scorcio is the window in front (the desktop app or a browser tab), so they can't clash with other apps. On Windows and Linux, Ctrl takes the place of ⌘.
+
+- **⌘\\**: hide or show the sidebar (wide screens; also the button at the top left of the page). The choice is kept in `localStorage` (`sidebar-collapsed`) and applied by the sidebar script in `<head>` before the first paint, like the sidebar's width (`lib/sidebar.ts`). That script is allowed by its hash in the CSP, which `lib/security.ts` computes from its text.
+
 ## Folders
 
 - `site/`: the Scorcio product page (static HTML and CSS, fonts) and `build.mjs`, which puts it together with the demo for GitHub Pages.

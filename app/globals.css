@@ -4,6 +4,10 @@
    (system setting by default, or the choice made with the theme toggle). */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The sidebar is hidden (wide screens): the attribute on <html> set by SIDEBAR_SCRIPT and SidebarToggle
+   (lib/sidebar.ts). Used as md:sidebar-collapsed:hidden. */
+@custom-variant sidebar-collapsed (&:where([data-sidebar-collapsed] *));
+
 :root {
   color-scheme: light;
   /* The sidebar's width on wide screens (md:w-(--sidebar-width)). Default here; the saved width is set
