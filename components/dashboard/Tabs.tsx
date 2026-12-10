@@ -270,7 +270,10 @@ export function TabBar() {
                 }}
                 aria-current={active ? "page" : undefined}
                 title={keys ? `${full} (${keys})` : full}
-                className="min-w-0 truncate rounded-md py-1 pr-1 pl-2.5 outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                // Without a close button the right side gets the same padding as the left.
+                className={`min-w-0 truncate rounded-md py-1 pl-2.5 outline-none select-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  closable(state) ? "pr-1" : "pr-2.5"
+                }`}
               >
                 {name}
                 {detail && <span className="font-normal text-muted"> · {detail}</span>}

@@ -158,7 +158,7 @@ export function Sidebar() {
   const stageFilter = useStageFilter()
   const shown = filterByStage(workspace.projects, stageFilter)
   const linkClass = (active: boolean) =>
-    `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+    `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
       active
         ? "bg-selected font-medium text-neutral-900 dark:text-neutral-50"
         : "text-neutral-600 hover:bg-hover dark:text-neutral-400"
