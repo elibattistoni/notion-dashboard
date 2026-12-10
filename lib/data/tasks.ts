@@ -261,11 +261,12 @@ export interface StatusChange {
  * "Status: old → new · 10 Dec 2026, 11:34 CET", then optionally " · more text". The date is
  * "d Mon yyyy", the time and time-zone label optional: CET, CEST, UTC, an offset like +01:00, or
  * UTC+1 / GMT+1. Text after the date (several events written in one comment) is the comment's rest.
- * Status names hold no "·" or "→", so a comment whose first date doesn't parse never matches on a
- * later one (and the match can't backtrack across separators).
+ * Status names hold no "·", "→" or line break, so a comment whose first date doesn't parse never
+ * matches on a later one (and the match can't backtrack across separators). Only the rest may span
+ * several lines.
  */
 const STATUS_COMMENT =
-  /^Status: ([^·→]+?) → ([^·→]+?) · (\d{1,2} [A-Z][a-z]{2} \d{4}(?:, \d{1,2}:\d{2}(?: (?:[A-Z]{2,5}|[+-]\d{2}:?\d{2}|(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?))?)?)(?: · ([\s\S]+))?$/
+  /^Status: ([^·→\r\n]+?) → ([^·→\r\n]+?) · (\d{1,2} [A-Z][a-z]{2} \d{4}(?:, \d{1,2}:\d{2}(?: (?:[A-Z]{2,5}|[+-]\d{2}:?\d{2}|(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?))?)?)(?: · ([\s\S]+))?$/
 
 interface ParsedStatusComment {
   change: StatusChange
