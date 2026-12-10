@@ -16,6 +16,7 @@ import { ThemeToggle } from "../ThemeToggle"
 import { useData } from "./DataProvider"
 import { Modal } from "./Modal"
 import { SidebarResizer } from "./SidebarResizer"
+import { SidebarToggle } from "./SidebarToggle"
 import { StageFilter, useStageFilter } from "./StageFilter"
 import { Skeleton, SkeletonRows } from "./Skeleton"
 import { DocWindow } from "./DocWindow"
@@ -24,11 +25,12 @@ import { TaskWindow } from "./TaskWindow"
 
 /**
  * The sidebar's frame, the same in the app and its loading placeholder. On wide screens its width is
- * --sidebar-width (lib/sidebar.ts): set before the first paint, so the placeholder already has it.
- * Sticky also makes it the positioning parent of the resize handle on its right edge.
+ * --sidebar-width and it can be hidden (lib/sidebar.ts): both are set before the first paint, so the
+ * placeholder already has them. Sticky also makes it the positioning parent of the resize handle on its
+ * right edge.
  */
 const SIDEBAR_FRAME =
-  "shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-(--sidebar-width) md:border-r md:border-b-0"
+  "shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-(--sidebar-width) md:border-r md:border-b-0 md:sidebar-collapsed:hidden"
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
@@ -39,7 +41,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <SidebarResizer />
         </aside>
         <div className="min-w-0 flex-1">
-          <div className="flex justify-end px-6 pt-4 md:px-10">
+          <div className="flex items-start justify-between gap-4 px-6 pt-4 md:px-10">
+            <SidebarToggle />
             <UpdatedIndicator />
           </div>
           <main className="px-6 pt-2 pb-24 md:px-10">

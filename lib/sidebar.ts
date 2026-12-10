@@ -9,6 +9,14 @@
 export const SIDEBAR_STORAGE_KEY = "sidebar-width"
 export const SIDEBAR_WIDTH_VAR = "--sidebar-width"
 
+/**
+ * Hidden sidebar (wide screens only): "1" in localStorage under this key, and this attribute on <html>,
+ * which app/globals.css reads to hide the sidebar. Set by SIDEBAR_SCRIPT before the first paint and by
+ * SidebarToggle.
+ */
+export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed"
+export const SIDEBAR_COLLAPSED_ATTR = "data-sidebar-collapsed"
+
 /** Pixels. DEFAULT must match --sidebar-width in app/globals.css (a test checks it). */
 export const SIDEBAR_WIDTH = { min: 192, max: 400, default: 240, step: 16 } as const
 
@@ -27,8 +35,9 @@ export function parseSidebarWidth(value: string | null): number | null {
 }
 
 /**
- * Runs inline in <head> before the first paint, so a saved width causes no layout jump. Keep it in
+ * Runs inline in <head> before the first paint, so a saved width or a hidden sidebar causes no layout
+ * jump. Keep it in
  * sync with parseSidebarWidth(). Allowed by its hash in the CSP (lib/security.ts): its text is a
  * constant, and the stored value only ever reaches the page as a clamped number.
  */
-export const SIDEBAR_SCRIPT = `(function(){try{var v=localStorage.getItem("${SIDEBAR_STORAGE_KEY}"),w=Number(v);if(v!==null&&isFinite(w)&&w>0)document.documentElement.style.setProperty("${SIDEBAR_WIDTH_VAR}",Math.min(${SIDEBAR_WIDTH.max},Math.max(${SIDEBAR_WIDTH.min},Math.round(w)))+"px")}catch(e){}})()`
+export const SIDEBAR_SCRIPT = `(function(){try{var v=localStorage.getItem("${SIDEBAR_STORAGE_KEY}"),w=Number(v);if(v!==null&&isFinite(w)&&w>0)document.documentElement.style.setProperty("${SIDEBAR_WIDTH_VAR}",Math.min(${SIDEBAR_WIDTH.max},Math.max(${SIDEBAR_WIDTH.min},Math.round(w)))+"px");if(localStorage.getItem("${SIDEBAR_COLLAPSED_KEY}")==="1")document.documentElement.setAttribute("${SIDEBAR_COLLAPSED_ATTR}","")}catch(e){}})()`
