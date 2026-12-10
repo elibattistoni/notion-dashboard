@@ -834,6 +834,28 @@ describe("live body in an open doc window", () => {
     expect(loadDocContent).toHaveBeenCalledTimes(2)
   })
 
+  it("reads a partial first load again at the first check that lists the doc, when the one before didn't", async () => {
+    // Opened by a link right after the doc was created: its body comes back partial, and the first
+    // workspace answer (an older server snapshot) doesn't list it yet.
+    let answer!: (w: Workspace) => void
+    const loadDocContent = jest
+      .fn()
+      .mockResolvedValueOnce(doc("Sow in March", true))
+      .mockResolvedValue(doc("Sow in March, then thin out"))
+    const loadWorkspace = jest
+      .fn()
+      .mockReturnValueOnce(new Promise<Workspace>(resolve => (answer = resolve)))
+      .mockResolvedValue(withDoc("2026-11-29T20:00:00"))
+    await open(src(loadWorkspace, loadDocContent))
+    await act(async () => answer(workspace("todo"))) // no doc in it
+    expect(loadDocContent).toHaveBeenCalledTimes(1)
+
+    await tick() // the doc is listed: its body is read again at this check
+    expect(loadWorkspace).toHaveBeenCalledTimes(2)
+    expect(loadDocContent).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Sow in March, then thin out")).toBeInTheDocument()
+  })
+
   it("reads once more at the first check after LAST_EDITED_SLACK_MS when the doc was read in the minute of its Last edited", async () => {
     jest.setSystemTime(new Date(2026, 10, 30, 9, 0, 30))
     const loadDocContent = jest.fn().mockResolvedValue(doc("Sow in March"))

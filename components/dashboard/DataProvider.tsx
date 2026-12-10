@@ -267,6 +267,15 @@ function firstLoaded<C extends { bodyReadFailed: boolean }>(s: BodySession<C>, c
 }
 
 /**
+ * A first load that failed before any check waits past the first successful check that follows, even
+ * when the tab is hidden or that check doesn't list the page yet (else the next check would take that
+ * place, and the read would wait one more focus). Called at each check, before any other guard.
+ */
+function bindFirstCheck<C extends { bodyReadFailed: boolean }>(s: BodySession<C> | null, key: string, check: number) {
+  if (s && s.key === key && s.waitPast === "unknown" && check > 0) s.waitPast = check
+}
+
+/**
  * The body reload rules of an open window (task or doc), run at each workspace check: reads the body
  * again with `load` when the page's Last edited changed, once more after LAST_EDITED_SLACK_MS, or when
  * the body on screen is partial because a read failed. A failed reload is tried again at the next
@@ -291,9 +300,6 @@ function reloadBody<C extends { bodyReadFailed: boolean }>(
   // below, so that a later edit doesn't take the first load (and its partial read) as its own.
   if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
   if (s.partialReads.lastEdited === null) s.partialReads = { ...s.partialReads, lastEdited }
-  // A first load that failed before any check: the first check seen is the one it waits past, even
-  // in a hidden tab (else the first check after the tab comes back would take that place).
-  if (s.waitPast === "unknown") s.waitPast = check
   if (!ready || s.reloading || document.visibilityState === "hidden") return
   if (s.waitPast === check) return
   const now = Date.now()
@@ -431,6 +437,7 @@ export function useTaskContent(taskId: string): ContentResult {
   // Body: see reloadBody. Runs at each workspace check (checks).
   useEffect(() => {
     const s = session.current
+    bindFirstCheck(s, key, checks)
     // No reload for a task that left the workspace: the window shows "Task not found".
     if (!s || s.key !== key || lastEdited === null) return
     reloadBody(
@@ -602,6 +609,7 @@ export function useDocContent(docId: string): DocContentResult {
   // Body: see reloadBody. Runs at each workspace check (checks).
   useEffect(() => {
     const s = session.current
+    bindFirstCheck(s, key, checks)
     // No reload for a doc that left the workspace: the window shows "Doc not found".
     if (!s || s.key !== key || lastEdited === null) return
     /** Shows a read, unless a newer one is already on screen or it brings nothing new. */
