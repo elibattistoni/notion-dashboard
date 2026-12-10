@@ -12,8 +12,8 @@ export type TabsState = { tabs: readonly Tab[]; activeId: string }
 
 export const TABS_STORAGE_KEY = "open-tabs"
 
-/** More saved tabs than this are dropped on load (a hand-edited or broken value). */
-export const MAX_SAVED_TABS = 50
+/** The most tabs open at once: opening one more does nothing, and more saved ones are dropped on load. */
+export const MAX_TABS = 50
 
 const PAGES = new Set([HOME, PROJECT_LIST, PROJECT_GRAPH, PROJECT_DOCS])
 /** The query parameters a page of the app reads, in the order a tab's href keeps them. */
@@ -46,16 +46,22 @@ export function appHref(raw: unknown): string | null {
   return query ? `${path}?${query}` : path
 }
 
-/** The page under a tab's task or doc window: the same href without ?task and ?doc. */
-function pageOf(href: string): string {
-  const url = new URL(href, PARSE_BASE)
-  url.searchParams.delete(TASK_PARAM)
-  url.searchParams.delete(DOC_PARAM)
-  return url.pathname + url.search
-}
-
+// Tab ids are saved with the tabs and in the window's history (lib/tab-history.ts), so they must not
+// repeat after a reload: the launch's time, then a counter.
+const LAUNCH = Date.now().toString(36)
 let lastId = 0
-const newTab = (href: string): Tab => ({ id: `tab-${++lastId}`, href })
+/** A tab on `href`, with an id none of `taken` has (saved ids can look like ours). */
+function newTab(href: string, taken: readonly Tab[] | ReadonlySet<string> = []): Tab {
+  const has =
+    taken instanceof Set
+      ? (id: string) => taken.has(id)
+      : (id: string) => (taken as readonly Tab[]).some(t => t.id === id)
+  let id: string
+  do id = `tab-${LAUNCH}-${++lastId}`
+  while (has(id))
+  return { id, href }
+}
+const TAB_ID = /^[\w-]{1,64}$/
 
 function single(href: string): TabsState {
   const tab = newTab(href)
@@ -77,16 +83,21 @@ function withActiveHref(state: TabsState, href: string): TabsState {
   return { ...state, tabs: state.tabs.map(t => (t.id === state.activeId ? { ...t, href } : t)) }
 }
 
-/** What localStorage keeps: the tabs' hrefs and which one is active. */
-type Saved = { tabs: string[]; active: number }
+/** What localStorage keeps: the tabs (id and page) and which one is active. */
+type Saved = { tabs: Tab[]; active: number }
+
+export type SavedTabs = { tabs: Tab[]; active: number }
 
 export function serialize(state: TabsState): string {
-  const saved: Saved = { tabs: state.tabs.map(t => t.href), active: activeIndex(state) }
+  const saved: Saved = { tabs: state.tabs.map(({ id, href }) => ({ id, href })), active: activeIndex(state) }
   return JSON.stringify(saved)
 }
 
-/** The saved tabs, each checked with appHref; null when nothing usable is saved. */
-export function parseSaved(value: string | null): { hrefs: string[]; active: number } | null {
+/**
+ * The saved tabs, each page checked with appHref (a tab saved as a plain href, by the first version,
+ * gets a new id); null when nothing usable is saved.
+ */
+export function parseSaved(value: string | null): SavedTabs | null {
   if (value === null) return null
   let data: unknown
   try {
@@ -95,61 +106,79 @@ export function parseSaved(value: string | null): { hrefs: string[]; active: num
     return null
   }
   if (typeof data !== "object" || data === null || !Array.isArray((data as Saved).tabs)) return null
-  const raw = (data as Saved).tabs.slice(0, MAX_SAVED_TABS)
+  const raw: unknown[] = (data as Saved).tabs.slice(0, MAX_TABS)
   const active = (data as Saved).active
-  const hrefs: string[] = []
+  // First the pages and the usable ids (the first tab with an id keeps it), then new ids for the rest.
+  const found: { href: string; id: string | null }[] = []
+  const ids = new Set<string>()
   let activeAt = 0
   raw.forEach((value, i) => {
-    const href = appHref(value)
+    const item = typeof value === "object" && value !== null ? (value as Partial<Record<keyof Tab, unknown>>) : null
+    const href = appHref(item ? item.href : value)
     if (href === null) return
-    if (i === active) activeAt = hrefs.length
-    hrefs.push(href)
+    const id = typeof item?.id === "string" && TAB_ID.test(item.id) && !ids.has(item.id) ? item.id : null
+    if (id) ids.add(id)
+    if (i === active) activeAt = found.length
+    found.push({ href, id })
   })
-  if (hrefs.length === 0) return null
-  return { hrefs, active: activeAt }
+  if (found.length === 0) return null
+  const tabs = found.map(({ href, id }) => {
+    if (id) return { id, href }
+    const tab = newTab(href, ids)
+    ids.add(tab.id)
+    return tab
+  })
+  return { tabs, active: activeAt }
 }
 
 /**
- * The tabs at launch (or reload), from the saved ones and the page the window opened on:
+ * The tabs at launch (or reload), from the saved ones, the page the window opened on, and the tab its
+ * history entry belongs to (`entryTab`, lib/tab-history.ts; only a reload has one):
+ * - a reload of a saved tab's entry: that tab;
  * - the plain Dashboard (how the desktop app starts): the tab that was active last time, so the app
  *   reopens where it was; `navigateTo` is that tab's page when it isn't the Dashboard;
- * - a page one of the saved tabs shows (a reload): that tab;
- * - any other page (a link from outside, `scorcio --url`): a new tab after the saved ones.
+ * - a page one of the saved tabs shows: that tab;
+ * - any other page (a link from outside, `scorcio --url`): a new tab after the saved ones (in the last
+ *   active tab when MAX_TABS are open).
  */
 export function restore(
-  saved: { hrefs: string[]; active: number } | null,
+  saved: SavedTabs | null,
   href: string,
+  entryTab?: string,
 ): { state: TabsState; navigateTo: string | null } {
   if (!saved) return { state: single(href), navigateTo: null }
-  const tabs = saved.hrefs.map(newTab)
+  const tabs = saved.tabs
   const lastActive = tabs[saved.active] ?? tabs[0]
+  const own = entryTab === undefined ? undefined : tabs.find(t => t.id === entryTab)
+  if (own) return { state: withActiveHref({ tabs, activeId: own.id }, href), navigateTo: null }
   if (href === HOME) {
     return { state: { tabs, activeId: lastActive.id }, navigateTo: lastActive.href === HOME ? null : lastActive.href }
   }
   const showing = lastActive.href === href ? lastActive : tabs.find(t => t.href === href)
   if (showing) return { state: { tabs, activeId: showing.id }, navigateTo: null }
-  const added = newTab(href)
+  if (tabs.length >= MAX_TABS)
+    return { state: withActiveHref({ tabs, activeId: lastActive.id }, href), navigateTo: null }
+  const added = newTab(href, tabs)
   return { state: { tabs: [...tabs, added], activeId: added.id }, navigateTo: null }
 }
 
 /**
- * The window moved to `href`. A link, or a tab's own Back to its window's page, moves the active tab.
- * Back or Forward to a page another tab shows (the page before a tab switch) switches to that tab
- * instead, so Back after a switch goes back to the tab you came from.
+ * The window shows `href`, on a history entry of tab `entryTab` (undefined: a new entry, from a link).
+ * Back or Forward lands on an entry of the tab that was active there, which then becomes active again
+ * and shows that page: Back after a tab switch goes back to the tab you came from, and inside one tab
+ * it goes back through that tab's own pages. A new entry, or one of a tab closed since, moves the
+ * active tab.
  */
-export function followLocation(state: TabsState, href: string, fromHistory: boolean): TabsState {
-  const active = activeTab(state)
-  if (active.href === href) return state
-  if (fromHistory && pageOf(active.href) !== pageOf(href)) {
-    const other = state.tabs.find(t => t.href === href)
-    if (other) return { ...state, activeId: other.id }
-  }
-  return withActiveHref(state, href)
+export function followLocation(state: TabsState, href: string, entryTab?: string): TabsState {
+  const owner = entryTab === undefined ? undefined : state.tabs.find(t => t.id === entryTab)
+  if (owner && owner.id !== state.activeId) return withActiveHref({ ...state, activeId: owner.id }, href)
+  return activeTab(state).href === href ? state : withActiveHref(state, href)
 }
 
-/** A new tab on `href`, after the others, and active. */
+/** A new tab on `href`, after the others, and active; nothing when MAX_TABS are open. */
 export function openTab(state: TabsState, href: string): TabsState {
-  const tab = newTab(href)
+  if (state.tabs.length >= MAX_TABS) return state
+  const tab = newTab(href, state.tabs)
   return { tabs: [...state.tabs, tab], activeId: tab.id }
 }
 
@@ -193,6 +222,8 @@ export type TabsStore = ReturnType<typeof createTabsStore>
 export function createTabsStore(initialHref: string, storage: () => Storage | null = browserStorage) {
   let state = single(initialHref)
   let restored = false
+  /** The page the window started on, while restoring has asked it to show another one. */
+  let startedOn: string | null = null
   const listeners = new Set<() => void>()
 
   function set(next: TabsState) {
@@ -213,12 +244,16 @@ export function createTabsStore(initialHref: string, storage: () => Storage | nu
       return () => listeners.delete(listener)
     },
     /**
-     * The window is on `href`. The first call restores the saved tabs and returns the page to show
-     * instead, if any; later calls follow the location (see followLocation).
+     * The window is on `href`, a history entry of tab `entryTab` (see followLocation). The first call
+     * restores the saved tabs and returns the page to show instead, if any; later calls follow the
+     * location. Until the window shows that page, the page it started on changes nothing (React runs
+     * effects twice in development; the restored tab must not take the start page).
      */
-    sync(href: string, fromHistory: boolean): string | null {
+    sync(href: string, entryTab?: string): string | null {
       if (restored) {
-        set(followLocation(state, href, fromHistory))
+        if (href === startedOn) return null
+        startedOn = null
+        set(followLocation(state, href, entryTab))
         return null
       }
       restored = true
@@ -228,8 +263,9 @@ export function createTabsStore(initialHref: string, storage: () => Storage | nu
       } catch {
         saved = null
       }
-      const { state: next, navigateTo } = restore(saved, href)
+      const { state: next, navigateTo } = restore(saved, href, entryTab)
       set(next)
+      if (navigateTo) startedOn = href
       return navigateTo
     },
     /**

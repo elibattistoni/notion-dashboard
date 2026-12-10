@@ -2,10 +2,11 @@
 
 // A small menu at the pointer (right-click) or under an element (the keyboard's menu key, Shift+F10),
 // in place of the browser's own. Keyboard: ↑/↓, Home and End move, Enter or Space chooses, Esc and Tab
-// close and hand focus back to the element it was opened on. A click elsewhere, scrolling, resizing or
-// leaving the window closes it.
+// close and hand focus back to the element it was opened on, and so does a page shortcut, which then
+// runs (lib/shortcuts.ts). A click elsewhere, scrolling, resizing or leaving the window closes it.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { pageShortcutFor } from "@/lib/shortcuts"
 
 export type MenuItem = {
   label: string
@@ -85,6 +86,11 @@ export function ContextMenu({
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     const menu = ref.current
     if (!menu) return
+    // A page shortcut (⌘1, ⌃Tab, ⌘W…) acts on the page: the menu closes first, and the key goes on.
+    if (pageShortcutFor(e.nativeEvent)) {
+      onClose(true)
+      return
+    }
     const all = menuItems(menu)
     const at = all.indexOf(document.activeElement as HTMLElement)
     const move: Record<string, number> = {

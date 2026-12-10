@@ -4,6 +4,7 @@ import {
   closeTab,
   createTabsStore,
   followLocation,
+  MAX_TABS,
   openTab,
   parseSaved,
   restore,
@@ -20,9 +21,12 @@ const C = "/project/graph?id=c"
 const hrefs = (s: TabsState) => s.tabs.map(t => t.href)
 const active = (s: TabsState) => activeTab(s).href
 
-/** Tabs on these pages, the `at`th active. */
+/** Saved tabs on these pages, with ids t0, t1… */
+const savedOn = (pages: string[], active = 0) => ({ tabs: pages.map((href, i) => ({ id: `t${i}`, href })), active })
+
+/** Tabs on these pages (ids t0, t1…), the `at`th active. */
 function tabsOn(pages: string[], at = 0): TabsState {
-  return restore({ hrefs: pages, active: at }, pages[at]).state
+  return restore(savedOn(pages, at), pages[at]).state
 }
 
 describe("appHref", () => {
@@ -51,9 +55,59 @@ describe("appHref", () => {
 })
 
 describe("parseSaved", () => {
+  const hrefsOf = (value: string) => parseSaved(value)?.tabs.map(t => t.href)
+
   it("reads the saved tabs and drops the ones that aren't pages of the app", () => {
-    const saved = JSON.stringify({ tabs: [A, "javascript:alert(1)", B], active: 2 })
-    expect(parseSaved(saved)).toEqual({ hrefs: [A, B], active: 1 })
+    const saved = JSON.stringify({
+      tabs: [
+        { id: "a", href: A },
+        { id: "x", href: "javascript:alert(1)" },
+        { id: "b", href: B },
+      ],
+      active: 2,
+    })
+    expect(parseSaved(saved)).toEqual({
+      tabs: [
+        { id: "a", href: A },
+        { id: "b", href: B },
+      ],
+      active: 1,
+    })
+  })
+
+  it("gives new ids to tabs saved without one, or with a broken or repeated one", () => {
+    const saved = parseSaved(
+      JSON.stringify({ tabs: [A, { id: "<b>", href: B }, { id: "c", href: C }, { id: "c", href: A }] }),
+    )
+    expect(saved?.tabs.map(t => t.href)).toEqual([A, B, C, A])
+    const ids = saved!.tabs.map(t => t.id)
+    expect(new Set(ids).size).toBe(4)
+    expect(ids[2]).toBe("c")
+    expect(ids[1]).not.toBe("<b>")
+  })
+
+  it("never repeats an id, also when a saved one looks like the next new id", () => {
+    // Loaded at 2,000 ms, the module's first new id is tab-1jk-1.
+    const now = jest.spyOn(Date, "now").mockReturnValue(2000)
+    jest.isolateModules(() => {
+      const tabs: typeof import("@/lib/tabs") = jest.requireActual("@/lib/tabs")
+      const saved = tabs.parseSaved(
+        JSON.stringify({
+          tabs: [
+            { id: "<bad>", href: A },
+            { id: "tab-1jk-1", href: B },
+            { id: "tab-1jk-1", href: C },
+          ],
+        }),
+      )!
+      const ids = saved.tabs.map(t => t.id)
+      expect(ids[1]).toBe("tab-1jk-1")
+      expect(new Set(ids).size).toBe(3)
+      const state = tabs.restore(saved, B).state
+      const opened = tabs.openTab(state, A)
+      expect(new Set(opened.tabs.map(t => t.id)).size).toBe(4)
+    })
+    now.mockRestore()
   })
 
   it("is null when nothing usable is saved", () => {
@@ -64,12 +118,13 @@ describe("parseSaved", () => {
   })
 
   it("falls back to the first tab when the active one is gone", () => {
-    expect(parseSaved(JSON.stringify({ tabs: [A, B], active: 7 }))).toEqual({ hrefs: [A, B], active: 0 })
+    expect(parseSaved(JSON.stringify({ tabs: [A, B], active: 7 }))?.active).toBe(0)
+    expect(hrefsOf(JSON.stringify({ tabs: [A, B], active: 7 }))).toEqual([A, B])
   })
 })
 
 describe("restore", () => {
-  const saved = { hrefs: ["/", A, B], active: 2 }
+  const saved = savedOn(["/", A, B], 2)
 
   it("reopens the last active tab when the window starts on the Dashboard", () => {
     const { state, navigateTo } = restore(saved, "/")
@@ -96,30 +151,59 @@ describe("restore", () => {
     expect(hrefs(state)).toEqual([A])
     expect(navigateTo).toBeNull()
   })
+
+  it("keeps the tab a reload's history entry belongs to, also on the Dashboard or a shared page", () => {
+    const twice = savedOn([A, "/", A], 0)
+    expect(restore(twice, A, "t2").state.activeId).toBe("t2")
+    const home = restore(twice, "/", "t1")
+    expect(home.state.activeId).toBe("t1")
+    expect(home.navigateTo).toBeNull()
+  })
+
+  it("opens a page from outside in the last active tab when the most tabs are open", () => {
+    const pages = Array.from({ length: MAX_TABS }, (_, i) => `/project?id=p${i}`)
+    const { state } = restore(savedOn(pages, 3), C)
+    expect(state.tabs).toHaveLength(MAX_TABS)
+    expect(state.activeId).toBe("t3")
+    expect(active(state)).toBe(C)
+  })
 })
 
 describe("followLocation", () => {
-  it("moves the active tab when a link is followed", () => {
-    const state = followLocation(tabsOn([A, B]), C, false)
+  it("moves the active tab when a link is followed (a new history entry)", () => {
+    const state = followLocation(tabsOn([A, B]), C)
     expect(hrefs(state)).toEqual([C, B])
     expect(active(state)).toBe(C)
   })
 
-  it("switches back to the tab Back or Forward lands on", () => {
-    const state = followLocation(tabsOn([A, B], 1), A, true)
+  it("switches to the tab whose history entry Back or Forward lands on, at that entry's page", () => {
+    const state = followLocation(tabsOn([`${A}&task=t`, B], 1), A, "t0")
     expect(hrefs(state)).toEqual([A, B])
-    expect(active(state)).toBe(A)
+    expect(state.activeId).toBe("t0")
   })
 
-  it("stays in the tab when Back only closes its task window, even if another tab shows that page", () => {
-    const state = followLocation(tabsOn([`${A}&task=t`, A]), A, true)
+  it("tells two tabs on the same project apart", () => {
+    // t0 has a task open, t1 shows the list; Back from t1 lands on t0's entry.
+    const state = followLocation(tabsOn([`${A}&task=t`, A], 1), `${A}&task=t`, "t0")
+    expect(hrefs(state)).toEqual([`${A}&task=t`, A])
+    expect(state.activeId).toBe("t0")
+  })
+
+  it("stays in the tab when Back moves through its own entries, even if another tab shows that page", () => {
+    const state = followLocation(tabsOn([`${A}&task=t`, A]), A, "t0")
     expect(hrefs(state)).toEqual([A, A])
-    expect(state.activeId).toBe(state.tabs[0].id)
+    expect(state.activeId).toBe("t0")
+  })
+
+  it("moves the active tab when the entry's tab was closed", () => {
+    const state = followLocation(tabsOn([A, B]), C, "gone")
+    expect(hrefs(state)).toEqual([C, B])
   })
 
   it("changes nothing when the active tab already shows the page", () => {
     const before = tabsOn([A, B])
-    expect(followLocation(before, A, false)).toBe(before)
+    expect(followLocation(before, A)).toBe(before)
+    expect(followLocation(before, A, "t0")).toBe(before)
   })
 })
 
@@ -157,6 +241,11 @@ describe("tab changes", () => {
     expect(active(state)).toBe(A)
   })
 
+  it("opens no more than the most tabs", () => {
+    const full = tabsOn(Array.from({ length: MAX_TABS }, (_, i) => `/project?id=p${i}`))
+    expect(openTab(full, C)).toBe(full)
+  })
+
   it("closing the only tab goes back to the Dashboard", () => {
     const start = tabsOn([A])
     const state = closeTab(start, start.activeId)
@@ -169,22 +258,46 @@ describe("tab changes", () => {
 describe("createTabsStore", () => {
   beforeEach(() => localStorage.clear())
 
-  it("restores once, then follows the window and saves every change", () => {
-    localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify({ tabs: [A, B], active: 1 }))
+  const saved = () => JSON.parse(localStorage.getItem(TABS_STORAGE_KEY)!)
+
+  it("restores once, then follows the window and saves every change, with the tabs' ids", () => {
+    localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(savedOn([A, B], 1)))
     const store = createTabsStore("/")
     expect(hrefs(store.get())).toEqual(["/"])
 
-    expect(store.sync("/", false)).toBe(B)
+    expect(store.sync("/")).toBe(B)
     expect(hrefs(store.get())).toEqual([A, B])
 
-    expect(store.sync(B, false)).toBeNull()
+    expect(store.sync(B)).toBeNull()
     expect(store.apply(s => openTab(s, C))).toBe(C)
-    expect(JSON.parse(localStorage.getItem(TABS_STORAGE_KEY)!)).toEqual({ tabs: [A, B, C], active: 2 })
+    const { tabs, active } = saved()
+    expect(tabs.slice(0, 2)).toEqual([
+      { id: "t0", href: A },
+      { id: "t1", href: B },
+    ])
+    expect(tabs[2]).toEqual({ id: store.get().activeId, href: C })
+    expect(active).toBe(2)
+  })
+
+  it("keeps the restored tab while the window still shows the page it started on", () => {
+    // React runs effects twice in development: the second sync of the start page comes before the
+    // page restoring asked for.
+    localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(savedOn([A, B], 1)))
+    const store = createTabsStore("/")
+    expect(store.sync("/")).toBe(B)
+    expect(store.sync("/")).toBeNull()
+    expect(hrefs(store.get())).toEqual([A, B])
+    expect(saved().tabs.map((t: { href: string }) => t.href)).toEqual([A, B])
+
+    // Once the window shows it, the start page is just a page again.
+    store.sync(B)
+    store.sync("/")
+    expect(hrefs(store.get())).toEqual([A, "/"])
   })
 
   it("tells nothing to show when a change keeps the page", () => {
     const store = createTabsStore(A)
-    store.sync(A, false)
+    store.sync(A)
     expect(store.apply(s => openTab(s, A))).toBeNull()
     expect(store.get().tabs).toHaveLength(2)
   })
@@ -193,7 +306,7 @@ describe("createTabsStore", () => {
     const store = createTabsStore(A, () => {
       throw new Error("blocked")
     })
-    expect(store.sync(A, false)).toBeNull()
+    expect(store.sync(A)).toBeNull()
     expect(store.apply(s => openTab(s, B))).toBe(B)
   })
 })
