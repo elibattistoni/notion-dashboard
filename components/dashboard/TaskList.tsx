@@ -84,7 +84,7 @@ export function TaskList({ projectId }: { projectId: string }) {
         <SkeletonRows />
       ) : projectTasks.length === 0 ? (
         <EmptyState title="No tasks in this project yet">
-          Tasks added in Notion show up here within 30 seconds.
+          Tasks added in Notion show up here when you come back to this window, or press ⌘R.
         </EmptyState>
       ) : groups.length === 0 ? (
         <EmptyState title="No tasks match these filters">
