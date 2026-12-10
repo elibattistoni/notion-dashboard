@@ -38,7 +38,10 @@ const NOTION_MARKERS = ["api/workspace", "api/tasks", "notionhq", "api.notion.co
  * when a figure alone isn't unique on the page (the 3 must sit next to its own caption).
  */
 const FIGURES = [
-  { page: "~20 s", readme: /within about 20 s/ },
+  {
+    page: /<span class="h figure-n">0<\/span>\s*<span class="figure-label">requests while Scorcio is in the background<\/span>/,
+    readme: /0 requests while Scorcio is in the background/,
+  },
   {
     page: /<span class="h figure-n">3<\/span>\s*<span class="figure-label">requests per check<\/span>/,
     readme: /a check is 3 requests/,

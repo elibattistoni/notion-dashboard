@@ -6,7 +6,7 @@ import { DocWindow } from "@/components/dashboard/DocWindow"
 import { DataProvider, MAX_PARTIAL_READS, useData } from "@/components/dashboard/DataProvider"
 import { SourceProvider } from "@/components/sources/SourceContext"
 import { UpdatedIndicator } from "@/components/dashboard/Shell"
-import { COMMENTS_POLL_MS, LAST_EDITED_SLACK_MS, POLL_MS } from "@/lib/data/polling"
+import { CHECK_GAP_MS, LAST_EDITED_SLACK_MS } from "@/lib/data/polling"
 import { DataSourceError, type DataSource } from "@/lib/data/source"
 import type { Comment, DocContent, TaskComments, TaskContent, Task, Workspace } from "@/lib/data/types"
 import { renderWithData } from "@/test/render-with-data"
@@ -69,7 +69,21 @@ function Probe() {
   )
 }
 
-const tick = () => act(() => jest.advanceTimersByTimeAsync(POLL_MS))
+const HOUR = 60 * 60_000
+
+/** The window gets focus: a check, if the last one started at least CHECK_GAP_MS ago. */
+const focus = async () => {
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"))
+  })
+  await act(() => jest.advanceTimersByTimeAsync(0))
+}
+
+/** CHECK_GAP_MS pass, then the window gets focus: one check. Checks run on nothing else (no timer). */
+const tick = async () => {
+  await act(() => jest.advanceTimersByTimeAsync(CHECK_GAP_MS))
+  await focus()
+}
 
 describe("live updates", () => {
   beforeEach(() => (seen.length = 0))
@@ -100,6 +114,18 @@ describe("live updates", () => {
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
   })
 
+  it("checks only on focus: no request while the window is left alone", async () => {
+    const load = jest.fn().mockResolvedValue(workspace("todo"))
+    renderWithData(<Probe />, source(load))
+    await act(() => jest.advanceTimersByTimeAsync(HOUR))
+    expect(load).toHaveBeenCalledTimes(1)
+    await focus()
+    expect(load).toHaveBeenCalledTimes(2)
+    await focus() // within CHECK_GAP_MS of the last check: dropped
+    await act(() => jest.advanceTimersByTimeAsync(HOUR))
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it("brings a change made in Notion into the open view, without showing a loading state", async () => {
     const load = jest.fn().mockResolvedValueOnce(workspace("todo")).mockResolvedValue(workspace("in progress"))
     renderWithData(<Probe />, source(load))
@@ -123,7 +149,7 @@ describe("live updates", () => {
     expect(seen).toHaveLength(2)
   })
 
-  it("keeps the data when a later check fails, says so, and recovers by itself", async () => {
+  it("keeps the data when a later check fails, says so, and recovers at the next focus", async () => {
     const load = jest
       .fn()
       .mockResolvedValueOnce(workspace("todo"))
@@ -153,8 +179,10 @@ describe("live updates", () => {
       /^Couldn't update: Notion returned an error \(rate_limited\)\.$/,
     )
 
-    // After a failure the next check waits twice as long.
-    await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 2))
+    // No retry by itself: the next focus tries again.
+    await act(() => jest.advanceTimersByTimeAsync(HOUR))
+    expect(load).toHaveBeenCalledTimes(2)
+    await focus()
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: in progress")
     expect(shown()).toHaveTextContent("Updated just now")
     expect(screen.getByRole("status")).toHaveTextContent(/^Updated again$/)
@@ -164,7 +192,7 @@ describe("live updates", () => {
     const load = jest.fn().mockResolvedValue(workspace("todo"))
     renderWithData(<UpdatedIndicator />, source(load))
     await act(() => jest.advanceTimersByTimeAsync(0))
-    // The page stays hidden, so no check runs and the data ages.
+    // No focus, so no check runs and the data ages.
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" })
     try {
       await act(() => jest.advanceTimersByTimeAsync(2 * 60_000))
@@ -176,7 +204,7 @@ describe("live updates", () => {
     }
   })
 
-  it("recovers from a failed first load without a click", async () => {
+  it("recovers from a failed first load at the next focus, without a click", async () => {
     const load = jest
       .fn()
       .mockRejectedValueOnce(new DataSourceError("Couldn't reach the local server. Is it still running?"))
@@ -184,7 +212,7 @@ describe("live updates", () => {
     renderWithData(<Probe />, source(load))
     await act(() => jest.advanceTimersByTimeAsync(0))
     expect(screen.getByTestId("probe")).toHaveTextContent("error")
-    await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 2))
+    await tick()
     expect(screen.getByTestId("probe")).toHaveTextContent("ready: todo")
   })
 })
@@ -309,7 +337,7 @@ describe("live body and comments in an open task window", () => {
     const loadWorkspace = jest
       .fn()
       .mockResolvedValueOnce(edited("2026-11-29T20:00:00"))
-      .mockResolvedValue(edited("2026-11-30T08:59:00"))
+      .mockResolvedValue(edited("2026-11-30T08:58:00")) // more than 2 min before the reload: no follow-up
     await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
     expect(screen.getByText("Water daily")).toBeInTheDocument()
 
@@ -326,7 +354,7 @@ describe("live body and comments in an open task window", () => {
     expect(loadTaskContent).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps the old body when a reload fails, and tries again after a wait", async () => {
+  it("keeps the old body when a reload fails, and tries again at the next check, not at once", async () => {
     const loadTaskContent = jest
       .fn()
       .mockResolvedValueOnce(content("Water daily"))
@@ -343,9 +371,9 @@ describe("live body and comments in an open task window", () => {
     expect(screen.getByText("Water daily")).toBeInTheDocument()
     expect(screen.queryByText(/Couldn't load the description/)).not.toBeInTheDocument()
 
-    await tick() // 20 s later: still waiting (40 s after a failure)
+    await act(() => jest.advanceTimersByTimeAsync(HOUR)) // no retry without a check
     expect(loadTaskContent).toHaveBeenCalledTimes(2)
-    await tick()
+    await focus()
     expect(loadTaskContent).toHaveBeenCalledTimes(3)
     expect(screen.getByText("Water twice a day")).toBeInTheDocument()
   })
@@ -372,7 +400,7 @@ describe("live body and comments in an open task window", () => {
     expect(loadTaskContent).toHaveBeenCalledTimes(2)
   })
 
-  it("polls the comments on their own every 30 s and shows a new one", async () => {
+  it("checks the comments on their own at the next focus and shows a new one", async () => {
     const loadTaskContent = jest.fn().mockResolvedValue(content("Water daily", [comment("c1", "Seeds bought")]))
     const loadTaskComments = jest.fn().mockResolvedValue({
       comments: [comment("c1", "Seeds bought"), comment("c2", "Sown on Sunday")],
@@ -382,19 +410,20 @@ describe("live body and comments in an open task window", () => {
     await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments })
     expect(screen.getByText("Seeds bought")).toBeInTheDocument()
 
-    // The first load brought the comments: no poll before 30 s.
-    await act(() => jest.advanceTimersByTimeAsync(COMMENTS_POLL_MS - 1))
+    // The first load brought the comments: no check right after it, nor without a focus.
+    await focus()
+    await act(() => jest.advanceTimersByTimeAsync(HOUR))
     expect(loadTaskComments).not.toHaveBeenCalled()
     expect(screen.queryByText("Sown on Sunday")).not.toBeInTheDocument()
 
-    await act(() => jest.advanceTimersByTimeAsync(1))
+    await focus()
     expect(loadTaskComments).toHaveBeenCalledWith("t1", expect.any(AbortSignal))
     expect(screen.getByText("Sown on Sunday")).toBeInTheDocument()
     expect(screen.getByText("Water daily")).toBeInTheDocument()
     expect(loadTaskContent).toHaveBeenCalledTimes(1) // the body isn't read again for comments
   })
 
-  it("doesn't poll the comments in a hidden tab, and stops when the window closes", async () => {
+  it("doesn't check the comments in a hidden tab, and stops when the window closes", async () => {
     const loadTaskComments = jest.fn().mockResolvedValue({ comments: [], commentsTruncated: false })
     const src: DataSource = {
       kind: "notion",
@@ -408,7 +437,8 @@ describe("live body and comments in an open task window", () => {
     await act(() => jest.advanceTimersByTimeAsync(0))
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" })
     try {
-      await act(() => jest.advanceTimersByTimeAsync(COMMENTS_POLL_MS * 4))
+      await act(() => jest.advanceTimersByTimeAsync(CHECK_GAP_MS * 4))
+      await focus()
       expect(loadTaskComments).not.toHaveBeenCalled()
     } finally {
       delete (document as { visibilityState?: unknown }).visibilityState
@@ -419,7 +449,7 @@ describe("live body and comments in an open task window", () => {
     expect(loadTaskComments).toHaveBeenCalledTimes(1)
 
     unmount()
-    await act(() => jest.advanceTimersByTimeAsync(COMMENTS_POLL_MS * 4))
+    await tick()
     expect(loadTaskComments).toHaveBeenCalledTimes(1)
   })
 
@@ -436,8 +466,8 @@ describe("live body and comments in an open task window", () => {
       .mockResolvedValue(edited("2026-11-30T08:59:00"))
     await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: () => slowComments.promise })
 
-    await act(() => jest.advanceTimersByTimeAsync(COMMENTS_POLL_MS)) // a comments poll starts and hangs
-    await tick() // 40 s: Last edited moved, the body (and comments) are read again
+    await tick() // a comments check starts and hangs; the workspace is unchanged
+    await tick() // Last edited moved: the body (and comments) are read again
     expect(screen.getByText("Sown on Sunday")).toBeInTheDocument()
 
     await act(async () => slowComments.resolve({ comments: [comment("c1", "Seeds bought")], commentsTruncated: false }))
@@ -462,9 +492,7 @@ describe("live body and comments in an open task window", () => {
     expect(screen.queryByText(/more content than the dashboard reads|incomplete/i)).not.toBeInTheDocument()
     expect(screen.getByText("Seeds bought")).toBeInTheDocument() // its comments are complete
 
-    await tick() // still waiting (40 s after a failure)
-    expect(loadTaskContent).toHaveBeenCalledTimes(2)
-    await tick() // same Last edited, read again
+    await tick() // same Last edited, read again at the next check
     expect(loadTaskContent).toHaveBeenCalledTimes(3)
     expect(screen.getByText("Water twice a day")).toBeInTheDocument()
   })
@@ -475,7 +503,7 @@ describe("live body and comments in an open task window", () => {
     await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
     expect(screen.getByText("Water daily")).toBeInTheDocument() // better than nothing
 
-    for (let i = 0; i < 30; i++) await tick() // 10 min of workspace checks
+    for (let i = 0; i < 30; i++) await tick() // 30 checks
     expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS)
     expect(screen.getByText("Water daily")).toBeInTheDocument()
   })
@@ -513,7 +541,7 @@ describe("live body and comments in an open task window", () => {
     const loadWorkspace = jest.fn().mockResolvedValue(edited("2026-11-29T20:01:00"))
     await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
 
-    for (let i = 0; i < 30; i++) await tick() // 10 min of workspace checks
+    for (let i = 0; i < 30; i++) await tick() // 30 checks
     expect(loadTaskContent).toHaveBeenCalledTimes(MAX_PARTIAL_READS)
     expect(screen.getByText(/Part of this page couldn't be read from Notion/)).toBeInTheDocument()
   })
@@ -638,7 +666,7 @@ describe("live body and comments in an open task window", () => {
     await tick() // a workspace check starts while the tab is visible…
     setHidden(true)
     await act(async () => late.resolve(edited("2026-11-30T08:59:00"))) // …and answers once it is hidden
-    await act(() => jest.advanceTimersByTimeAsync(POLL_MS * 3))
+    await act(() => jest.advanceTimersByTimeAsync(CHECK_GAP_MS * 3))
     expect(loadTaskContent).toHaveBeenCalledTimes(1)
 
     await act(async () => setHidden(false)) // back: the workspace check picks the reload up
@@ -646,7 +674,7 @@ describe("live body and comments in an open task window", () => {
     expect(loadTaskContent).toHaveBeenCalledTimes(2)
   })
 
-  it("stops polling the comments while the task is missing from the workspace", async () => {
+  it("stops checking the comments while the task is missing from the workspace", async () => {
     const loadTaskComments = jest.fn().mockResolvedValue({ comments: [], commentsTruncated: false })
     const loadWorkspace = jest
       .fn()
@@ -659,10 +687,12 @@ describe("live body and comments in an open task window", () => {
       loadTaskComments,
     })
 
-    await tick() // 20 s: the task is gone
+    await tick() // the task is gone; the comments check of this focus sees it too late or not at all
     expect(screen.getByRole("heading", { name: "Task not found" })).toBeInTheDocument()
-    await act(() => jest.advanceTimersByTimeAsync(COMMENTS_POLL_MS * 4))
-    expect(loadTaskComments).not.toHaveBeenCalled()
+    const calls = loadTaskComments.mock.calls.length
+    await tick()
+    await tick()
+    expect(loadTaskComments).toHaveBeenCalledTimes(calls)
   })
 })
 
@@ -702,7 +732,7 @@ describe("live body in an open doc window", () => {
     const loadWorkspace = jest
       .fn()
       .mockResolvedValueOnce(withDoc("2026-11-29T20:00:00"))
-      .mockResolvedValue(withDoc("2026-11-30T08:59:00"))
+      .mockResolvedValue(withDoc("2026-11-30T08:58:00")) // more than 2 min before the reload: no follow-up
     await open(src(loadWorkspace, loadDocContent))
     expect(screen.getByText("Sow in March")).toBeInTheDocument()
 
@@ -716,7 +746,7 @@ describe("live body in an open doc window", () => {
     expect(loadDocContent).toHaveBeenCalledTimes(2)
   })
 
-  it("reads a body cut short by a failed read again after the wait, and stops reading once it is complete", async () => {
+  it("reads a body cut short by a failed read again at the next check, and stops reading once it is complete", async () => {
     const loadDocContent = jest
       .fn()
       .mockResolvedValueOnce(doc("Sow in March", true))
@@ -725,10 +755,10 @@ describe("live body in an open doc window", () => {
     await open(src(loadWorkspace, loadDocContent))
     expect(screen.getByText(/Part of this doc couldn't be read/)).toBeInTheDocument()
 
-    await tick() // 20 s: the wait after a partial read (40 s) isn't over
+    // Not at once, even though the first workspace check arrived with the partial read.
+    await act(() => jest.advanceTimersByTimeAsync(HOUR))
     expect(loadDocContent).toHaveBeenCalledTimes(1)
-    await tick()
-    await tick()
+    await focus()
     expect(loadDocContent).toHaveBeenCalledTimes(2)
     expect(screen.getByText("Sow in March, then thin out")).toBeInTheDocument()
     expect(screen.queryByText(/Part of this doc couldn't be read/)).not.toBeInTheDocument()
@@ -736,13 +766,15 @@ describe("live body in an open doc window", () => {
     expect(loadDocContent).toHaveBeenCalledTimes(2)
   })
 
-  it("reads once more after LAST_EDITED_SLACK_MS when the doc was read in the minute of its Last edited", async () => {
+  it("reads once more at the first check after LAST_EDITED_SLACK_MS when the doc was read in the minute of its Last edited", async () => {
     jest.setSystemTime(new Date(2026, 10, 30, 9, 0, 30))
     const loadDocContent = jest.fn().mockResolvedValue(doc("Sow in March"))
     const loadWorkspace = jest.fn().mockResolvedValue(withDoc("2026-11-30T09:00:00"))
     await open(src(loadWorkspace, loadDocContent))
     expect(loadDocContent).toHaveBeenCalledTimes(1)
-    await act(() => jest.advanceTimersByTimeAsync(LAST_EDITED_SLACK_MS + POLL_MS))
+    await act(() => jest.advanceTimersByTimeAsync(LAST_EDITED_SLACK_MS))
+    expect(loadDocContent).toHaveBeenCalledTimes(1) // no check yet
+    await focus()
     expect(loadDocContent).toHaveBeenCalledTimes(2)
   })
 })
