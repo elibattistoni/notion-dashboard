@@ -127,11 +127,15 @@ describe("Project page", () => {
       navigation.pathname = tab === "list" ? "/project" : `/project/${tab}`
       navigation.search = "id=garden"
       const { container } = renderWithData(<ProjectPage tab={tab} />)
-      await screen.findByRole("heading", { level: 1, name: "Garden Planner" })
-      const header = screen.getByRole("navigation", { name: "Project views" }).closest("header")!
-      // Nothing around the header may cap or centre it: the title and tabs would move between tabs.
-      for (let el: HTMLElement | null = header; el && el !== container; el = el.parentElement) {
-        expect(el.className).not.toMatch(/\b(mx-auto|max-w-)/)
+      const title = await screen.findByRole("heading", { level: 1, name: "Garden Planner" })
+      const tabBar = screen.getByRole("navigation", { name: "Project views" })
+      const header = tabBar.closest("header")!
+      // Neither the title nor the tab bar, nor anything around them, may be capped or centred: they
+      // would move between tabs.
+      for (const start of [title, tabBar]) {
+        for (let el: HTMLElement | null = start; el && el !== container; el = el.parentElement) {
+          expect(el.className).not.toMatch(/\b(mx-auto|max-w-)/)
+        }
       }
       const content = header.nextElementSibling as HTMLElement
       expect(content.className).not.toMatch(/\bmx-auto\b/)
