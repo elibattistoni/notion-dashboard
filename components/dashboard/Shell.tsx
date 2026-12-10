@@ -259,10 +259,29 @@ export function Sidebar() {
 const DOUBLE_CLICK_MS = 250
 
 /**
+ * The sidebar click waiting for a second one: one for the whole sidebar, so a newer click on any
+ * project replaces it. It goes ahead only on the tab and page it was made on.
+ */
+let pendingClick: { href: string; timer: ReturnType<typeof setTimeout> } | null = null
+
+function cancelPendingClick() {
+  if (pendingClick) clearTimeout(pendingClick.timer)
+  pendingClick = null
+}
+
+/** A plain click with the mouse (or trackpad): not a tap, and with no modifier key. */
+function isPlainMouseClick(e: React.MouseEvent): boolean {
+  const pointer = (e.nativeEvent as Partial<PointerEvent>).pointerType
+  if (pointer === "touch" || pointer === "pen") return false
+  return e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+}
+
+/**
  * A project in the sidebar: a click shows it in this tab; a double-click, ⌘-click (Ctrl-click elsewhere),
  * Shift-click or a middle-click opens it in a new tab; a right-click (or the keyboard's menu key) opens a
- * menu with "Open in new tab" and "Copy link". A mouse click waits DOUBLE_CLICK_MS for a second click,
- * so a double-click doesn't also change this tab; Enter on the focused link goes at once.
+ * menu with "Open in new tab" and "Copy link". A plain mouse click waits DOUBLE_CLICK_MS for a second
+ * click, so a double-click doesn't also change this tab; Enter, a tap and other modified clicks go at once
+ * (next/link). A second click after the wait does nothing: the first one has shown the project already.
  */
 function ProjectLink({
   project,
@@ -278,31 +297,43 @@ function ProjectLink({
   const tabs = useTabs()
   const router = useRouter()
   const { source } = useData()
-  const pendingClick = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => cancelPendingClick(), [])
   const [menu, setMenu] = useState<{ position: MenuPosition; trigger: HTMLElement } | null>(null)
   const href = projectHref(project.id)
-
-  function cancelPendingClick() {
-    if (pendingClick.current) clearTimeout(pendingClick.current)
-    pendingClick.current = null
-  }
+  // The active tab when the waiting click fires (the timer's closure would see the one it was made on).
+  const activeId = useRef(tabs.state.activeId)
+  useEffect(() => {
+    activeId.current = tabs.state.activeId
+  })
+  useEffect(
+    () => () => {
+      if (pendingClick?.href === href) cancelPendingClick()
+    },
+    [href],
+  )
 
   const newTab = newTabHandlers(href, tabs.open)
 
   function onClick(e: React.MouseEvent) {
     newTab.onClick(e)
-    if (e.defaultPrevented) return
+    if (e.defaultPrevented) return cancelPendingClick()
     // e.detail counts the clicks in a row: 0 for Enter, 1 for a click, 2 for a double-click.
-    if (e.detail === 0) return
+    if (e.detail === 0 || !isPlainMouseClick(e)) return cancelPendingClick()
     e.preventDefault()
+    const waiting = pendingClick?.href === href
     cancelPendingClick()
     if (e.detail === 1) {
-      pendingClick.current = setTimeout(() => {
-        pendingClick.current = null
-        router.push(href)
-      }, DOUBLE_CLICK_MS)
-    } else if (e.detail === 2) {
+      const tab = activeId.current
+      const page = window.location.href
+      pendingClick = {
+        href,
+        timer: setTimeout(() => {
+          pendingClick = null
+          // Another tab, a new tab or Back since the click: it no longer applies.
+          if (activeId.current !== tab || window.location.href !== page) return
+          router.push(href)
+        }, DOUBLE_CLICK_MS),
+      }
+    } else if (e.detail === 2 && waiting) {
       tabs.open(href)
     }
   }
@@ -323,7 +354,10 @@ function ProjectLink({
         className={className}
         aria-current={ariaCurrent}
         onClick={onClick}
-        onAuxClick={newTab.onAuxClick}
+        onAuxClick={e => {
+          cancelPendingClick()
+          newTab.onAuxClick(e)
+        }}
         onContextMenu={e => {
           e.preventDefault()
           cancelPendingClick()
