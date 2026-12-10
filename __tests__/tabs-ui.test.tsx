@@ -228,6 +228,20 @@ describe("tabs", () => {
     expect(JSON.parse(localStorage.getItem(TABS_STORAGE_KEY)!).active).toBe(0)
   })
 
+  it("moves focus to the tab shown when the focused close button goes", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    const close = tabBar().getByRole("button", { name: "Close Recipe Box" })
+    close.focus()
+    fireEvent.click(close)
+    expect(tabBar().getByRole("link", { name: "Garden Planner" })).toHaveFocus()
+
+    // The last tab goes back to the Dashboard and loses its button.
+    tabBar().getByRole("button", { name: "Close Garden Planner" }).focus()
+    fireEvent.click(tabBar().getByRole("button", { name: "Close Garden Planner" }))
+    expect(tabBar().getByRole("link", { name: "Dashboard" })).toHaveFocus()
+  })
+
   it("keeps the open tabs, and reopens the last active one on the Dashboard", async () => {
     localStorage.setItem(
       TABS_STORAGE_KEY,

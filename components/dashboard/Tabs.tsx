@@ -6,7 +6,17 @@
 
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { HOME, PROJECT_DOCS, PROJECT_GRAPH } from "@/lib/routes"
 import { formatBinding, isMac, pageShortcutFor, shortcut, type ShortcutId } from "@/lib/shortcuts"
 import { entryTab, locationHref, tagEntry } from "@/lib/tab-history"
@@ -177,8 +187,34 @@ export function TabBar() {
   const mac = useSyncExternalStore(noSubscription, isMac, () => false)
   const closeKeys = formatBinding(shortcut("close-tab").keys[0], mac)
 
+  // Closing the tab (or the button) that has focus removes it, and focus would fall back to the start
+  // of the page: it goes to the tab shown instead. Only when focus was in the bar (not when the click
+  // or ⌘W came from elsewhere); a blur without a new target (an element removed) keeps that.
+  const navRef = useRef<HTMLElement>(null)
+  const focusInBar = useRef(false)
+  const shown = useRef({ count: state.tabs.length, closable: closable(state) })
+  useLayoutEffect(() => {
+    const before = shown.current
+    shown.current = { count: state.tabs.length, closable: closable(state) }
+    const removed = state.tabs.length < before.count || (before.closable && !shown.current.closable)
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (removed && lost && focusInBar.current) {
+      navRef.current?.querySelector<HTMLElement>('a[aria-current="page"]')?.focus()
+    }
+  }, [state])
+
   return (
-    <nav aria-label="Open tabs" className="min-w-0 flex-1">
+    <nav
+      ref={navRef}
+      aria-label="Open tabs"
+      className="min-w-0 flex-1"
+      onFocus={() => {
+        focusInBar.current = true
+      }}
+      onBlur={e => {
+        if (e.relatedTarget) focusInBar.current = navRef.current?.contains(e.relatedTarget) ?? false
+      }}
+    >
       <ul className="flex gap-1 overflow-x-auto pb-1">
         {state.tabs.map((tab, i) => {
           const active = tab.id === state.activeId
