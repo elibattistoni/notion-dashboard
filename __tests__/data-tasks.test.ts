@@ -11,6 +11,7 @@ import {
   addDays,
   buildListGroups,
   checklistProgress,
+  discussionComments,
   dueSoon,
   groupByArea,
   highPriority,
@@ -23,7 +24,7 @@ import {
   statusCounts,
   statusHistory,
 } from "@/lib/data/tasks"
-import type { Project, Task } from "@/lib/data/types"
+import type { Project, RichSpan, Task } from "@/lib/data/types"
 
 const TODAY = "2026-11-28"
 
@@ -240,6 +241,73 @@ describe("task details", () => {
       { from: "in progress", to: "done", when: "21 Nov 2026, 18:10", author: "B" },
       { from: "todo", to: "in progress", when: "20 Nov 2026, 09:00", author: "A" },
     ])
+  })
+
+  const comment = (id: string, text: string, rich: RichSpan[] = [{ text }]) => ({
+    id,
+    author: "A",
+    created: "2026-03-03T09:05:00",
+    text,
+    rich,
+  })
+
+  it("reads status dates with a time-zone label, an offset or no time", () => {
+    const t = {
+      comments: [
+        comment("1", "Status: todo → in progress · 3 Mar 2026, 09:05 CET"),
+        comment("2", "Status: in progress → done · 14 Jul 2026, 18:10 CEST"),
+        comment("3", "Status: done → merged · 15 Jul 2026, 07:00 +02:00"),
+        comment("4", "Status: merged → released · 16 Jul 2026, 7:00 UTC+2"),
+        comment("5", "Status: released → retired · 17 Jul 2026"),
+      ],
+    }
+    expect(statusHistory(t).map(c => c.when)).toEqual([
+      "17 Jul 2026",
+      "16 Jul 2026, 7:00 UTC+2",
+      "15 Jul 2026, 07:00 +02:00",
+      "14 Jul 2026, 18:10 CEST",
+      "3 Mar 2026, 09:05 CET",
+    ])
+    expect(discussionComments(t)).toEqual([])
+  })
+
+  it("splits the text after a status comment's date into a comment of its own", () => {
+    const text = "Status: in progress → merged · 3 Mar 2026, 09:05 CET · PR #12 merged · Notes updated: example"
+    const t = {
+      comments: [
+        comment("1", text, [
+          { text: "Status: in progress → merged · 3 Mar 2026, 09:05 CET · " },
+          { text: "PR #12", href: "https://example.test/pr/12" },
+          { text: " merged · Notes updated: example" },
+        ]),
+      ],
+    }
+    expect(statusHistory(t)).toEqual([
+      { from: "in progress", to: "merged", when: "3 Mar 2026, 09:05 CET", author: "A" },
+    ])
+    expect(discussionComments(t)).toEqual([
+      {
+        id: "1-rest",
+        author: "A",
+        created: "2026-03-03T09:05:00",
+        text: "PR #12 merged · Notes updated: example",
+        rich: [{ text: "PR #12", href: "https://example.test/pr/12" }, { text: " merged · Notes updated: example" }],
+      },
+    ])
+  })
+
+  it("keeps a status comment without a recognised date as a plain comment", () => {
+    const t = {
+      comments: [
+        comment("1", "Status: todo → in progress · sometime last week"),
+        comment("2", "Status: todo → in progress"),
+        comment("3", "PR opened: PR #12 · Notes updated: example"),
+        comment("4", "Status: todo → done · sometime last week · 3 Mar 2026"),
+        comment("5", "Status: todo → done\nReviewed with the team · 3 Mar 2026"),
+      ],
+    }
+    expect(statusHistory(t)).toEqual([])
+    expect(discussionComments(t).map(c => c.id)).toEqual(["1", "2", "3", "4", "5"])
   })
 
   it("counts checklist progress", () => {
