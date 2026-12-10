@@ -101,7 +101,8 @@ fn main() {
     let app = builder
         .menu(build_menu)
         .on_window_event(|window, event| {
-            // The window is about to go (⌘W, which quits): no more pages from later launches.
+            // The window is about to go (its close button, which quits): no more pages from later
+            // launches.
             if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
                 stop_taking_pages(window.app_handle());
             }
@@ -325,7 +326,8 @@ fn reload(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
-/// The macOS menu: Tauri's default plus View > Reload, Back and Forward.
+/// The macOS menu: Tauri's default plus View > Reload, Back and Forward, without Window > Close
+/// Window. The shortcuts are also listed in lib/shortcuts.ts.
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let name = app.package_info().name.clone();
     let sep = || PredefinedMenuItem::separator(app);
@@ -380,11 +382,11 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 WINDOW_SUBMENU_ID,
                 "Window",
                 true,
+                // No Close Window: its ⌘W would quit the app. ⌘W reaches the page instead, which
+                // closes a tab (lib/shortcuts.ts); the window's close button still quits.
                 &[
                     &PredefinedMenuItem::minimize(app, None)?,
                     &PredefinedMenuItem::maximize(app, None)?,
-                    &sep()?,
-                    &PredefinedMenuItem::close_window(app, None)?,
                 ],
             )?,
         ],
