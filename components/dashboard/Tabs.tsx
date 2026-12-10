@@ -6,11 +6,13 @@
 
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { HOME, PROJECT_DOCS, PROJECT_GRAPH } from "@/lib/routes"
 import { formatBinding, isMac, pageShortcutFor, shortcut, type ShortcutId } from "@/lib/shortcuts"
+import { entryTab, locationHref, tagEntry } from "@/lib/tab-history"
 import {
   activateTab,
+  activeTab,
   appHref,
   closeTab,
   createTabsStore,
@@ -22,6 +24,7 @@ import {
   type TabsStore,
 } from "@/lib/tabs"
 import { useData } from "./DataProvider"
+import { forgetOpenedWindows } from "./TaskLink"
 
 type TabsApi = {
   state: TabsState
@@ -37,19 +40,6 @@ export function useTabs(): TabsApi {
   const api = useContext(TabsContext)
   if (!api) throw new Error("useTabs needs a TabsProvider")
   return api
-}
-
-/**
- * True while the window moves through its history (Back or Forward; the desktop app's run
- * history.back() and history.forward()): a move to a page another tab shows then switches to that tab
- * (see followLocation). Asked from the tabs' effect, which runs inside the move: React renders the
- * router's popstate update right away, before a popstate listener of ours would have run. The
- * Navigation API says so where it exists; elsewhere the event being handled is the popstate.
- */
-function movingThroughHistory(): boolean {
-  if (typeof window === "undefined") return false
-  if (window.navigation?.transition?.navigationType === "traverse") return true
-  return window.event?.type === "popstate"
 }
 
 const TAB_SHORTCUTS: Partial<Record<ShortcutId, (s: TabsState) => TabsState>> = {
@@ -72,18 +62,42 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
   const [store] = useState<TabsStore>(() => createTabsStore(href))
   const state = useSyncExternalStore(store.subscribe, store.get, store.get)
 
-  // After hydration: restore the saved tabs once, then follow every move of the window.
+  // After hydration: restore the saved tabs once, then follow every page the router shows, on the
+  // history entry the window is on (lib/tab-history.ts), and mark that entry as the active tab's.
+  // The router has written its entry by now: it does so before effects run.
   useEffect(() => {
-    const target = store.sync(href, movingThroughHistory())
+    const target = store.sync(href, entryTab())
     if (target) router.replace(target)
+    else tagEntry(store.get().activeId)
   }, [store, href, router])
 
-  const api = useMemo<TabsApi>(() => {
-    const change = (fn: (s: TabsState) => TabsState) => {
-      const target = store.apply(fn)
-      if (target) router.push(target)
+  // Back or Forward between two entries of the same page (two tabs on it) doesn't change the page,
+  // so the effect above doesn't run: the entry still says which tab to show.
+  useEffect(() => {
+    function onPopState() {
+      const at = locationHref()
+      const tab = entryTab()
+      if (at && tab && at === activeTab(store.get()).href) store.sync(at, tab)
     }
-    return {
+    window.addEventListener("popstate", onPopState)
+    return () => window.removeEventListener("popstate", onPopState)
+  }, [store])
+
+  const change = useCallback(
+    (fn: (s: TabsState) => TabsState) => {
+      const before = store.get().activeId
+      const target = store.apply(fn)
+      const after = store.get().activeId
+      // Windows opened by links in the tab before don't stack on this tab's (see useCloseWindow).
+      if (after !== before) forgetOpenedWindows()
+      if (target) router.push(target)
+      else tagEntry(after)
+    },
+    [store, router],
+  )
+
+  const api = useMemo<TabsApi>(
+    () => ({
       state,
       open: to => {
         const target = appHref(to)
@@ -91,8 +105,9 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
       },
       activate: id => change(s => activateTab(s, id)),
       close: id => change(s => closeTab(s, id)),
-    }
-  }, [store, router, state])
+    }),
+    [change, state],
+  )
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -102,12 +117,11 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
       if (!id || !run) return
       e.preventDefault()
       if (e.repeat && !REPEATABLE.has(id)) return
-      const target = store.apply(run)
-      if (target) router.push(target)
+      change(run)
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [store, router])
+  }, [change])
 
   return <TabsContext.Provider value={api}>{children}</TabsContext.Provider>
 }
@@ -154,6 +168,9 @@ function tabShortcut(n: number, count: number, mac: boolean): string | null {
   return id && formatBinding(shortcut(id).keys[0], mac)
 }
 
+/** Whether the tabs have a close button: not the only tab, on the Dashboard already. */
+const closable = (s: TabsState) => !(s.tabs.length === 1 && s.tabs[0].href === HOME)
+
 export function TabBar() {
   const { state, activate, close } = useTabs()
   const nameOf = useTabName()
@@ -199,7 +216,7 @@ export function TabBar() {
                 {detail && <span className="font-normal text-muted"> · {detail}</span>}
               </Link>
               {/* The only tab, on the Dashboard already: closing it would change nothing. */}
-              {!(state.tabs.length === 1 && tab.href === HOME) && (
+              {closable(state) && (
                 <button
                   type="button"
                   onClick={() => close(tab.id)}

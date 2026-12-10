@@ -8,6 +8,7 @@ import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useCallback } from "react"
 import { DOC_PARAM, TASK_PARAM, withDoc, withTask, withWindow } from "@/lib/routes"
+import { entryTab, previousEntryTab } from "@/lib/tab-history"
 
 /** The task whose window is open. A task and a doc in one URL (typed by hand): the task's window. */
 export function useOpenTaskId(): string | null {
@@ -59,6 +60,11 @@ let openedByLinkInThisTab = 0
 /** Set while our own close goes back, so the popstate that follows doesn't reset the count. */
 let closingBack = false
 
+/** A switch to another app tab: the windows opened before belong to the tab left (see above). */
+export function forgetOpenedWindows(): void {
+  openedByLinkInThisTab = 0
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("popstate", () => {
     if (closingBack) closingBack = false
@@ -67,9 +73,10 @@ if (typeof window !== "undefined") {
 }
 
 /**
- * True when the history entry before this one is the same page, with or without a window open: a link
- * in this tab opened this task or doc, from the page or from the window before it (a subtask, a
- * dependency, a linked doc).
+ * True when the history entry before this one is the same page, with or without a window open, in the
+ * same app tab (lib/tab-history.ts): a link in this tab opened this task or doc, from the page or from
+ * the window before it (a subtask, a dependency, a linked doc). After a switch between two app tabs
+ * on one project, the entry before is the other tab's, so closing doesn't go back to it.
  * Closing then goes back to it, so tasks opened from inside the window close one at a time, like
  * windows stacked on each other. Read from the browser's history (Navigation API), not remembered, so
  * it stays right after Back, Forward and reloads, and a Cmd-click that opened a new tab changes
@@ -81,6 +88,8 @@ export function previousEntryIsSamePage(): boolean {
   if (!nav || !current?.url || current.index < 1) return false
   const previous = nav.entries()[current.index - 1]
   if (!previous?.url) return false
+  const tab = previousEntryTab()
+  if (tab !== undefined && tab !== entryTab()) return false
   return pageOf(previous.url).href === pageOf(current.url).href
 }
 

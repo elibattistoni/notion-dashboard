@@ -833,6 +833,28 @@ describe("closing the task modal: back or replace", () => {
   it("replaces when the browser has no Navigation API", () => {
     expect(previousEntryIsSamePage()).toBe(false)
   })
+
+  it("goes back only to an entry of the same app tab (two tabs on one project)", () => {
+    // Each entry carries the id of the app tab it was shown in (lib/tab-history.ts).
+    function stubTabs(...entries: [url: string, tab: string][]) {
+      const list = entries.map(([url, tab], index) => ({
+        url: new URL(url, "http://127.0.0.1:4310").href,
+        index,
+        getState: () => ({ scorcioTab: tab }),
+      }))
+      Object.defineProperty(window, "navigation", {
+        configurable: true,
+        value: { currentEntry: list.at(-1), entries: () => list },
+      })
+      window.history.replaceState({ scorcioTab: entries.at(-1)![1] }, "")
+    }
+    stubTabs(["/project?id=a", "one"], ["/project?id=a&task=t", "one"])
+    expect(previousEntryIsSamePage()).toBe(true)
+    // The task was open in tab one; a switch to tab two and back put tab two's entry before it.
+    stubTabs(["/project?id=a", "two"], ["/project?id=a&task=t", "one"])
+    expect(previousEntryIsSamePage()).toBe(false)
+    window.history.replaceState(null, "")
+  })
 })
 
 describe("Doc window", () => {
