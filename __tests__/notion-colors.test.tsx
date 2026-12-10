@@ -133,3 +133,15 @@ describe.each([":root", ":root.dark"] as const)("contrast in %s", selector => {
     expect(low).toEqual([])
   })
 })
+
+// The Graph tab's cards (components/dashboard/ProjectGraph.tsx) sit on the card surface in the same
+// colour, so in dark mode their edge is all that shows them.
+describe("Graph tab contrast in :root.dark", () => {
+  const v = variables(":root.dark")
+
+  it("reaches 3:1 for card edges and arrows on the graph's background", () => {
+    for (const name of ["graph-edge", "graph-edge-closed", "arrow", "arrow-cross"]) {
+      expect(contrast(v[name], v.card)).toBeGreaterThanOrEqual(3)
+    }
+  })
+})

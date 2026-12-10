@@ -90,6 +90,9 @@
   --arrow: #8a8a86;
   --arrow-cross: #8566d6;
   --arrow-closed: #c4c4bf;
+  /* Graph tab card edges, open and closed: quiet in light, 3:1 on the card surface in dark. */
+  --graph-edge: #dededb;
+  --graph-edge-closed: #d2d2ce;
 
   /* Notion text colours and highlights in page bodies (below) */
   --nc-gray: #5a5a57;
@@ -168,9 +171,11 @@
 
   --tree-line: #404040;
 
-  --arrow: #7a7a77;
+  --arrow: #8a8a86; /* brighter than the card edges */
   --arrow-cross: #a892ea;
   --arrow-closed: #4a4a48;
+  --graph-edge: #6a6a6a;
+  --graph-edge-closed: #6a6a6a;
 
   --nc-gray: #b4b4b0;
   --nc-gray-bg: #2f2f2e;

@@ -333,12 +333,12 @@ function Card({
   const t: Task = card.task
   const greyed = card.closed || card.external
   const border = card.closed
-    ? "border-dashed border-(--outline-line)"
+    ? "border-dashed border-(--graph-edge-closed)"
     : card.inLoop
       ? "border-(--danger-fg)"
       : card.byRelease
         ? "border-dashed border-(--arrow)"
-        : "border-line"
+        : "border-(--graph-edge)"
   return (
     <TaskLink
       taskId={t.id}
