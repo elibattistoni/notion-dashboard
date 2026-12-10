@@ -8,6 +8,7 @@ jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data")
 
 const GARDEN = "/project?id=garden"
 const RECIPES = "/project?id=recipes"
+const BAKERY = "/project?id=bakery"
 const platform = jest.spyOn(navigator, "platform", "get")
 
 beforeAll(() => {
@@ -28,41 +29,80 @@ function setLocation(href: string) {
   moved.forEach(rerender => rerender())
 }
 
+/** jsdom's own History methods, under the fakes below. */
+const realReplaceState = History.prototype.replaceState.bind(window.history)
+
 /**
- * The window's history as the browser and Next.js keep it: each entry's page and history.state. The
- * router writes a new entry with a fresh state before the page renders, and Back or Forward brings an
- * entry's state back before the popstate event, the page following when the router has rendered it.
+ * The window's history as the browser and Next.js keep it: each entry's page, history.state and
+ * Navigation API key (the same for the life of the entry, also when its state is replaced). The router
+ * writes a new entry with a fresh state before the page renders, and replaces the state with a fresh
+ * one on a link to the page already shown or a refresh; Back or Forward brings an entry's state back
+ * before the popstate event, the page following when the router has rendered it.
  */
 const fakeHistory = {
-  entries: [] as { href: string; state: unknown }[],
+  entries: [] as { href: string; state: unknown; key: string }[],
   at: 0,
-  start(href: string) {
-    window.history.replaceState({ __NA: true }, "", href)
-    this.entries = [{ href, state: null }]
+  keys: 0,
+  /** The current entry's page, history.state and key; with or without the Navigation API. */
+  start(href: string, { navigationApi = true } = {}) {
+    realReplaceState({ __NA: true }, "", href)
+    this.entries = [{ href, state: null, key: `k${++this.keys}` }]
     this.at = 0
+    if (navigationApi) {
+      const entryOf = (e: { href: string; key: string }, index: number) => ({
+        key: e.key,
+        index,
+        url: new URL(e.href, "http://localhost").href,
+        getState: () => undefined,
+      })
+      Object.defineProperty(window, "navigation", {
+        configurable: true,
+        value: {
+          get currentEntry() {
+            return entryOf(fakeHistory.entries[fakeHistory.at], fakeHistory.at)
+          },
+          entries: () => fakeHistory.entries.map(entryOf),
+        },
+      })
+    } else delete (window as { navigation?: unknown }).navigation
   },
-  push(href: string) {
+  /** A new entry after the current one, with `state`. */
+  add(href: string, state: unknown) {
     this.entries[this.at].state = window.history.state
-    this.entries.splice(this.at + 1, Infinity, { href, state: null })
+    this.entries.splice(this.at + 1, Infinity, { href, state: null, key: `k${++this.keys}` })
     this.at++
-    window.history.replaceState({ __NA: true }, "", href)
+    realReplaceState(state, "", href)
+  },
+  /** The router's push: a new entry, then the page renders. */
+  push(href: string) {
+    this.add(href, { __NA: true })
     setLocation(href)
   },
+  /** The router's replace: the entry keeps its key, with a fresh state. */
   replace(href: string) {
-    this.entries[this.at] = { href, state: null }
-    window.history.replaceState({ __NA: true }, "", href)
+    this.entries[this.at].href = href
+    realReplaceState({ __NA: true }, "", href)
     setLocation(href)
+  },
+  /** A link to the page already shown, or a refresh: the router replaces the state, nothing renders. */
+  rewrite() {
+    realReplaceState({ __NA: true }, "")
   },
   /** Back (-1) or Forward (1); `render: false` leaves the page to a later setLocation. */
   go(delta: number, { render = true } = {}) {
     this.entries[this.at].state = window.history.state
     this.at += delta
     const { href, state } = this.entries[this.at]
-    window.history.replaceState(state, "", href)
+    realReplaceState(state, "", href)
     window.dispatchEvent(new PopStateEvent("popstate", { state }))
     if (render) setLocation(href)
   },
 }
+
+// history.pushState from the page itself (a switch between two tabs on the same page).
+jest
+  .spyOn(window.history, "pushState")
+  .mockImplementation(state => fakeHistory.add(fakeHistory.entries[fakeHistory.at].href, state))
 
 function Harness() {
   const [, setN] = useState(0)
@@ -77,6 +117,7 @@ function Harness() {
 beforeEach(() => {
   navigation.reset()
   localStorage.clear()
+  sessionStorage.clear()
   platform.mockReturnValue("MacIntel")
   navigation.push.mockImplementation(href => fakeHistory.push(href))
   navigation.replace.mockImplementation(href => fakeHistory.replace(href))
@@ -93,11 +134,13 @@ const sidebarLink = (name: string) =>
 
 const savedHrefs = () => JSON.parse(localStorage.getItem(TABS_STORAGE_KEY)!).tabs.map((t: { href: string }) => t.href)
 
-async function renderAt(href: string) {
+const savedActive = () => JSON.parse(localStorage.getItem(TABS_STORAGE_KEY)!).active
+
+async function renderAt(href: string, { navigationApi = true } = {}) {
   const url = new URL(href, "http://localhost")
   navigation.pathname = url.pathname
   navigation.search = url.search.slice(1)
-  fakeHistory.start(href)
+  fakeHistory.start(href, { navigationApi })
   renderWithData(<Harness />)
   await within(screen.getByRole("navigation", { name: "Projects" })).findByRole("link", { name: /Recipe Box/ })
 }
@@ -226,6 +269,76 @@ describe("tabs", () => {
     // The page stays the same, so only the entry tells which tab it was.
     act(() => fakeHistory.go(-2))
     expect(JSON.parse(localStorage.getItem(TABS_STORAGE_KEY)!).active).toBe(0)
+  })
+
+  it("keeps an entry's tab when the router replaces its state (a link to the same page, a refresh)", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    act(() => fakeHistory.rewrite())
+    fireEvent.click(sidebarLink("Bakery website"), { metaKey: true })
+
+    act(() => fakeHistory.go(-1))
+    expect(activeTabName()).toBe("Recipe Box")
+    expect(savedHrefs()).toEqual([GARDEN, RECIPES, BAKERY])
+  })
+
+  it("switches tabs on Back without the Navigation API too (history.state)", async () => {
+    await renderAt(GARDEN, { navigationApi: false })
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    act(() => fakeHistory.go(-1))
+    expect(activeTabName()).toBe("Garden Planner")
+    act(() => fakeHistory.go(1))
+    expect(activeTabName()).toBe("Recipe Box")
+  })
+
+  it("leaves the shown entry alone when a tab action changes no page, also while a page loads", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    act(() => fakeHistory.go(-1))
+    expect(activeTabName()).toBe("Garden Planner")
+
+    // Back to Recipe Box by its tab: the router is slow, and the tab is clicked again meanwhile.
+    navigation.push.mockImplementationOnce(() => {})
+    fireEvent.click(tabBar().getByRole("link", { name: "Recipe Box" }))
+    fireEvent.click(tabBar().getByRole("link", { name: "Recipe Box" }))
+    act(() => fakeHistory.push(RECIPES))
+
+    act(() => fakeHistory.go(-1))
+    expect(activeTabName()).toBe("Garden Planner")
+    expect(savedHrefs()).toEqual([GARDEN, RECIPES])
+  })
+
+  it("waits for the router when Back comes between its render and the tabs' effect", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    // The address bar is on Garden Planner's entry already, while the router still renders another page.
+    act(() => fakeHistory.go(-1, { render: false }))
+    act(() => setLocation(BAKERY))
+    expect(savedHrefs()).toEqual([GARDEN, RECIPES])
+    act(() => setLocation(GARDEN))
+    expect(activeTabName()).toBe("Garden Planner")
+    expect(savedHrefs()).toEqual([GARDEN, RECIPES])
+  })
+
+  it("gives two tabs on exactly the same page their own history entries", async () => {
+    await renderAt("/")
+    fireEvent.click(sidebarLink("Garden Planner"), { metaKey: true })
+    fireEvent.click(sidebarLink("Garden Planner"), { metaKey: true })
+    expect(tabNames()).toEqual(["Dashboard", "Garden Planner", "Garden Planner"])
+    expect(savedActive()).toBe(2)
+
+    act(() => fakeHistory.go(-1))
+    expect(savedActive()).toBe(1)
+    act(() => fakeHistory.go(-1))
+    expect(savedActive()).toBe(0)
+    act(() => fakeHistory.go(2))
+    expect(savedActive()).toBe(2)
+
+    // Switching between them by their tabs adds entries too.
+    fireEvent.click(tabBar().getAllByRole("link", { name: "Garden Planner" })[0])
+    expect(savedActive()).toBe(1)
+    act(() => fakeHistory.go(-1))
+    expect(savedActive()).toBe(2)
   })
 
   it("moves focus to the tab shown when the focused close button goes", async () => {

@@ -24,8 +24,10 @@ export const navigation = {
 
 /** The module factory for jest.mock("next/navigation", ...). */
 export function navigationMock() {
+  // One router object for every render, like Next.js's: effects that depend on it don't rerun.
+  const router = { back: navigation.back, replace: navigation.replace, push: navigation.push }
   return {
-    useRouter: () => ({ back: navigation.back, replace: navigation.replace, push: navigation.push }),
+    useRouter: () => router,
     usePathname: () => navigation.pathname,
     useSearchParams: () => new URLSearchParams(navigation.search),
   }

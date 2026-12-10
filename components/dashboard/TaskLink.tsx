@@ -76,7 +76,8 @@ if (typeof window !== "undefined") {
  * True when the history entry before this one is the same page, with or without a window open, in the
  * same app tab (lib/tab-history.ts): a link in this tab opened this task or doc, from the page or from
  * the window before it (a subtask, a dependency, a linked doc). After a switch between two app tabs
- * on one project, the entry before is the other tab's, so closing doesn't go back to it.
+ * on one project, the entry before is the other tab's, so closing doesn't go back to it; nor when it
+ * isn't known whose the entry before is.
  * Closing then goes back to it, so tasks opened from inside the window close one at a time, like
  * windows stacked on each other. Read from the browser's history (Navigation API), not remembered, so
  * it stays right after Back, Forward and reloads, and a Cmd-click that opened a new tab changes
@@ -89,7 +90,7 @@ export function previousEntryIsSamePage(): boolean {
   const previous = nav.entries()[current.index - 1]
   if (!previous?.url) return false
   const tab = previousEntryTab()
-  if (tab !== undefined && tab !== entryTab()) return false
+  if (tab === undefined || tab !== entryTab()) return false
   return pageOf(previous.url).href === pageOf(current.url).href
 }
 

@@ -19,7 +19,7 @@ import {
 } from "react"
 import { HOME, PROJECT_DOCS, PROJECT_GRAPH } from "@/lib/routes"
 import { formatBinding, isMac, pageShortcutFor, shortcut, type ShortcutId } from "@/lib/shortcuts"
-import { entryTab, locationHref, tagEntry } from "@/lib/tab-history"
+import { entryTab, locationHref, pushEntry, tagEntry } from "@/lib/tab-history"
 import {
   activateTab,
   activeTab,
@@ -74,8 +74,12 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
 
   // After hydration: restore the saved tabs once, then follow every page the router shows, on the
   // history entry the window is on (lib/tab-history.ts), and mark that entry as the active tab's.
-  // The router has written its entry by now: it does so before effects run.
+  // The router has written its entry by now: it does so before effects run. When the address bar is
+  // on another page already (Back or Forward came between the render and this effect), that entry
+  // isn't this page's: the router renders its page next, and this runs again then.
   useEffect(() => {
+    const at = locationHref()
+    if (at !== null && at !== href) return
     const target = store.sync(href, entryTab())
     if (target) router.replace(target)
     else tagEntry(store.get().activeId)
@@ -98,10 +102,14 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
       const before = store.get().activeId
       const target = store.apply(fn)
       const after = store.get().activeId
-      // Windows opened by links in the tab before don't stack on this tab's (see useCloseWindow).
-      if (after !== before) forgetOpenedWindows()
       if (target) router.push(target)
-      else tagEntry(after)
+      // The history entry stays the one shown, until the router writes the next (see the effect
+      // above): a tab action that changes no page leaves it alone, also while a page is loading.
+      if (after === before) return
+      // Windows opened by links in the tab before don't stack on this tab's (see useCloseWindow).
+      forgetOpenedWindows()
+      // Another tab on the same page: an entry of its own, so Back returns to the tab before.
+      if (!target) pushEntry(after)
     },
     [store, router],
   )

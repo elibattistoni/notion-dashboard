@@ -6,6 +6,7 @@ import { ProjectPage } from "@/components/dashboard/ProjectViews"
 import { ProjectGraphView } from "@/components/dashboard/ProjectGraph"
 import { AppShell } from "@/components/dashboard/Shell"
 import { previousEntryIsSamePage } from "@/components/dashboard/TaskLink"
+import { ENTRY_TABS_KEY } from "@/lib/tab-history"
 import { TaskList } from "@/components/dashboard/TaskList"
 import { TaskWindow } from "@/components/dashboard/TaskWindow"
 import { DocWindow } from "@/components/dashboard/DocWindow"
@@ -32,8 +33,20 @@ beforeEach(() => {
 })
 
 /** Fakes the browser's Navigation API: the tab's history entries, the last one current. */
+/** History entries on these pages, all in one app tab (lib/tab-history.ts keeps that by entry key). */
 function stubHistory(...urls: string[]) {
-  const entries = urls.map((url, index) => ({ url: new URL(url, "http://127.0.0.1:4310").href, index }))
+  stubTabHistory(...urls.map(url => [url, "tab"] as [string, string]))
+}
+
+/** History entries on these pages, each in the app tab given (undefined: not known). */
+function stubTabHistory(...pages: [url: string, tab: string | undefined][]) {
+  const entries = pages.map(([url], index) => ({
+    url: new URL(url, "http://127.0.0.1:4310").href,
+    index,
+    key: `k${index}`,
+  }))
+  const owners = Object.fromEntries(pages.flatMap(([, tab], i) => (tab ? [[`k${i}`, tab]] : [])))
+  sessionStorage.setItem(ENTRY_TABS_KEY, JSON.stringify(owners))
   Object.defineProperty(window, "navigation", {
     configurable: true,
     value: { currentEntry: entries.at(-1), entries: () => entries },
@@ -41,6 +54,7 @@ function stubHistory(...urls: string[]) {
 }
 afterEach(() => {
   delete (window as { navigation?: unknown }).navigation
+  sessionStorage.clear()
 })
 
 describe("TaskList", () => {
@@ -835,25 +849,14 @@ describe("closing the task modal: back or replace", () => {
   })
 
   it("goes back only to an entry of the same app tab (two tabs on one project)", () => {
-    // Each entry carries the id of the app tab it was shown in (lib/tab-history.ts).
-    function stubTabs(...entries: [url: string, tab: string][]) {
-      const list = entries.map(([url, tab], index) => ({
-        url: new URL(url, "http://127.0.0.1:4310").href,
-        index,
-        getState: () => ({ scorcioTab: tab }),
-      }))
-      Object.defineProperty(window, "navigation", {
-        configurable: true,
-        value: { currentEntry: list.at(-1), entries: () => list },
-      })
-      window.history.replaceState({ scorcioTab: entries.at(-1)![1] }, "")
-    }
-    stubTabs(["/project?id=a", "one"], ["/project?id=a&task=t", "one"])
+    stubTabHistory(["/project?id=a", "one"], ["/project?id=a&task=t", "one"])
     expect(previousEntryIsSamePage()).toBe(true)
     // The task was open in tab one; a switch to tab two and back put tab two's entry before it.
-    stubTabs(["/project?id=a", "two"], ["/project?id=a&task=t", "one"])
+    stubTabHistory(["/project?id=a", "two"], ["/project?id=a&task=t", "one"])
     expect(previousEntryIsSamePage()).toBe(false)
-    window.history.replaceState(null, "")
+    // Whose the entry before is isn't known: replace, never go back into another tab.
+    stubTabHistory(["/project?id=a", undefined], ["/project?id=a&task=t", "one"])
+    expect(previousEntryIsSamePage()).toBe(false)
   })
 })
 
