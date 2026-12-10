@@ -275,7 +275,7 @@ describe("graph geometry", () => {
     const geo = graphGeometry(graph)
     const step = GRAPH.cardWidth + GRAPH.columnGap
     expect(geo.columns.map(c => c.title)).toEqual(["Done", "Ready now", "After 1 step"])
-    expect(geo.width).toBe(2 * GRAPH.sidePadding + 3 * GRAPH.cardWidth + 2 * GRAPH.columnGap)
+    expect(geo.width).toBe(GRAPH.sidePadding + 3 * GRAPH.cardWidth + 2 * GRAPH.columnGap + GRAPH.endPadding)
     const laneHeight = 2 * GRAPH.lanePadding + 2 * GRAPH.cardHeight + GRAPH.rowGap
     expect(geo.lanes[0]).toEqual({ top: GRAPH.headerHeight, height: laneHeight })
     expect(geo.cards.get("closed")).toEqual({ x: GRAPH.sidePadding, y: GRAPH.headerHeight + GRAPH.lanePadding })
@@ -314,6 +314,19 @@ describe("graph geometry", () => {
     expect(direct).toContain(`L ${c.x - GRAPH.columnGap / 2} ${above}`)
     expect(direct).not.toBe(edgePath(a, b))
     expect(edgePath(a, b)).not.toContain(" L ")
+  })
+
+  it("keeps a loop's arrow in the last column inside the graph", () => {
+    const { graph } = place([task({ id: "self", blockedBy: ["self"] })])
+    const geo = graphGeometry(graph)
+    const card = geo.cards.get("self")!
+    const xs = edgePath(card, card)
+      .split(/[ MCL]+/)
+      .filter(Boolean)
+      .map(Number)
+      .filter((_, i) => i % 2 === 0)
+    // A cubic curve never goes past its control points.
+    expect(Math.max(...xs)).toBeLessThanOrEqual(geo.width)
   })
 
   it("draws forward arrows through the gap and loop arrows round the cards", () => {

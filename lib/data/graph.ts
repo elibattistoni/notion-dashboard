@@ -370,8 +370,10 @@ export const GRAPH = {
   rowGap: 12,
   /** Space above and below the cards of a lane. */
   lanePadding: 14,
-  /** Space left and right of the columns. */
+  /** Space left of the first column. */
   sidePadding: 16,
+  /** Space right of the last column: half a gap, where a loop's arrow turns back (edgePath). */
+  endPadding: 32,
   /** The row of column titles at the top. */
   headerHeight: 32,
   /** A lane whose header shows chips: room for a two-line title, the count and two rows of chips. */
@@ -420,7 +422,7 @@ export function graphGeometry(graph: ProjectGraph): GraphGeometry {
     width:
       columnNumbers.length === 0
         ? 0
-        : 2 * g.sidePadding + columnNumbers.length * g.cardWidth + (columnNumbers.length - 1) * g.columnGap,
+        : g.sidePadding + columnNumbers.length * g.cardWidth + (columnNumbers.length - 1) * g.columnGap + g.endPadding,
     height: top,
     lanes,
     columns: columnNumbers.map(column => ({ x: xOf(column), column, title: columnTitle(column) })),
