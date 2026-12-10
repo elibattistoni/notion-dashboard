@@ -121,6 +121,25 @@ describe("Project page", () => {
     expect(screen.getByRole("link", { name: /^Docs/ })).toHaveAttribute("href", "/project/docs?id=garden")
   })
 
+  it.each(["list", "graph", "docs"] as const)(
+    "keeps the header uncapped and left-aligned on the %s tab, capping only List and Docs",
+    async tab => {
+      navigation.pathname = tab === "list" ? "/project" : `/project/${tab}`
+      navigation.search = "id=garden"
+      const { container } = renderWithData(<ProjectPage tab={tab} />)
+      await screen.findByRole("heading", { level: 1, name: "Garden Planner" })
+      const header = screen.getByRole("navigation", { name: "Project views" }).closest("header")!
+      // Nothing around the header may cap or centre it: the title and tabs would move between tabs.
+      for (let el: HTMLElement | null = header; el && el !== container; el = el.parentElement) {
+        expect(el.className).not.toMatch(/\b(mx-auto|max-w-)/)
+      }
+      const content = header.nextElementSibling as HTMLElement
+      expect(content.className).not.toMatch(/\bmx-auto\b/)
+      if (tab === "graph") expect(content.className).not.toMatch(/\bmax-w-/)
+      else expect(content).toHaveClass("max-w-5xl")
+    },
+  )
+
   it("says so when the project doesn't exist", async () => {
     navigation.pathname = "/project"
     navigation.search = "id=nope"
