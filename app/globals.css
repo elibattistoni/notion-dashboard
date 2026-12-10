@@ -81,6 +81,12 @@
   /* Tree connectors (below) */
   --tree-line: #d2d2ce;
 
+  /* Graph tab arrows (components/dashboard/ProjectGraph.tsx): open and cross-milestone ones reach 3:1
+     on the card surface; a closed blocker's dashed arrow is quieter on purpose. */
+  --arrow: #8a8a86;
+  --arrow-cross: #8566d6;
+  --arrow-closed: #c4c4bf;
+
   /* Notion text colours and highlights in page bodies (below) */
   --nc-gray: #5a5a57;
   --nc-gray-bg: #ebebe8;
@@ -157,6 +163,10 @@
   --demo-bg: #3a2c10;
 
   --tree-line: #404040;
+
+  --arrow: #7a7a77;
+  --arrow-cross: #a892ea;
+  --arrow-closed: #4a4a48;
 
   --nc-gray: #b4b4b0;
   --nc-gray-bg: #2f2f2e;

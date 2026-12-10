@@ -1,5 +1,5 @@
 // The app's URLs. Every page exists ahead of time (the demo is a static export), so IDs go in the
-// query string instead of the path: /project?id=…, /project/docs?id=…, and ?task=… or ?doc=… on any
+// query string instead of the path: /project?id=…, /project/graph?id=…, /project/docs?id=…, and ?task=… or ?doc=… on any
 // page for the task or doc window (one window at a time).
 
 /**
@@ -11,6 +11,7 @@ export const BASE_PATH = process.env.BASE_PATH ?? ""
 
 export const HOME = "/"
 export const PROJECT_LIST = "/project"
+export const PROJECT_GRAPH = "/project/graph"
 export const PROJECT_DOCS = "/project/docs"
 
 /** Query parameter that opens the task modal over the current page. */
@@ -19,10 +20,12 @@ export const TASK_PARAM = "task"
 /** Query parameter that opens the doc window over the current page. */
 export const DOC_PARAM = "doc"
 
-export type ProjectTab = "list" | "docs"
+export type ProjectTab = "list" | "graph" | "docs"
+
+const TAB_PATH: Record<ProjectTab, string> = { list: PROJECT_LIST, graph: PROJECT_GRAPH, docs: PROJECT_DOCS }
 
 export function projectHref(projectId: string, tab: ProjectTab = "list"): string {
-  return `${tab === "list" ? PROJECT_LIST : PROJECT_DOCS}?id=${encodeURIComponent(projectId)}`
+  return `${TAB_PATH[tab]}?id=${encodeURIComponent(projectId)}`
 }
 
 /**

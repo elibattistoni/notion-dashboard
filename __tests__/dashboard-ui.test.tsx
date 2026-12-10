@@ -3,6 +3,7 @@ import { Dashboard } from "@/components/dashboard/Dashboard"
 import { Modal } from "@/components/dashboard/Modal"
 import { DependencyBadge } from "@/components/dashboard/TaskBits"
 import { ProjectPage } from "@/components/dashboard/ProjectViews"
+import { ProjectGraphView } from "@/components/dashboard/ProjectGraph"
 import { AppShell } from "@/components/dashboard/Shell"
 import { previousEntryIsSamePage } from "@/components/dashboard/TaskLink"
 import { TaskList } from "@/components/dashboard/TaskList"
@@ -125,6 +126,63 @@ describe("Project page", () => {
     navigation.search = "id=nope"
     renderWithData(<ProjectPage tab="list" />)
     expect(await screen.findByText("Project not found")).toBeInTheDocument()
+  })
+})
+
+describe("Project graph", () => {
+  it("tells screen readers each card's lane, column and the tasks it waits on", async () => {
+    renderWithData(<ProjectGraphView projectId="garden" />)
+    const card = await screen.findByRole("link", { name: /Frost alerts on the phone/ })
+    expect(card).toHaveAccessibleName(
+      expect.stringContaining(
+        "Lane Weather release: R0.2, After 2 steps. Waits on: Weather service client; Frost date markers.",
+      ),
+    )
+    expect(screen.getByRole("link", { name: /^Store the API key/ })).toHaveAccessibleName(
+      expect.stringContaining("Lane No milestone, Ready now."),
+    )
+  })
+  it("names closed blockers apart from open ones, and shows a sub-task's parent", async () => {
+    renderWithData(<ProjectGraphView projectId="garden" />)
+    const printStyles = () => screen.getByRole("link", { name: /^Print styles for the calendar/ })
+    await screen.findByRole("link", { name: /^Print styles for the calendar/ })
+    expect(printStyles()).toHaveAccessibleName(
+      expect.stringContaining("Lane No milestone, Ready now. Closed blockers: Month grid component."),
+    )
+    expect(printStyles()).not.toHaveAccessibleName(expect.stringContaining("Waits on"))
+    expect(printStyles()).toHaveTextContent("in Planting calendar view")
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /Show closed blockers/ }))
+    expect(printStyles()).toHaveAccessibleName(expect.stringContaining("Lane No milestone, Ready now."))
+    expect(printStyles()).not.toHaveAccessibleName(expect.stringContaining("Closed blockers"))
+    // Open blockers stay announced whatever the checkbox says.
+    expect(screen.getByRole("link", { name: /^Frost alerts on the phone/ })).toHaveAccessibleName(
+      expect.stringContaining("Waits on: Weather service client; Frost date markers."),
+    )
+  })
+
+  it("says a blocker from another project is outside the graph, not ready", async () => {
+    const demo = createDemoSource()
+    const source: DataSource = {
+      ...demo,
+      loadWorkspace: async () => {
+        const w = await demo.loadWorkspace()
+        // A Garden task waits on a Recipe Box task, which waits on another open Recipe Box task.
+        const tasks = w.tasks.map(t =>
+          t.id === "g2" ? { ...t, blockedBy: ["r1"] } : t.id === "r1" ? { ...t, blockedBy: ["r3"] } : t,
+        )
+        return { ...w, tasks }
+      },
+    }
+    renderWithData(<ProjectGraphView projectId="garden" />, source)
+    const external = await screen.findByRole("link", { name: /^Import recipes from a JSON export/ })
+    expect(external).toHaveAccessibleName(
+      expect.stringContaining("From Recipe Box: a blocker outside this project. Its own blockers aren't shown here."),
+    )
+    expect(external).not.toHaveAccessibleName(expect.stringContaining("Ready now"))
+    expect(screen.getByRole("link", { name: /Fix watering reminders sent twice/ })).toHaveAccessibleName(
+      expect.stringContaining("After 1 step. Waits on: Import recipes from a JSON export."),
+    )
   })
 })
 
@@ -265,7 +323,7 @@ describe("Task window", () => {
         const tasks = w.tasks.map(t =>
           t.id === "g4"
             ? { ...t, blockedByTruncated: true }
-            : t.id === "g1" || t.id === "g3"
+            : t.id === "g1" || t.id === "g3" || t.id === "g11"
               ? { ...t, status: "done" as const }
               : t,
         )
