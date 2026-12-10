@@ -257,21 +257,81 @@ export interface StatusChange {
   author: string
 }
 
-const STATUS_COMMENT = /^Status: (.+?) → (.+?) · (.+)$/
+/**
+ * "Status: old → new · 10 Dec 2026, 11:34 CET", then optionally " · more text". The date is
+ * "d Mon yyyy", the time and time-zone label optional: CET, CEST, UTC, an offset like +01:00, or
+ * UTC+1 / GMT+1. Text after the date (several events written in one comment) is the comment's rest.
+ */
+const STATUS_COMMENT =
+  /^Status: (.+?) → (.+?) · (\d{1,2} [A-Z][a-z]{2} \d{4}(?:, \d{1,2}:\d{2}(?: (?:[A-Z]{2,5}|[+-]\d{2}:?\d{2}|(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?))?)?)(?: · ([\s\S]+))?$/
+
+interface ParsedStatusComment {
+  change: StatusChange
+  /** What follows the date, as a comment of its own; null when the comment is only the status change. */
+  rest: Comment | null
+}
+
+/**
+ * A status comment split into its status change and the rest, or null for any other comment. A
+ * comment that starts with "Status:" without a recognised date stays a plain comment, so no text is
+ * ever hidden.
+ */
+function parseStatusComment(c: Comment): ParsedStatusComment | null {
+  const trimmed = c.text.trim()
+  const m = STATUS_COMMENT.exec(trimmed)
+  if (!m) return null
+  const change = { from: m[1], to: m[2], when: m[3], author: c.author }
+  const tail = m[4]?.trim()
+  if (!tail) return { change, rest: null }
+  // The rest ends where the trimmed text ends; its place in the untrimmed text keeps marks and links.
+  const leading = c.text.length - c.text.trimStart().length
+  const start = leading + trimmed.length - tail.length
+  return {
+    change,
+    rest: {
+      id: `${c.id}-rest`,
+      author: c.author,
+      created: c.created,
+      text: tail,
+      rich: sliceRich(c.rich, start, start + tail.length),
+    },
+  }
+}
+
+/** The spans covering characters [start, end) of their joined text, cut at both ends. */
+function sliceRich(spans: RichSpan[], start: number, end: number): RichSpan[] {
+  const out: RichSpan[] = []
+  let pos = 0
+  for (const span of spans) {
+    const from = Math.max(start, pos)
+    const to = Math.min(end, pos + span.text.length)
+    if (from < to) out.push({ ...span, text: span.text.slice(from - pos, to - pos) })
+    pos += span.text.length
+  }
+  return out
+}
 
 /** Status changes parsed from "Status: old → new · date, time" comments, newest first. */
 export function statusHistory(task: Pick<TaskContent, "comments">): StatusChange[] {
   const changes: StatusChange[] = []
   for (const c of task.comments) {
-    const m = STATUS_COMMENT.exec(c.text.trim())
-    if (m) changes.push({ from: m[1], to: m[2], when: m[3], author: c.author })
+    const parsed = parseStatusComment(c)
+    if (parsed) changes.push(parsed.change)
   }
   return changes.reverse()
 }
 
-/** Comments that aren't status changes (those go to the status history panel). */
+/**
+ * Comments for the Comments panel: every comment that isn't a status change (those go to the status
+ * history panel), plus the text after the date of a status comment that carries more, as its own
+ * comment at the same time.
+ */
 export function discussionComments(task: Pick<TaskContent, "comments">): Comment[] {
-  return task.comments.filter(c => !STATUS_COMMENT.test(c.text.trim()))
+  return task.comments.flatMap(c => {
+    const parsed = parseStatusComment(c)
+    if (!parsed) return [c]
+    return parsed.rest ? [parsed.rest] : []
+  })
 }
 
 /** Open blockers: a task is blocked only while a task it depends on is still open. */
