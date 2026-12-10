@@ -235,6 +235,36 @@ describe("tabs", () => {
     }
   })
 
+  it("drops a waiting click on Back or Forward, and turns no later click into a double-click", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt("/")
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 1 })
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"))
+      })
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 2 })
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).not.toHaveBeenCalled()
+      expect(tabNames()).toEqual(["Dashboard"])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("drops a waiting click when the Dashboard link is clicked", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt(GARDEN)
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 1 })
+      fireEvent.click(sidebarLink("Dashboard"), { detail: 1 })
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).not.toHaveBeenCalledWith(RECIPES)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it("follows a plain click in the active tab", async () => {
     await renderAt(GARDEN)
     // A plain click: next/link moves the router.

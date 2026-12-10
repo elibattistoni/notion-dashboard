@@ -165,6 +165,12 @@ export function Sidebar() {
     }`
   const onHome = pathname === HOME
   const tabs = useTabs()
+  const homeLink = newTabHandlers(HOME, tabs.open)
+  // Back or Forward is newer than a project click still waiting (see ProjectLink).
+  useEffect(() => {
+    window.addEventListener("popstate", cancelPendingClick)
+    return () => window.removeEventListener("popstate", cancelPendingClick)
+  }, [])
 
   return (
     <nav aria-label="Projects" className="flex h-full flex-col gap-6 p-3">
@@ -191,7 +197,12 @@ export function Sidebar() {
         href={HOME}
         className={linkClass(onHome)}
         aria-current={onHome ? "page" : undefined}
-        {...newTabHandlers(HOME, tabs.open)}
+        {...homeLink}
+        onClick={e => {
+          // A newer move than a project click still waiting (see ProjectLink).
+          cancelPendingClick()
+          homeLink.onClick(e)
+        }}
       >
         Dashboard
       </Link>
@@ -260,9 +271,13 @@ const DOUBLE_CLICK_MS = 250
 
 /**
  * The sidebar click waiting for a second one: one for the whole sidebar, so a newer click on any
- * project replaces it. It goes ahead only on the tab and page it was made on.
+ * project, on the Dashboard link, or Back or Forward replaces or cancels it. It applies (to go ahead,
+ * or to turn into a double-click) only on the tab and page it was made on.
  */
-let pendingClick: { href: string; timer: ReturnType<typeof setTimeout> } | null = null
+let pendingClick: { href: string; tab: string; page: string; timer: ReturnType<typeof setTimeout> } | null = null
+
+/** How the last press on a sidebar project was made: older Safari leaves pointerType off a tap's click. */
+let lastPointerType: string | null = null
 
 function cancelPendingClick() {
   if (pendingClick) clearTimeout(pendingClick.timer)
@@ -271,7 +286,7 @@ function cancelPendingClick() {
 
 /** A plain click with the mouse (or trackpad): not a tap, and with no modifier key. */
 function isPlainMouseClick(e: React.MouseEvent): boolean {
-  const pointer = (e.nativeEvent as Partial<PointerEvent>).pointerType
+  const pointer = lastPointerType ?? (e.nativeEvent as Partial<PointerEvent>).pointerType
   if (pointer === "touch" || pointer === "pen") return false
   return e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
 }
@@ -310,6 +325,7 @@ function ProjectLink({
     },
     [href],
   )
+  const applies = (p: { tab: string; page: string }) => activeId.current === p.tab && window.location.href === p.page
 
   const newTab = newTabHandlers(href, tabs.open)
 
@@ -319,18 +335,16 @@ function ProjectLink({
     // e.detail counts the clicks in a row: 0 for Enter, 1 for a click, 2 for a double-click.
     if (e.detail === 0 || !isPlainMouseClick(e)) return cancelPendingClick()
     e.preventDefault()
-    const waiting = pendingClick?.href === href
+    const waiting = pendingClick?.href === href && applies(pendingClick)
     cancelPendingClick()
     if (e.detail === 1) {
-      const tab = activeId.current
-      const page = window.location.href
+      const click = { href, tab: activeId.current, page: window.location.href }
       pendingClick = {
-        href,
+        ...click,
         timer: setTimeout(() => {
           pendingClick = null
           // Another tab, a new tab or Back since the click: it no longer applies.
-          if (activeId.current !== tab || window.location.href !== page) return
-          router.push(href)
+          if (applies(click)) router.push(href)
         }, DOUBLE_CLICK_MS),
       }
     } else if (e.detail === 2 && waiting) {
@@ -353,6 +367,9 @@ function ProjectLink({
         href={href}
         className={className}
         aria-current={ariaCurrent}
+        onPointerDown={e => {
+          lastPointerType = e.pointerType
+        }}
         onClick={onClick}
         onAuxClick={e => {
           cancelPendingClick()
