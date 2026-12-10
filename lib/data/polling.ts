@@ -58,7 +58,10 @@ export function checkOnWake(
 
   const wake = () => {
     if (stopped || running || document.visibilityState === "hidden") return
-    if (now() - lastStart >= gapMs) void run()
+    const elapsed = now() - lastStart
+    // A clock set back (elapsed < 0) counts as long enough: otherwise no wake would check until the
+    // clock caught up again. Date.now() keeps counting while the Mac sleeps, unlike performance.now().
+    if (elapsed >= gapMs || elapsed < 0) void run()
   }
 
   // The first load runs even in a background tab: the page needs its data.

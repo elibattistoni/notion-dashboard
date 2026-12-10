@@ -319,8 +319,8 @@ function ProjectLink({
 
 /**
  * When the data was last checked. Green right after a check; amber with the reason and the time of
- * the data on screen when the latest check failed (the next check is already scheduled): "Updated
- * just now" next to a failure would read as if the data were fresh.
+ * the data on screen when the latest check failed (the next focus or ⌘R tries again): "Updated just
+ * now" next to a failure would read as if the data were fresh.
  *
  * Screen readers hear only what changes the meaning, from a separate status region: a failure, and
  * the recovery after one. The visible "1 min ago", "2 min ago"… stays out of it, so it isn't read out

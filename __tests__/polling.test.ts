@@ -91,6 +91,16 @@ describe("checkOnWake", () => {
     stop()
   })
 
+  it("checks on focus after the clock was set back, instead of waiting for it to catch up", async () => {
+    const check = jest.fn().mockResolvedValue(undefined)
+    const stop = checkOnWake(check)
+    await jest.advanceTimersByTimeAsync(0)
+    jest.setSystemTime(Date.now() - HOUR)
+    focus()
+    expect(check).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
   it("runs the first check even in a background tab", async () => {
     visibility = "hidden"
     const check = jest.fn().mockResolvedValue(undefined)

@@ -34,6 +34,11 @@ export interface DataState {
   today: string | null
   /** ms since epoch of the last successful check: the data is as of then. */
   lastSync: number | null
+  /**
+   * Successful checks so far (0: none yet). Effects that follow the checks depend on this, not on
+   * lastSync: two checks can't share a number, whatever the clock does.
+   */
+  checks: number
   /** Safe to show; set when the latest check failed after an earlier one worked (the data shown is older). */
   refreshError: string | null
   /** Number of manual retries (Try again). Loads that failed before retry with it, task content included. */
@@ -59,6 +64,7 @@ interface Loaded {
   workspace: Workspace
   error: string | null
   lastSync: number | null
+  checks: number
   refreshError: string | null
 }
 
@@ -91,6 +97,7 @@ export function DataProvider({
     workspace: EMPTY_WORKSPACE,
     error: null,
     lastSync: null,
+    checks: 0,
     refreshError: null,
   })
   const [attempt, setAttempt] = useState(0)
@@ -119,6 +126,7 @@ export function DataProvider({
                 workspace: same && l.lastSync !== null ? l.workspace : workspace,
                 error: null,
                 lastSync: Date.now(),
+                checks: l.checks + 1,
                 refreshError: null,
               }))
             } catch (e) {
@@ -147,6 +155,7 @@ export function DataProvider({
       workspace: loaded.workspace,
       today,
       lastSync: loaded.lastSync,
+      checks: loaded.checks,
       refreshError: loaded.refreshError,
       retries: attempt,
       reload,
@@ -217,8 +226,8 @@ interface BodySession<C extends { bodyReadFailed: boolean }> {
   readFor: { lastEdited: string | null; startedAt: number }
   reloading: boolean
   /**
-   * After a failed read (an error or a partial read): the workspace check (its lastSync) the failure
-   * happened at, so the read is tried again only at a later check, never at once. "unknown": a first
+   * After a failed read (an error or a partial read): the workspace check (its number, DataState.checks)
+   * the failure happened at, so the read is tried again only at a later check, never at once. "unknown": a first
    * load failed before any check was known; the first check seen counts as that one. null: no wait.
    */
   waitPast: number | "unknown" | null
@@ -246,18 +255,14 @@ function newBodySession<C extends { bodyReadFailed: boolean }>(key: string, last
 
 /**
  * Records the first load's content. A body cut short by a failed read is shown as it is (better than
- * nothing), and read again at the workspace check after `lastSync`, the one known now (null: none yet,
- * so the first check that arrives is the one to wait past).
+ * nothing), and read again at the workspace check after `check`, the one known now (0: none yet, so
+ * the first check that arrives is the one to wait past).
  */
-function firstLoaded<C extends { bodyReadFailed: boolean }>(
-  s: BodySession<C>,
-  content: C,
-  lastSync: number | null,
-): void {
+function firstLoaded<C extends { bodyReadFailed: boolean }>(s: BodySession<C>, content: C, check: number): void {
   s.content = content
   if (content.bodyReadFailed) {
     s.partialReads = { ...s.partialReads, count: 1 }
-    s.waitPast = lastSync ?? "unknown"
+    s.waitPast = check === 0 ? "unknown" : check
   }
 }
 
@@ -265,7 +270,7 @@ function firstLoaded<C extends { bodyReadFailed: boolean }>(
  * The body reload rules of an open window (task or doc), run at each workspace check: reads the body
  * again with `load` when the page's Last edited changed, once more after LAST_EDITED_SLACK_MS, or when
  * the body on screen is partial because a read failed. A failed reload is tried again at the next
- * workspace check (`lastSync` is the check this run belongs to), never at once. Nothing in a hidden tab:
+ * workspace check (`check` is the number of the check this run belongs to), never at once. Nothing in a hidden tab:
  * a workspace answer can arrive after the tab was hidden, and the check when it comes back picks the
  * reload up.
  * `show(seq, content)` shows a read. When a partial read comes back while a complete body is on screen,
@@ -275,7 +280,7 @@ function firstLoaded<C extends { bodyReadFailed: boolean }>(
 function reloadBody<C extends { bodyReadFailed: boolean }>(
   s: BodySession<C>,
   lastEdited: string,
-  lastSync: number | null,
+  check: number,
   ready: boolean,
   load: (signal: AbortSignal) => Promise<C>,
   show: (seq: number, content: C) => void,
@@ -286,9 +291,11 @@ function reloadBody<C extends { bodyReadFailed: boolean }>(
   // below, so that a later edit doesn't take the first load (and its partial read) as its own.
   if (s.readFor.lastEdited === null) s.readFor = { ...s.readFor, lastEdited }
   if (s.partialReads.lastEdited === null) s.partialReads = { ...s.partialReads, lastEdited }
+  // A first load that failed before any check: the first check seen is the one it waits past, even
+  // in a hidden tab (else the first check after the tab comes back would take that place).
+  if (s.waitPast === "unknown") s.waitPast = check
   if (!ready || s.reloading || document.visibilityState === "hidden") return
-  if (s.waitPast === "unknown") s.waitPast = lastSync
-  if (s.waitPast !== null && s.waitPast === lastSync) return
+  if (s.waitPast === check) return
   const now = Date.now()
   // A new Last edited starts the count of partial reads again.
   if (s.partialReads.lastEdited !== lastEdited) s.partialReads = { lastEdited, count: 0 }
@@ -312,7 +319,7 @@ function reloadBody<C extends { bodyReadFailed: boolean }>(
           const count = s.partialReads.count + 1
           s.partialReads = { lastEdited, count }
           const giveUp = count >= MAX_PARTIAL_READS
-          s.waitPast = giveUp ? null : lastSync
+          s.waitPast = giveUp ? null : check
           if (!s.content?.bodyReadFailed && !giveUp) {
             // A complete body is on screen: it stays.
             keepBody(seq, content)
@@ -331,7 +338,7 @@ function reloadBody<C extends { bodyReadFailed: boolean }>(
       () => {
         // The old content stays; the next workspace check tries again.
         if (signal.aborted) return
-        s.waitPast = lastSync
+        s.waitPast = check
       },
     )
     .finally(() => {
@@ -362,7 +369,7 @@ type TaskSession = BodySession<TaskContent> & { bodySeq: number; commentsSeq: nu
  */
 export function useTaskContent(taskId: string): ContentResult {
   const source = useDataSource()
-  const { retries, workspace, lastSync } = useData()
+  const { retries, workspace, checks } = useData()
   const lastEdited = workspace.tasks.find(t => t.id === taskId)?.lastEdited ?? null
   const [ownRetries, setOwnRetries] = useState(0)
   const key = `${taskId}:${retries}:${ownRetries}`
@@ -370,12 +377,12 @@ export function useTaskContent(taskId: string): ContentResult {
   const retry = useCallback(() => setOwnRetries(n => n + 1), [])
   const session = useRef<TaskSession | null>(null)
   const lastEditedNow = useRef(lastEdited)
-  const lastSyncNow = useRef(lastSync)
+  const checksNow = useRef(checks)
 
   // Before the effects below, which read them when they start (and when the first load ends).
   useEffect(() => {
     lastEditedNow.current = lastEdited
-    lastSyncNow.current = lastSync
+    checksNow.current = checks
   })
 
   /** Shows what a read brought, unless a newer read already showed that part. */
@@ -404,7 +411,7 @@ export function useTaskContent(taskId: string): ContentResult {
     source.loadTaskContent(taskId, controller.signal).then(
       content => {
         if (controller.signal.aborted) return
-        firstLoaded(s, content, lastSyncNow.current)
+        firstLoaded(s, content, checksNow.current)
         setState({ key, value: { status: "ready", content, error: null } })
       },
       e => {
@@ -421,7 +428,7 @@ export function useTaskContent(taskId: string): ContentResult {
 
   const ready = state?.key === key && state.value.status === "ready"
 
-  // Body: see reloadBody. Runs at each workspace check (lastSync).
+  // Body: see reloadBody. Runs at each workspace check (checks).
   useEffect(() => {
     const s = session.current
     // No reload for a task that left the workspace: the window shows "Task not found".
@@ -429,14 +436,14 @@ export function useTaskContent(taskId: string): ContentResult {
     reloadBody(
       s,
       lastEdited,
-      lastSync,
+      checks,
       ready,
       signal => source.loadTaskContent(taskId, signal),
       (seq, content) => show(s, seq, content),
       // The body on screen stays; the read's comments are complete, so they are shown.
       (seq, content) => show(s, seq, { comments: content.comments, commentsTruncated: content.commentsTruncated }),
     )
-  }, [source, taskId, key, ready, lastEdited, lastSync, show])
+  }, [source, taskId, key, ready, lastEdited, checks, show])
 
   // Comments: checked on their own while the window is open, the page visible and the task in the
   // workspace (a task that left it has no comments to show, and its route answers 404).
@@ -476,7 +483,9 @@ export type TimeLogResult = TimeLogState & {
  * query) per load. `opened` counts the times the panel was opened (0 or less: closed). Loaded each time
  * the panel opens, when the task's total (Task.timeSpentMin, from the workspace checks) changes while it
  * is open, on its own retry and on the page's Try again. A new entry doesn't change the task's Last
- * edited, so the total follows the server's full read, every 5 minutes (README, "Live updates").
+ * edited, so the total follows the server's full read, done by the first check once the last one is
+ * more than 5 minutes old (README, "Live updates"). In a hidden tab (a check that answered after the
+ * tab was hidden), the load waits until the tab is visible again: no request in the background.
  * While a reload runs the entries on screen stay; when it fails they stay too, with refreshError set
  * until a later load works.
  */
@@ -495,29 +504,40 @@ export function useTaskTimeLog(taskId: string, opened: number): TimeLogResult {
   useEffect(() => {
     if (!enabled || !present) return
     const controller = new AbortController()
-    source.loadTaskTimeLog(taskId, controller.signal).then(
-      log => {
-        if (controller.signal.aborted) return
-        setState(s =>
-          s?.taskId === taskId &&
-          s.value.status === "ready" &&
-          s.value.refreshError === null &&
-          JSON.stringify(s.value.log) === JSON.stringify(log)
-            ? { ...s, key } // Nothing new: the same object stays on screen.
-            : { taskId, key, value: { status: "ready", log, error: null, refreshError: null } },
-        )
-      },
-      e => {
-        if (controller.signal.aborted) return
-        // A failed reload keeps the entries on screen and says so; a failed first load says why.
-        const message = errorMessage(e)
-        setState(s =>
-          s?.taskId === taskId && s.value.status === "ready"
-            ? { ...s, key, value: { ...s.value, refreshError: message } }
-            : { taskId, key, value: { status: "error", log: null, error: message, refreshError: null } },
-        )
-      },
-    )
+    const load = () =>
+      source.loadTaskTimeLog(taskId, controller.signal).then(
+        log => {
+          if (controller.signal.aborted) return
+          setState(s =>
+            s?.taskId === taskId &&
+            s.value.status === "ready" &&
+            s.value.refreshError === null &&
+            JSON.stringify(s.value.log) === JSON.stringify(log)
+              ? { ...s, key } // Nothing new: the same object stays on screen.
+              : { taskId, key, value: { status: "ready", log, error: null, refreshError: null } },
+          )
+        },
+        e => {
+          if (controller.signal.aborted) return
+          // A failed reload keeps the entries on screen and says so; a failed first load says why.
+          const message = errorMessage(e)
+          setState(s =>
+            s?.taskId === taskId && s.value.status === "ready"
+              ? { ...s, key, value: { ...s.value, refreshError: message } }
+              : { taskId, key, value: { status: "error", log: null, error: message, refreshError: null } },
+          )
+        },
+      )
+    if (document.visibilityState !== "hidden") void load()
+    else {
+      // A new total from a check that answered after the tab was hidden: load once it is visible.
+      const onVisible = () => {
+        if (document.visibilityState === "hidden") return
+        document.removeEventListener("visibilitychange", onVisible)
+        void load()
+      }
+      document.addEventListener("visibilitychange", onVisible, { signal: controller.signal })
+    }
     return () => controller.abort()
   }, [source, taskId, key, enabled, present])
 
@@ -539,7 +559,7 @@ export function useTaskTimeLog(taskId: string, opened: number): TimeLogResult {
  */
 export function useDocContent(docId: string): DocContentResult {
   const source = useDataSource()
-  const { retries, workspace, lastSync } = useData()
+  const { retries, workspace, checks } = useData()
   const lastEdited = workspace.docs.find(d => d.id === docId)?.lastEdited ?? null
   const [ownRetries, setOwnRetries] = useState(0)
   const key = `${docId}:${retries}:${ownRetries}`
@@ -547,11 +567,11 @@ export function useDocContent(docId: string): DocContentResult {
   const retry = useCallback(() => setOwnRetries(n => n + 1), [])
   const session = useRef<BodySession<DocContent> | null>(null)
   const lastEditedNow = useRef(lastEdited)
-  const lastSyncNow = useRef(lastSync)
+  const checksNow = useRef(checks)
 
   useEffect(() => {
     lastEditedNow.current = lastEdited
-    lastSyncNow.current = lastSync
+    checksNow.current = checks
   })
 
   // The first load, for each doc and attempt.
@@ -562,7 +582,7 @@ export function useDocContent(docId: string): DocContentResult {
     source.loadDocContent(docId, controller.signal).then(
       content => {
         if (controller.signal.aborted) return
-        firstLoaded(s, content, lastSyncNow.current)
+        firstLoaded(s, content, checksNow.current)
         setState({ key, value: { status: "ready", content, error: null } })
       },
       e => {
@@ -579,7 +599,7 @@ export function useDocContent(docId: string): DocContentResult {
 
   const ready = state?.key === key && state.value.status === "ready"
 
-  // Body: see reloadBody. Runs at each workspace check (lastSync).
+  // Body: see reloadBody. Runs at each workspace check (checks).
   useEffect(() => {
     const s = session.current
     // No reload for a doc that left the workspace: the window shows "Doc not found".
@@ -594,13 +614,13 @@ export function useDocContent(docId: string): DocContentResult {
     reloadBody(
       s,
       lastEdited,
-      lastSync,
+      checks,
       ready,
       signal => source.loadDocContent(docId, signal),
       show,
       () => {},
     )
-  }, [source, docId, key, ready, lastEdited, lastSync])
+  }, [source, docId, key, ready, lastEdited, checks])
 
   const value: DocContentState = state?.key === key ? state.value : { status: "loading", content: null, error: null }
   return { ...value, retry }

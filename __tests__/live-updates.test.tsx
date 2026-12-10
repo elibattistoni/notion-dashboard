@@ -16,6 +16,15 @@ jest.mock("next/navigation", () => jest.requireActual("@/test/render-with-data")
 beforeEach(() => jest.useFakeTimers())
 afterEach(() => jest.useRealTimers())
 
+// jsdom has no matchMedia (opening a task window's side panel reads it).
+beforeAll(() => {
+  window.matchMedia = jest.fn().mockReturnValue({
+    matches: false,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  })
+})
+
 // Made-up rows (AGENTS.md: no real Notion content in tests).
 const workspace = (status: "todo" | "in progress"): Workspace => ({
   projects: [{ id: "p1", name: "Garden", area: null, type: null, stage: null }],
@@ -388,8 +397,10 @@ describe("live body and comments in an open task window", () => {
     const loadWorkspace = jest.fn().mockResolvedValue(edited("2026-11-29T20:00:00"))
     await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
 
-    // Not before the minute and the clock slack are over (20:02)…
-    await act(() => jest.advanceTimersByTimeAsync(LAST_EDITED_SLACK_MS - 30_000 - 1))
+    // Not at a check before the minute and the clock slack are over (20:02)…
+    await act(() => jest.advanceTimersByTimeAsync(LAST_EDITED_SLACK_MS - 30_000 - 1)) // 20:01:59.999
+    await focus()
+    expect(loadWorkspace).toHaveBeenCalledTimes(2)
     expect(loadTaskContent).toHaveBeenCalledTimes(1)
     // …then at the next workspace check, once.
     await tick()
@@ -560,6 +571,63 @@ describe("live body and comments in an open task window", () => {
     for (let i = 0; i < 30; i++) await tick()
     // The new edit gets MAX_PARTIAL_READS reads of its own.
     expect(loadTaskContent).toHaveBeenCalledTimes(1 + MAX_PARTIAL_READS)
+  })
+
+  it("reads a partial first load again at the first check after a hidden tab comes back", async () => {
+    // Opened in a background tab: the first load comes back partial before the workspace, which then
+    // arrives while the tab is still hidden.
+    setHidden(true)
+    const first = deferred<Workspace>()
+    const loadTaskContent = jest
+      .fn()
+      .mockResolvedValueOnce(partial("Water daily"))
+      .mockResolvedValue(content("Water daily, then thin out"))
+    const loadWorkspace = jest.fn().mockReturnValueOnce(first.promise).mockResolvedValue(edited("2026-11-29T20:00:00"))
+    await open({ kind: "notion", loadWorkspace, loadTaskContent, loadTaskComments: never })
+    await act(async () => first.resolve(edited("2026-11-29T20:00:00")))
+    expect(loadTaskContent).toHaveBeenCalledTimes(1)
+
+    await act(() => jest.advanceTimersByTimeAsync(CHECK_GAP_MS))
+    await act(async () => setHidden(false)) // back: a check, and the body is read again at it
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(loadWorkspace).toHaveBeenCalledTimes(2)
+    expect(loadTaskContent).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Water daily, then thin out")).toBeInTheDocument()
+  })
+
+  it("loads the open Time log for a new total only once a hidden tab is visible again", async () => {
+    const late = deferred<Workspace>()
+    const withTotal = (min: number): Workspace => {
+      const w = edited("2026-11-29T20:00:00")
+      return { ...w, tasks: [{ ...w.tasks[0], timeSpentMin: min }] }
+    }
+    const loadTaskTimeLog = jest.fn().mockResolvedValue({ entries: [], truncated: false })
+    const loadWorkspace = jest
+      .fn()
+      .mockResolvedValueOnce(withTotal(30))
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValue(withTotal(45))
+    renderWithData(<TaskWindow taskId="t1" />, {
+      kind: "notion",
+      loadWorkspace,
+      loadTaskContent: jest.fn().mockResolvedValue(content("Water daily")),
+      loadTaskComments: never,
+      loadDocContent: never,
+      loadTaskTimeLog,
+    })
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    fireEvent.click(screen.getByRole("button", { name: /Time log/ }))
+    await act(() => jest.advanceTimersByTimeAsync(0))
+    expect(loadTaskTimeLog).toHaveBeenCalledTimes(1)
+
+    await tick() // a check starts while visible…
+    setHidden(true)
+    await act(async () => late.resolve(withTotal(45))) // …and brings a new total once hidden
+    await act(() => jest.advanceTimersByTimeAsync(HOUR))
+    expect(loadTaskTimeLog).toHaveBeenCalledTimes(1)
+
+    await act(async () => setHidden(false))
+    expect(loadTaskTimeLog).toHaveBeenCalledTimes(2)
   })
 
   it("gives a new Last edited its own MAX_PARTIAL_READS after the old one gave up", async () => {
@@ -772,9 +840,11 @@ describe("live body in an open doc window", () => {
     const loadWorkspace = jest.fn().mockResolvedValue(withDoc("2026-11-30T09:00:00"))
     await open(src(loadWorkspace, loadDocContent))
     expect(loadDocContent).toHaveBeenCalledTimes(1)
-    await act(() => jest.advanceTimersByTimeAsync(LAST_EDITED_SLACK_MS))
-    expect(loadDocContent).toHaveBeenCalledTimes(1) // no check yet
-    await focus()
+    await act(() => jest.advanceTimersByTimeAsync(LAST_EDITED_SLACK_MS - 30_000 - 1)) // 09:01:59.999
+    await focus() // a check before the follow-up is due leaves the body alone
+    expect(loadWorkspace).toHaveBeenCalledTimes(2)
+    expect(loadDocContent).toHaveBeenCalledTimes(1)
+    await tick()
     expect(loadDocContent).toHaveBeenCalledTimes(2)
   })
 })
