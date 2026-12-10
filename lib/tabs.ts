@@ -50,7 +50,17 @@ export function appHref(raw: unknown): string | null {
 // repeat after a reload: the launch's time, then a counter.
 const LAUNCH = Date.now().toString(36)
 let lastId = 0
-const newTab = (href: string): Tab => ({ id: `tab-${LAUNCH}-${++lastId}`, href })
+/** A tab on `href`, with an id none of `taken` has (saved ids can look like ours). */
+function newTab(href: string, taken: readonly Tab[] | ReadonlySet<string> = []): Tab {
+  const has =
+    taken instanceof Set
+      ? (id: string) => taken.has(id)
+      : (id: string) => (taken as readonly Tab[]).some(t => t.id === id)
+  let id: string
+  do id = `tab-${LAUNCH}-${++lastId}`
+  while (has(id))
+  return { id, href }
+}
 const TAB_ID = /^[\w-]{1,64}$/
 
 function single(href: string): TabsState {
@@ -98,19 +108,26 @@ export function parseSaved(value: string | null): SavedTabs | null {
   if (typeof data !== "object" || data === null || !Array.isArray((data as Saved).tabs)) return null
   const raw: unknown[] = (data as Saved).tabs.slice(0, MAX_TABS)
   const active = (data as Saved).active
-  const tabs: Tab[] = []
+  // First the pages and the usable ids (the first tab with an id keeps it), then new ids for the rest.
+  const found: { href: string; id: string | null }[] = []
   const ids = new Set<string>()
   let activeAt = 0
   raw.forEach((value, i) => {
     const item = typeof value === "object" && value !== null ? (value as Partial<Record<keyof Tab, unknown>>) : null
     const href = appHref(item ? item.href : value)
     if (href === null) return
-    const id = typeof item?.id === "string" && TAB_ID.test(item.id) && !ids.has(item.id) ? item.id : newTab(href).id
-    ids.add(id)
-    if (i === active) activeAt = tabs.length
-    tabs.push({ id, href })
+    const id = typeof item?.id === "string" && TAB_ID.test(item.id) && !ids.has(item.id) ? item.id : null
+    if (id) ids.add(id)
+    if (i === active) activeAt = found.length
+    found.push({ href, id })
   })
-  if (tabs.length === 0) return null
+  if (found.length === 0) return null
+  const tabs = found.map(({ href, id }) => {
+    if (id) return { id, href }
+    const tab = newTab(href, ids)
+    ids.add(tab.id)
+    return tab
+  })
   return { tabs, active: activeAt }
 }
 
@@ -141,7 +158,7 @@ export function restore(
   if (showing) return { state: { tabs, activeId: showing.id }, navigateTo: null }
   if (tabs.length >= MAX_TABS)
     return { state: withActiveHref({ tabs, activeId: lastActive.id }, href), navigateTo: null }
-  const added = newTab(href)
+  const added = newTab(href, tabs)
   return { state: { tabs: [...tabs, added], activeId: added.id }, navigateTo: null }
 }
 
@@ -161,7 +178,7 @@ export function followLocation(state: TabsState, href: string, entryTab?: string
 /** A new tab on `href`, after the others, and active; nothing when MAX_TABS are open. */
 export function openTab(state: TabsState, href: string): TabsState {
   if (state.tabs.length >= MAX_TABS) return state
-  const tab = newTab(href)
+  const tab = newTab(href, state.tabs)
   return { tabs: [...state.tabs, tab], activeId: tab.id }
 }
 

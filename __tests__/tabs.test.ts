@@ -86,6 +86,30 @@ describe("parseSaved", () => {
     expect(ids[1]).not.toBe("<b>")
   })
 
+  it("never repeats an id, also when a saved one looks like the next new id", () => {
+    // Loaded at 2,000 ms, the module's first new id is tab-1jk-1.
+    const now = jest.spyOn(Date, "now").mockReturnValue(2000)
+    jest.isolateModules(() => {
+      const tabs: typeof import("@/lib/tabs") = jest.requireActual("@/lib/tabs")
+      const saved = tabs.parseSaved(
+        JSON.stringify({
+          tabs: [
+            { id: "<bad>", href: A },
+            { id: "tab-1jk-1", href: B },
+            { id: "tab-1jk-1", href: C },
+          ],
+        }),
+      )!
+      const ids = saved.tabs.map(t => t.id)
+      expect(ids[1]).toBe("tab-1jk-1")
+      expect(new Set(ids).size).toBe(3)
+      const state = tabs.restore(saved, B).state
+      const opened = tabs.openTab(state, A)
+      expect(new Set(opened.tabs.map(t => t.id)).size).toBe(4)
+    })
+    now.mockRestore()
+  })
+
   it("is null when nothing usable is saved", () => {
     expect(parseSaved(null)).toBeNull()
     expect(parseSaved("not json")).toBeNull()
