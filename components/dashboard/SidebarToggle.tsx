@@ -7,6 +7,7 @@
 
 import { useEffect, useSyncExternalStore } from "react"
 import { SIDEBAR_ID } from "@/lib/dom"
+import { ariaBinding, formatBinding, isMac, pageShortcutFor, shortcut } from "@/lib/shortcuts"
 import { SIDEBAR_COLLAPSED_ATTR as ATTR, SIDEBAR_COLLAPSED_KEY as KEY } from "@/lib/sidebar"
 
 const EVENT = "sidebarcollapsedchange"
@@ -68,14 +69,8 @@ function setCollapsed(collapsed: boolean) {
   window.dispatchEvent(new Event(EVENT))
 }
 
-const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform)
 const noSubscription = () => () => {}
-
-/** ⌘\ on a Mac, Ctrl+\ elsewhere; no other modifier, so ⌘⌥\ and the like stay free. */
-export function isToggleShortcut(e: KeyboardEvent): boolean {
-  const mod = isMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
-  return mod && !e.altKey && !e.shiftKey && e.key === "\\"
-}
+const TOGGLE = shortcut("toggle-sidebar").keys[0]
 
 /**
  * The shortcut does only what the button could do: nothing on small screens, where the button is hidden
@@ -92,7 +87,7 @@ export function SidebarToggle() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.repeat || !isToggleShortcut(e) || !toggleUsable()) return
+      if (e.defaultPrevented || e.repeat || pageShortcutFor(e) !== "toggle-sidebar" || !toggleUsable()) return
       e.preventDefault()
       setCollapsed(!readCollapsed())
     }
@@ -111,8 +106,8 @@ export function SidebarToggle() {
       aria-label={label}
       aria-expanded={!collapsed}
       aria-controls={SIDEBAR_ID}
-      aria-keyshortcuts={mac ? "Meta+\\" : "Control+\\"}
-      title={`${label} (${mac ? "⌘\\" : "Ctrl+\\"})`}
+      aria-keyshortcuts={ariaBinding(TOGGLE, mac)}
+      title={`${label} (${formatBinding(TOGGLE, mac)})`}
       className="-ml-1.5 hidden rounded-md p-1.5 text-muted outline-none hover:bg-hover hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-blue-500 md:block dark:hover:text-neutral-50"
     >
       <svg aria-hidden viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.3">

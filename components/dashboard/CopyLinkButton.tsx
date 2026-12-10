@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from "react"
 import { notionPageUrl } from "@/lib/data/links"
+import type { SourceKind } from "@/lib/data/source"
 import { BASE_PATH } from "@/lib/routes"
 import { useData } from "./DataProvider"
 
@@ -23,6 +24,14 @@ export function demoUrl(href: string, origin: string, basePath: string = BASE_PA
   const url = new URL(basePath + href, origin)
   if (!url.pathname.endsWith("/")) url.pathname += "/"
   return url.href
+}
+
+/**
+ * The link "Copy link" copies: the Notion page, or in the demo (no real Notion pages) the demo's own
+ * link to the same view. Also used by the sidebar's right-click menu.
+ */
+export function copyableLink(source: SourceKind, notionId: string, demoHref: string): string {
+  return source === "demo" ? demoUrl(demoHref, window.location.origin) : notionPageUrl(notionId)
 }
 
 /** How long the check mark (or the error) stays before the button goes back to the link icon. */
@@ -53,7 +62,7 @@ export function CopyLinkButton({
   async function copy() {
     // Taken now: the props may already belong to another item when the clipboard answers.
     const copiedName = name
-    const url = source === "demo" ? demoUrl(demoHref, window.location.origin) : notionPageUrl(notionId)
+    const url = copyableLink(source, notionId, demoHref)
     try {
       await navigator.clipboard.writeText(url)
       setState({ kind: "copied", name: copiedName })

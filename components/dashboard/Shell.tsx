@@ -1,7 +1,7 @@
 "use client"
 
-// The app's frame: project sidebar, top bar with the "updated" indicator, the page, a load error,
-// and the modal when the URL has ?task=<id> (task window) or ?doc=<id> (doc window).
+// The app's frame: project sidebar, top bar with the open tabs and the "updated" indicator, the page,
+// a load error, and the modal when the URL has ?task=<id> (task window) or ?doc=<id> (doc window).
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
@@ -9,10 +9,13 @@ import { useEffect, useState } from "react"
 import { relativeTime, timeOrDateTime } from "@/lib/data/format"
 import { filterByStage } from "@/lib/data/stage-filter"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
+import type { Project } from "@/lib/data/types"
 import { WORDMARK } from "@/components/typography"
 import { APP_FRAME_ID, SIDEBAR_ID } from "@/lib/dom"
 import { HOME, PROJECT_LIST, projectHref } from "@/lib/routes"
 import { ThemeToggle } from "../ThemeToggle"
+import { ContextMenu, menuPosition, type MenuPosition } from "./ContextMenu"
+import { copyableLink } from "./CopyLinkButton"
 import { useData } from "./DataProvider"
 import { Modal } from "./Modal"
 import { SidebarResizer } from "./SidebarResizer"
@@ -20,6 +23,7 @@ import { SidebarToggle } from "./SidebarToggle"
 import { StageFilter, useStageFilter } from "./StageFilter"
 import { Skeleton, SkeletonRows } from "./Skeleton"
 import { DocWindow } from "./DocWindow"
+import { newTabHandlers, TabBar, TabsProvider, useTabs } from "./Tabs"
 import { useOpenDocId, useOpenTaskId } from "./TaskLink"
 import { TaskWindow } from "./TaskWindow"
 
@@ -32,17 +36,21 @@ import { TaskWindow } from "./TaskWindow"
 const SIDEBAR_FRAME =
   "shrink-0 border-b border-line bg-sidebar md:sticky md:top-0 md:h-screen md:w-(--sidebar-width) md:border-r md:border-b-0 md:sidebar-collapsed:hidden"
 
+/** The row above the page: sidebar toggle, open tabs (they take the free width), "updated" indicator. */
+const TOP_BAR = "flex items-start gap-4 px-6 pt-4 md:px-10"
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <>
+    <TabsProvider>
       <div id={APP_FRAME_ID} className="flex min-h-screen flex-col md:flex-row">
         <aside id={SIDEBAR_ID} className={SIDEBAR_FRAME}>
           <Sidebar />
           <SidebarResizer />
         </aside>
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-4 px-6 pt-4 md:px-10">
+          <div className={TOP_BAR}>
             <SidebarToggle />
+            <TabBar />
             <UpdatedIndicator />
           </div>
           <main className="px-6 pt-2 pb-24 md:px-10">
@@ -52,7 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
       <WindowModal />
-    </>
+    </TabsProvider>
   )
 }
 
@@ -74,7 +82,11 @@ export function ShellPlaceholder() {
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <div className="flex justify-end px-6 pt-4 md:px-10">
+        <div className={TOP_BAR}>
+          {/* The tab bar's place, so the page doesn't move down when the app takes over. */}
+          <div aria-hidden className="min-w-0 flex-1">
+            <Skeleton className="h-7 w-36" />
+          </div>
           <p className="flex items-center gap-2 text-xs text-muted" role="status">
             <span aria-hidden className="size-2 animate-pulse rounded-full bg-neutral-400" />
             Loading…
@@ -152,6 +164,7 @@ export function Sidebar() {
         : "text-neutral-600 hover:bg-hover dark:text-neutral-400"
     }`
   const onHome = pathname === HOME
+  const tabs = useTabs()
 
   return (
     <nav aria-label="Projects" className="flex h-full flex-col gap-6 p-3">
@@ -174,7 +187,12 @@ export function Sidebar() {
           </>
         )}
       </div>
-      <Link href={HOME} className={linkClass(onHome)} aria-current={onHome ? "page" : undefined}>
+      <Link
+        href={HOME}
+        className={linkClass(onHome)}
+        aria-current={onHome ? "page" : undefined}
+        {...newTabHandlers(HOME, tabs.open)}
+      >
         Dashboard
       </Link>
       <div className="space-y-3">
@@ -211,8 +229,8 @@ export function Sidebar() {
                     const open = workspace.tasks.filter(t => t.projectId === p.id && isOpen(t)).length
                     return (
                       <li key={p.id}>
-                        <Link
-                          href={projectHref(p.id)}
+                        <ProjectLink
+                          project={p}
                           className={linkClass(active)}
                           aria-current={active ? "page" : undefined}
                         >
@@ -220,7 +238,7 @@ export function Sidebar() {
                           <span className="text-xs text-muted tabular-nums" aria-label={`${open} open tasks`}>
                             {open}
                           </span>
-                        </Link>
+                        </ProjectLink>
                       </li>
                     )
                   })}
@@ -234,6 +252,68 @@ export function Sidebar() {
         <ThemeToggle />
       </div>
     </nav>
+  )
+}
+
+/**
+ * A project in the sidebar: a click shows it in this tab, ⌘-click (Ctrl-click elsewhere), Shift-click
+ * or a middle-click opens it in a new tab, and a right-click (or the keyboard's menu key) opens a menu
+ * with "Open in new tab" and "Copy link".
+ */
+function ProjectLink({
+  project,
+  className,
+  children,
+  "aria-current": ariaCurrent,
+}: {
+  project: Project
+  className: string
+  children: React.ReactNode
+  "aria-current"?: "page"
+}) {
+  const tabs = useTabs()
+  const { source } = useData()
+  const [menu, setMenu] = useState<{ position: MenuPosition; trigger: HTMLElement } | null>(null)
+  const href = projectHref(project.id)
+
+  async function copyLink(): Promise<string> {
+    try {
+      await navigator.clipboard.writeText(copyableLink(source, project.id, href))
+      return "Link copied"
+    } catch {
+      return "Couldn't copy the link"
+    }
+  }
+
+  return (
+    <>
+      <Link
+        href={href}
+        className={className}
+        aria-current={ariaCurrent}
+        {...newTabHandlers(href, tabs.open)}
+        onContextMenu={e => {
+          e.preventDefault()
+          setMenu({ position: menuPosition(e), trigger: e.currentTarget })
+        }}
+      >
+        {children}
+      </Link>
+      {menu && (
+        <ContextMenu
+          label={project.name}
+          position={menu.position}
+          items={[
+            { label: "Open in new tab", onSelect: () => tabs.open(href) },
+            { label: "Copy link", onSelect: copyLink },
+          ]}
+          onClose={restoreFocus => {
+            setMenu(null)
+            if (restoreFocus) menu.trigger.focus()
+          }}
+        />
+      )}
+    </>
   )
 }
 
