@@ -171,6 +171,28 @@ describe("tabs", () => {
     expect(tabNames()).toEqual(["Dashboard", "Garden Planner", "Recipe Box", "Bakery website"])
   })
 
+  it("shows a sidebar project in this tab after a click, and in a new tab after a double-click", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt("/")
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 1 })
+      expect(navigation.push).not.toHaveBeenCalled() // waiting for a second click
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).toHaveBeenLastCalledWith(GARDEN)
+      expect(tabNames()).toEqual(["Garden Planner"])
+
+      navigation.push.mockClear()
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 1 })
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 2 })
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).toHaveBeenCalledTimes(1)
+      expect(tabNames()).toEqual(["Garden Planner", "Recipe Box"])
+      expect(activeTabName()).toBe("Recipe Box")
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it("follows a plain click in the active tab", async () => {
     await renderAt(GARDEN)
     // A plain click: next/link moves the router.

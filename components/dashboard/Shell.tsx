@@ -4,8 +4,8 @@
 // a load error, and the modal when the URL has ?task=<id> (task window) or ?doc=<id> (doc window).
 
 import Link from "next/link"
-import { usePathname, useSearchParams } from "next/navigation"
-import { useEffect, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useEffect, useRef, useState } from "react"
 import { relativeTime, timeOrDateTime } from "@/lib/data/format"
 import { filterByStage } from "@/lib/data/stage-filter"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
@@ -255,10 +255,14 @@ export function Sidebar() {
   )
 }
 
+/** How long a click on a sidebar project waits for a second one (a double-click opens a new tab). */
+const DOUBLE_CLICK_MS = 250
+
 /**
- * A project in the sidebar: a click shows it in this tab, ⌘-click (Ctrl-click elsewhere), Shift-click
- * or a middle-click opens it in a new tab, and a right-click (or the keyboard's menu key) opens a menu
- * with "Open in new tab" and "Copy link".
+ * A project in the sidebar: a click shows it in this tab; a double-click, ⌘-click (Ctrl-click elsewhere),
+ * Shift-click or a middle-click opens it in a new tab; a right-click (or the keyboard's menu key) opens a
+ * menu with "Open in new tab" and "Copy link". A mouse click waits DOUBLE_CLICK_MS for a second click,
+ * so a double-click doesn't also change this tab; Enter on the focused link goes at once.
  */
 function ProjectLink({
   project,
@@ -272,9 +276,36 @@ function ProjectLink({
   "aria-current"?: "page"
 }) {
   const tabs = useTabs()
+  const router = useRouter()
   const { source } = useData()
+  const pendingClick = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => cancelPendingClick(), [])
   const [menu, setMenu] = useState<{ position: MenuPosition; trigger: HTMLElement } | null>(null)
   const href = projectHref(project.id)
+
+  function cancelPendingClick() {
+    if (pendingClick.current) clearTimeout(pendingClick.current)
+    pendingClick.current = null
+  }
+
+  const newTab = newTabHandlers(href, tabs.open)
+
+  function onClick(e: React.MouseEvent) {
+    newTab.onClick(e)
+    if (e.defaultPrevented) return
+    // e.detail counts the clicks in a row: 0 for Enter, 1 for a click, 2 for a double-click.
+    if (e.detail === 0) return
+    e.preventDefault()
+    cancelPendingClick()
+    if (e.detail === 1) {
+      pendingClick.current = setTimeout(() => {
+        pendingClick.current = null
+        router.push(href)
+      }, DOUBLE_CLICK_MS)
+    } else if (e.detail === 2) {
+      tabs.open(href)
+    }
+  }
 
   async function copyLink(): Promise<string> {
     try {
@@ -291,9 +322,11 @@ function ProjectLink({
         href={href}
         className={className}
         aria-current={ariaCurrent}
-        {...newTabHandlers(href, tabs.open)}
+        onClick={onClick}
+        onAuxClick={newTab.onAuxClick}
         onContextMenu={e => {
           e.preventDefault()
+          cancelPendingClick()
           setMenu({ position: menuPosition(e), trigger: e.currentTarget })
         }}
       >
