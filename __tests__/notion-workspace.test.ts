@@ -109,6 +109,8 @@ describe("mapTask", () => {
         Blocking: rel(6),
         Branch: { type: "rich_text", rich_text: text("feat/tomatoes") },
         "PR link": { type: "url", url: "https://github.com/example/garden/pull/1" },
+        "Time spent (min)": { type: "rollup", rollup: { type: "number", number: 130 } },
+        "Time log": rel(7, 8),
       }),
     )
     expect(task).toEqual({
@@ -131,8 +133,27 @@ describe("mapTask", () => {
       branch: "feat/tomatoes",
       prLink: "https://github.com/example/garden/pull/1",
       checklistProgress: null,
+      timeSpentMin: 130,
+      timeSpentPartial: false,
       lastEdited: toLocalISO(new Date("2026-11-28T10:04:00.000Z")),
     })
+  })
+
+  it("reads Time spent only from a number result, and marks it partial past 25 Time log entries", () => {
+    const spent = (rollup: unknown, log: object = rel()) =>
+      mapTask(taskPage({ "Time spent (min)": { type: "rollup", rollup } as never, "Time log": log as never }))
+    expect(spent({ type: "number", number: 0 }).timeSpentMin).toBe(0)
+    expect(spent({ type: "number", number: 44.6 }).timeSpentMin).toBe(45)
+    // Results Notion couldn't work out, and values that can't be minutes, are unknown.
+    expect(spent({ type: "unsupported" }).timeSpentMin).toBeNull()
+    expect(spent({ type: "incomplete" }).timeSpentMin).toBeNull()
+    expect(spent({ type: "number", number: null }).timeSpentMin).toBeNull()
+    expect(spent({ type: "number", number: -5 }).timeSpentMin).toBeNull()
+    expect(mapTask(taskPage()).timeSpentMin).toBeNull()
+    // The page loads at most 25 related entries; the rollup may leave the rest out.
+    const many = spent({ type: "number", number: 600 }, { ...rel(7), has_more: true })
+    expect(many).toMatchObject({ timeSpentMin: 600, timeSpentPartial: true })
+    expect(spent({ type: "number", number: 600 }).timeSpentPartial).toBe(false)
   })
 
   it("reads missing columns and unknown options as empty", () => {

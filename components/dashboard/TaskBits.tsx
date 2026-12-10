@@ -1,6 +1,6 @@
 // Small pieces of a task row, shared by the list, the dashboard and the task window.
 
-import { formatDay, relativeDay } from "@/lib/data/format"
+import { formatDay, formatMinutes, relativeDay } from "@/lib/data/format"
 import { isOpen, isOverdue } from "@/lib/data/tasks"
 import type { ChecklistProgress as Progress, DocType, Priority, Release, Status, Task } from "@/lib/data/types"
 
@@ -132,6 +132,30 @@ export function ChecklistProgress({ progress }: { progress: Progress | null }) {
       </svg>
       <span className="sr-only">Checklist</span>
       {progress.done}/{progress.total}
+    </span>
+  )
+}
+
+/** Tracked time, e.g. "2 h 10 min" (Task.timeSpentMin); nothing when none is logged or it's unknown. */
+export function TimeSpent({ task }: { task: Pick<Task, "timeSpentMin" | "timeSpentPartial"> }) {
+  if (!task.timeSpentMin) return null
+  const text = formatMinutes(task.timeSpentMin)
+  return (
+    <span
+      className={`${CHIP} ${OUTLINED} tabular-nums text-(--outline-fg)`}
+      title={`Time spent: ${text}${task.timeSpentPartial ? " (may be incomplete)" : ""}`}
+    >
+      <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M4.5 2h7M4.5 14h7M5.5 2v2.5L8 8l2.5-3.5V2M5.5 14v-2.5L8 8l2.5 3.5V14" strokeLinejoin="round" />
+      </svg>
+      <span className="sr-only">Time spent</span>
+      {text}
+      {task.timeSpentPartial && (
+        <>
+          <span aria-hidden>+</span>
+          <span className="sr-only"> (may be incomplete)</span>
+        </>
+      )}
     </span>
   )
 }

@@ -27,6 +27,14 @@ export function statusCommentText(from: string, to: string, isoDateTime: string)
   return `Status: ${from} → ${to} · ${formatDateTime(isoDateTime)}`
 }
 
+/** Tracked time as Notion's Time spent shows it: "45 min", "2 h", "2 h 10 min". */
+export function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return `${m} min`
+  return m === 0 ? `${h} h` : `${h} h ${m} min`
+}
+
 /** "today", "tomorrow", "in 3 days", "yesterday", "3 days ago". */
 export function relativeDay(isoDate: string, today: string): string {
   const a = parts(isoDate)

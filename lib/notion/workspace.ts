@@ -26,6 +26,8 @@ import { paceQuery, type Pacer } from "./pacing"
 
 type RichText = { plain_text: string }[]
 type Named = { name: string }
+/** A formula's or rollup's result: only number results are read; any other type (e.g. "unsupported") is unknown. */
+type Calculated = { type: string; number?: number | null }
 
 /** The parts of a Notion property value this module reads. */
 export interface Property {
@@ -37,6 +39,9 @@ export interface Property {
   select?: Named | null
   multi_select?: Named[]
   date?: { start: string } | null
+  number?: number | null
+  formula?: Calculated
+  rollup?: Calculated
   relation?: { id: string }[]
   /** Relations: true when the query returned only the first entries (at most 25). */
   has_more?: boolean
@@ -87,6 +92,16 @@ export function localDate(value: string | null | undefined): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : toLocalISO(new Date(value))
 }
 
+/**
+ * Whole minutes from a formula or rollup that returns a number (Tasks › Time spent (min), Time log ›
+ * Minutes). null when the column is missing or Notion couldn't work it out ("unsupported", "incomplete").
+ */
+export function minutesOf(property: Property | undefined): number | null {
+  const result = property?.type === "rollup" ? property.rollup : property?.type === "formula" ? property.formula : null
+  const n = result?.type === "number" ? result.number : null
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.round(n) : null
+}
+
 export function mapTask(page: PageLike): Task {
   const p = page.properties
   const due = p.Due?.date?.start ?? null
@@ -114,6 +129,9 @@ export function mapTask(page: PageLike): Task {
     // Tasks have no Documents relation in Work Hub; linked docs come with the task detail work.
     // Needs the page body (one request per task); left to the list work.
     checklistProgress: null,
+    timeSpentMin: minutesOf(p["Time spent (min)"]),
+    // The rollup sums what Notion loads with the page: at most 25 entries of the relation.
+    timeSpentPartial: p["Time log"]?.has_more === true,
     lastEdited: toLocalISO(new Date(page.last_edited_time)),
   }
 }

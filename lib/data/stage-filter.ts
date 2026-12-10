@@ -19,10 +19,10 @@ export function parseStageFilter(value: string | null): StageFilterChoice | null
 }
 
 /**
- * The projects the filter lists. A project without a stage counts as active. The open project stays
- * in the list whatever its stage, so the page you are on never vanishes from the sidebar.
+ * The projects the filter lists. A project without a stage counts as active. The filter is strict: the
+ * open project of another stage isn't listed (its page stays open in the main area).
  */
-export function filterByStage(projects: Project[], choice: StageFilterChoice, openProjectId: string | null): Project[] {
+export function filterByStage(projects: Project[], choice: StageFilterChoice): Project[] {
   if (choice === "all") return projects
-  return projects.filter(p => (p.stage ?? "active") === choice || p.id === openProjectId)
+  return projects.filter(p => (p.stage ?? "active") === choice)
 }

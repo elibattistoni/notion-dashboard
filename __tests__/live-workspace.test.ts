@@ -33,6 +33,8 @@ const task = (id: string, over: Partial<Task> = {}): Task => ({
   branch: null,
   prLink: null,
   checklistProgress: null,
+  timeSpentMin: null,
+  timeSpentPartial: false,
   lastEdited: "2026-11-29T20:00:00",
   ...over,
 })
