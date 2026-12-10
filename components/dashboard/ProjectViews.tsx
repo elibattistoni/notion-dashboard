@@ -28,16 +28,16 @@ export function ProjectPage({ tab }: { tab: ProjectTab }) {
   }
   const id = projectId ?? ""
   return (
-    // Capped and centred: the row details stay close to the task names on wide windows. The graph
-    // uses the whole width, as it grows sideways with every step.
-    <div className={tab === "graph" ? "" : "mx-auto max-w-5xl"}>
+    // Everything starts at the page area's left edge, so the title and the tabs stay in place when
+    // switching tabs: only the content's width changes. List and Docs are capped, so the row details
+    // stay close to the task names on wide windows; the graph uses the whole width, as it grows
+    // sideways with every step.
+    <div>
       <ProjectHeader projectId={id} tab={tab} />
-      {tab === "list" ? (
-        <TaskList projectId={id} />
-      ) : tab === "graph" ? (
+      {tab === "graph" ? (
         <ProjectGraphView projectId={id} />
       ) : (
-        <DocsList projectId={id} />
+        <div className="max-w-5xl">{tab === "list" ? <TaskList projectId={id} /> : <DocsList projectId={id} />}</div>
       )}
     </div>
   )
