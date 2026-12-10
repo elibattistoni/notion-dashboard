@@ -161,9 +161,24 @@ The app is unsigned: built on this Mac, it opens without the warning macOS shows
 
 ## Keyboard shortcuts
 
-They work while Scorcio is the window in front (the desktop app or a browser tab), so they can't clash with other apps. On Windows and Linux, Ctrl takes the place of ⌘.
+They work while Scorcio is the window in front (the desktop app or a browser tab), so they can't clash with other apps. On Windows and Linux, Ctrl takes the place of ⌘. All of them are defined in one list, `lib/shortcuts.ts` (also the desktop menu's, which `src-tauri/src/main.rs` sets up), so they can become editable later (task 53).
 
 - **⌘\\**: hide or show the sidebar (wide screens; also the button at the top left of the page). The choice is kept in `localStorage` (`sidebar-collapsed`) and applied by the sidebar script in `<head>` before the first paint, like the sidebar's width (`lib/sidebar.ts`). That script is allowed by its hash in the CSP, which `lib/security.ts` computes from its text.
+- **⌘1…⌘8**: go to that tab; **⌘9**: the last tab.
+- **⌃Tab / ⌃⇧Tab**, or **⌘⇧] / ⌘⇧[**: next / previous tab (wrapping around at the ends).
+- **⌘W**: close the tab; on the last tab, go back to the Dashboard.
+- **⌘R, ⌘[, ⌘], ⌘Q**: reload, Back, Forward, quit (desktop app menu).
+
+Browsers keep ⌘1–⌘9, ⌃Tab, ⌘⇧[ ], and ⌘W for their own tabs, so in a browser the tab shortcuts reach Scorcio only where the browser lets them through; the tab bar and the right-click menu work everywhere. In the desktop app they all work.
+
+## Tabs
+
+Several pages open in tabs inside the one window (`components/dashboard/Tabs.tsx`, rules in `lib/tabs.ts`), not as native macOS tabs: all tabs share one data connection, so five tabs check Notion as often as one, and it works the same in a browser and in the demo.
+
+- **A tab is a page of the app**: project, view (List, Graph, Docs) and an open task or doc window. The address bar shows the active tab's page; a link moves the active tab. The bar above the page always shows, also with one tab.
+- **Opening:** ⌘-click (Ctrl-click elsewhere), Shift-click or middle-click a project or the Dashboard in the sidebar, or right-click a project (or focus it and press the menu key or Shift+F10) for a menu with _Open in new tab_ and _Copy link_ (the same link as the page's Copy link button). A new tab goes after the others and is shown. A middle-click on a tab closes it.
+- **Back and Forward:** the browser keeps one history for the window. Going back to a page another tab shows switches to that tab, so Back after a tab switch returns to the tab you came from; going back only to close a task window stays in the tab.
+- **Kept between launches** in `localStorage` (`open-tabs`: the tabs' pages and which one is active). When the window opens on the plain Dashboard (how the desktop app starts) it shows the tab that was active last time; a page a saved tab shows (a reload) stays in that tab; any other page (`scorcio --url`, a pasted link) opens in a new tab. Saved pages go to the router only after a check that they are pages of the app (`appHref` in `lib/tabs.ts`), as Next.js warns that an unchecked URL there can run script.
 
 ## Folders
 
@@ -224,6 +239,8 @@ The theme (`components/ThemeToggle.tsx`) and the sidebar's width (`components/da
 The sidebar's width is the CSS variable `--sidebar-width` (default in `app/globals.css`), read by the sidebar's `md:w-(--sidebar-width)` class. The scripts set it through `element.style` (CSSOM), which the CSP allows; a `style` attribute in the HTML would be blocked. Drag the separator, or focus it and use ←/→ (16 px), Home and End; double-click resets it. Between 192 and 400 px, on wide screens only.
 
 The sidebar's stage filter (`components/dashboard/StageFilter.tsx`, rules in `lib/data/stage-filter.ts`) is kept in `localStorage` too, under `project-stage-filter`, but needs no head script: the server and the first browser render use the default (Active) and the saved choice applies right after. Each project has a **Stage** in Notion (Projects database, select: `active`, `backlog`, `paused`), read with the workspace query, so it costs no extra request. The filter shows one stage or All; a project without a stage counts as active. The filter is strict: a project of another stage isn't listed even while its page is open, and nothing is highlighted until you pick a project in the list or switch the filter to its stage. A new stage in Notion needs one line in `STAGES` (`lib/data/types.ts`).
+
+The open tabs are kept in `localStorage` too, under `open-tabs`, without a head script: see "Tabs".
 
 ## Known limitations (R0.0)
 
