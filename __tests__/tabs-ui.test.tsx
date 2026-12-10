@@ -355,6 +355,18 @@ describe("tabs", () => {
     expect(tabBar().getByRole("link", { name: "Dashboard" })).toHaveFocus()
   })
 
+  it("leaves focus alone when it had left the tab bar before a close", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    const close = tabBar().getByRole("button", { name: "Close Recipe Box" })
+    close.focus()
+    // Focus leaves the bar for the page, without another element taking it.
+    await act(async () => close.blur())
+    fireEvent.keyDown(window, { key: "w", code: "KeyW", metaKey: true })
+    expect(tabNames()).toEqual(["Garden Planner"])
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it("keeps the open tabs, and reopens the last active one on the Dashboard", async () => {
     localStorage.setItem(
       TABS_STORAGE_KEY,

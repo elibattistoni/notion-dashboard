@@ -196,8 +196,9 @@ export function TabBar() {
   const closeKeys = formatBinding(shortcut("close-tab").keys[0], mac)
 
   // Closing the tab (or the button) that has focus removes it, and focus would fall back to the start
-  // of the page: it goes to the tab shown instead. Only when focus was in the bar (not when the click
-  // or ⌘W came from elsewhere); a blur without a new target (an element removed) keeps that.
+  // of the page: it goes to the tab shown instead. Only when focus was in the bar when it went (not
+  // when the click or ⌘W came from elsewhere): a blur to another element, or to the page with the
+  // element still there, leaves the bar; an element removed while focused doesn't.
   const navRef = useRef<HTMLElement>(null)
   const focusInBar = useRef(false)
   const shown = useRef({ count: state.tabs.length, closable: closable(state) })
@@ -220,7 +221,14 @@ export function TabBar() {
         focusInBar.current = true
       }}
       onBlur={e => {
-        if (e.relatedTarget) focusInBar.current = navRef.current?.contains(e.relatedTarget) ?? false
+        if (e.relatedTarget) {
+          focusInBar.current = navRef.current?.contains(e.relatedTarget) ?? false
+          return
+        }
+        const left = e.target
+        queueMicrotask(() => {
+          if (left.isConnected) focusInBar.current = false
+        })
       }}
     >
       <ul className="flex gap-1 overflow-x-auto pb-1">
