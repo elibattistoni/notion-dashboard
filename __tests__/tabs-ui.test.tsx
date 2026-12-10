@@ -278,6 +278,19 @@ describe("the sidebar's right-click menu", () => {
     expect(link).toHaveFocus()
   })
 
+  it("closes before a page shortcut, which then runs", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    const link = sidebarLink("Bakery website")
+    link.focus()
+    fireEvent.contextMenu(link)
+    const [open] = within(screen.getByRole("menu")).getAllByRole("menuitem")
+    fireEvent.keyDown(open, { key: "1", code: "Digit1", metaKey: true })
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(activeTabName()).toBe("Garden Planner")
+    expect(link).toHaveFocus()
+  })
+
   it("opens the project in a new tab", async () => {
     await renderAt(GARDEN)
     fireEvent.contextMenu(sidebarLink("Recipe Box"))
