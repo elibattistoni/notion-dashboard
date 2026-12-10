@@ -1,7 +1,7 @@
 "use client"
 
-// Parts the task window and the doc window share: the close button, "Open in Notion", and the view
-// for a task or doc that is gone.
+// Parts the task and doc windows share: the close button, "Open in Notion" (also used by the
+// project's page), and the view for a task or doc that is gone.
 
 import { useEffect, useRef } from "react"
 import { notionPageUrl } from "@/lib/data/links"

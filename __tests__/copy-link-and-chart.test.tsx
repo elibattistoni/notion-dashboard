@@ -122,6 +122,21 @@ describe("Copy link", () => {
   })
 })
 
+describe("Open in Notion on the project page", () => {
+  it("links to the project's Notion page, in a new tab", async () => {
+    renderWithData(<ProjectHeader projectId="garden" tab="list" />, notionLike())
+    const link = await screen.findByRole("link", { name: "Open Garden Planner in Notion" })
+    expect(link).toHaveAttribute("href", "https://app.notion.com/p/garden")
+    expect(link).toHaveAttribute("target", "_blank")
+  })
+
+  it("is left out of the demo, which has no Notion pages", async () => {
+    renderWithData(<ProjectHeader projectId="garden" tab="list" />)
+    await screen.findByRole("button", { name: "Copy link to Garden Planner" })
+    expect(screen.queryByRole("link", { name: /in Notion$/ })).not.toBeInTheDocument()
+  })
+})
+
 describe("Doc links in the demo", () => {
   it("copies a link that opens the doc's window over the Docs tab", async () => {
     navigation.pathname = "/project/docs"
