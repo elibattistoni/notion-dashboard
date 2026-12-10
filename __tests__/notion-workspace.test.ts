@@ -22,6 +22,7 @@ import {
 } from "@/lib/notion/content"
 import { compactId, DOCUMENTS_DS, isCompactId, TASK_STATUS_PROPERTY_ID, TASKS_DS } from "@/lib/notion/ids"
 import { createPacer, QUERY_INTERVAL_MS, type Pacer } from "@/lib/notion/pacing"
+import { discussionComments } from "@/lib/data/tasks"
 import { notionErrorResponse } from "@/lib/notion/api"
 import { NotionTokenError } from "@/lib/notion/token"
 import {
@@ -522,6 +523,29 @@ describe("task content", () => {
         text: "Second",
         rich: [{ text: "Second" }],
       },
+    ])
+  })
+
+  it("splits a status comment with spaces around it, keeping the rest's marks and links", () => {
+    const [comment] = mapComments([
+      {
+        id: ID(1),
+        created_time: "2026-03-03T08:05:00.000Z",
+        rich_text: [
+          { plain_text: "  Status: in progress → merged · 3 Mar 2026, 09:05 CET · " },
+          { plain_text: "PR #12", href: "https://example.test/pr/12", annotations: { bold: true } },
+          { plain_text: " merged\nNotes updated: example  " },
+        ],
+      },
+    ])
+    expect(discussionComments({ comments: [comment] })).toEqual([
+      expect.objectContaining({
+        text: "PR #12 merged\nNotes updated: example",
+        rich: [
+          { text: "PR #12", href: "https://example.test/pr/12", bold: true },
+          { text: " merged\nNotes updated: example" },
+        ],
+      }),
     ])
   })
 })

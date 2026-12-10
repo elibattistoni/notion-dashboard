@@ -261,9 +261,11 @@ export interface StatusChange {
  * "Status: old → new · 10 Dec 2026, 11:34 CET", then optionally " · more text". The date is
  * "d Mon yyyy", the time and time-zone label optional: CET, CEST, UTC, an offset like +01:00, or
  * UTC+1 / GMT+1. Text after the date (several events written in one comment) is the comment's rest.
+ * Status names hold no "·" or "→", so a comment whose first date doesn't parse never matches on a
+ * later one (and the match can't backtrack across separators).
  */
 const STATUS_COMMENT =
-  /^Status: (.+?) → (.+?) · (\d{1,2} [A-Z][a-z]{2} \d{4}(?:, \d{1,2}:\d{2}(?: (?:[A-Z]{2,5}|[+-]\d{2}:?\d{2}|(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?))?)?)(?: · ([\s\S]+))?$/
+  /^Status: ([^·→]+?) → ([^·→]+?) · (\d{1,2} [A-Z][a-z]{2} \d{4}(?:, \d{1,2}:\d{2}(?: (?:[A-Z]{2,5}|[+-]\d{2}:?\d{2}|(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?))?)?)(?: · ([\s\S]+))?$/
 
 interface ParsedStatusComment {
   change: StatusChange
@@ -283,18 +285,14 @@ function parseStatusComment(c: Comment): ParsedStatusComment | null {
   const change = { from: m[1], to: m[2], when: m[3], author: c.author }
   const tail = m[4]?.trim()
   if (!tail) return { change, rest: null }
-  // The rest ends where the trimmed text ends; its place in the untrimmed text keeps marks and links.
-  const leading = c.text.length - c.text.trimStart().length
-  const start = leading + trimmed.length - tail.length
+  // `text` is trimmed (plainText) but the spans are not: the rest is measured in the spans' own text,
+  // where it ends where their trimmed text ends. Spans that don't hold the same text give it unmarked.
+  const spansText = c.rich.map(s => s.text).join("")
+  const end = spansText.trimEnd().length
+  const rich = spansText.trim() === trimmed ? sliceRich(c.rich, end - tail.length, end) : [{ text: tail }]
   return {
     change,
-    rest: {
-      id: `${c.id}-rest`,
-      author: c.author,
-      created: c.created,
-      text: tail,
-      rich: sliceRich(c.rich, start, start + tail.length),
-    },
+    rest: { id: `${c.id}-rest`, author: c.author, created: c.created, text: tail, rich },
   }
 }
 

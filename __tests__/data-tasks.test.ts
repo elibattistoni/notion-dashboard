@@ -302,10 +302,11 @@ describe("task details", () => {
         comment("1", "Status: todo → in progress · sometime last week"),
         comment("2", "Status: todo → in progress"),
         comment("3", "PR opened: PR #12 · Notes updated: example"),
+        comment("4", "Status: todo → done · sometime last week · 3 Mar 2026"),
       ],
     }
     expect(statusHistory(t)).toEqual([])
-    expect(discussionComments(t).map(c => c.id)).toEqual(["1", "2", "3"])
+    expect(discussionComments(t).map(c => c.id)).toEqual(["1", "2", "3", "4"])
   })
 
   it("counts checklist progress", () => {
