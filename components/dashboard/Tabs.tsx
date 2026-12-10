@@ -71,6 +71,9 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
   const href = appHref(search ? `${pathname}?${search}` : pathname) ?? HOME
   const [store] = useState<TabsStore>(() => createTabsStore(href))
   const state = useSyncExternalStore(store.subscribe, store.get, store.get)
+  // The page the router shows and the tabs have followed. The active tab can be ahead of it while
+  // the router loads the tab's page: tab actions and Back compare with this one.
+  const shown = useRef(href)
 
   // After hydration: restore the saved tabs once, then follow every page the router shows, on the
   // history entry the window is on (lib/tab-history.ts), and mark that entry as the active tab's.
@@ -80,18 +83,19 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const at = locationHref()
     if (at !== null && at !== href) return
+    shown.current = href
     const target = store.sync(href, entryTab())
     if (target) router.replace(target)
     else tagEntry(store.get().activeId)
   }, [store, href, router])
 
-  // Back or Forward between two entries of the same page (two tabs on it) doesn't change the page,
-  // so the effect above doesn't run: the entry still says which tab to show.
+  // Back or Forward to an entry of the page shown (two tabs on it, or a load that Back cancelled)
+  // doesn't change the page, so the effect above doesn't run: the entry still says which tab to show.
   useEffect(() => {
     function onPopState() {
       const at = locationHref()
       const tab = entryTab()
-      if (at && tab && at === activeTab(store.get()).href) store.sync(at, tab)
+      if (at && tab && at === shown.current) store.sync(at, tab)
     }
     window.addEventListener("popstate", onPopState)
     return () => window.removeEventListener("popstate", onPopState)
@@ -99,17 +103,21 @@ export function TabsProvider({ children }: { children: React.ReactNode }) {
 
   const change = useCallback(
     (fn: (s: TabsState) => TabsState) => {
-      const before = store.get().activeId
-      const target = store.apply(fn)
-      const after = store.get().activeId
-      if (target) router.push(target)
-      // The history entry stays the one shown, until the router writes the next (see the effect
-      // above): a tab action that changes no page leaves it alone, also while a page is loading.
-      if (after === before) return
+      const old = activeTab(store.get())
+      store.apply(fn)
+      const now = activeTab(store.get())
+      // Nothing to show (the active tab clicked again, another tab closed): the history entry stays
+      // the one shown, until the router writes the next (see the effect above).
+      if (now.id === old.id && now.href === old.href) return
+      // Another page, or the page shown while another one was loading for the tab before: the
+      // router moves there, which also cancels that load.
+      if (now.href !== shown.current || old.href !== shown.current) router.push(now.href)
+      if (now.id === old.id) return
       // Windows opened by links in the tab before don't stack on this tab's (see useCloseWindow).
       forgetOpenedWindows()
-      // Another tab on the same page: an entry of its own, so Back returns to the tab before.
-      if (!target) pushEntry(after)
+      // Another tab on the page shown: an entry of its own, so Back returns to the tab before. (The
+      // router's own move above, to the URL it is on, replaces that entry's state; its key stays.)
+      if (now.href === shown.current) pushEntry(now.id)
     },
     [store, router],
   )

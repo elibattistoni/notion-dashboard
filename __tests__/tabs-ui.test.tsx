@@ -73,8 +73,9 @@ const fakeHistory = {
     this.at++
     realReplaceState(state, "", href)
   },
-  /** The router's push: a new entry, then the page renders. */
+  /** The router's push: a new entry, then the page renders; to the URL it is on, a replace. */
   push(href: string) {
+    if (href === this.entries[this.at].href) return this.replace(href)
     this.add(href, { __NA: true })
     setLocation(href)
   },
@@ -306,6 +307,48 @@ describe("tabs", () => {
     act(() => fakeHistory.go(-1))
     expect(activeTabName()).toBe("Garden Planner")
     expect(savedHrefs()).toEqual([GARDEN, RECIPES])
+  })
+
+  it("opens two tabs on a page that is still loading without recording the page before for the second", async () => {
+    await renderAt(GARDEN)
+    // The router is slow: the second ⌘-click comes before Recipe Box shows, and its move replaces the first.
+    navigation.push.mockImplementationOnce(() => {})
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    expect(fakeHistory.entries.map(e => e.href)).toEqual([GARDEN, RECIPES])
+
+    act(() => fakeHistory.go(-1))
+    expect(savedActive()).toBe(0)
+    expect(savedHrefs()).toEqual([GARDEN, RECIPES, RECIPES])
+  })
+
+  it("gives a tab on the page shown its own entry when it is chosen while another page loads", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Garden Planner"), { metaKey: true })
+    // From the second Garden Planner tab, Recipe Box starts loading; the first tab is chosen meanwhile.
+    navigation.push.mockImplementationOnce(() => {})
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    fireEvent.click(tabBar().getAllByRole("link", { name: "Garden Planner" })[0])
+    expect(savedActive()).toBe(0)
+
+    act(() => fakeHistory.go(-1))
+    expect(savedActive()).toBe(1)
+    act(() => fakeHistory.go(-1))
+    expect(savedActive()).toBe(0)
+    expect(savedHrefs()).toEqual([GARDEN, GARDEN, RECIPES])
+  })
+
+  it("follows Back that cancels a load to the tab of the entry it lands on", async () => {
+    await renderAt(GARDEN)
+    fireEvent.click(sidebarLink("Garden Planner"), { metaKey: true })
+    navigation.push.mockImplementationOnce(() => {})
+    fireEvent.click(sidebarLink("Recipe Box"), { metaKey: true })
+    expect(savedActive()).toBe(2)
+
+    // Back before Recipe Box shows: the router drops that load and stays on Garden Planner.
+    act(() => fakeHistory.go(-1))
+    expect(savedActive()).toBe(0)
+    expect(savedHrefs()).toEqual([GARDEN, GARDEN, RECIPES])
   })
 
   it("waits for the router when Back comes between its render and the tabs' effect", async () => {
