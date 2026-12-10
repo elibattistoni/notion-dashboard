@@ -4,8 +4,8 @@
 // a load error, and the modal when the URL has ?task=<id> (task window) or ?doc=<id> (doc window).
 
 import Link from "next/link"
-import { usePathname, useSearchParams } from "next/navigation"
-import { useEffect, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useEffect, useRef, useState } from "react"
 import { relativeTime, timeOrDateTime } from "@/lib/data/format"
 import { filterByStage } from "@/lib/data/stage-filter"
 import { groupByArea, isOpen } from "@/lib/data/tasks"
@@ -158,13 +158,19 @@ export function Sidebar() {
   const stageFilter = useStageFilter()
   const shown = filterByStage(workspace.projects, stageFilter)
   const linkClass = (active: boolean) =>
-    `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+    `flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
       active
         ? "bg-selected font-medium text-neutral-900 dark:text-neutral-50"
         : "text-neutral-600 hover:bg-hover dark:text-neutral-400"
     }`
   const onHome = pathname === HOME
   const tabs = useTabs()
+  const homeLink = newTabHandlers(HOME, tabs.open)
+  // Back or Forward is newer than a project click still waiting (see ProjectLink).
+  useEffect(() => {
+    window.addEventListener("popstate", cancelPendingClick)
+    return () => window.removeEventListener("popstate", cancelPendingClick)
+  }, [])
 
   return (
     <nav aria-label="Projects" className="flex h-full flex-col gap-6 p-3">
@@ -191,7 +197,12 @@ export function Sidebar() {
         href={HOME}
         className={linkClass(onHome)}
         aria-current={onHome ? "page" : undefined}
-        {...newTabHandlers(HOME, tabs.open)}
+        {...homeLink}
+        onClick={e => {
+          // A newer move than a project click still waiting (see ProjectLink).
+          cancelPendingClick()
+          homeLink.onClick(e)
+        }}
       >
         Dashboard
       </Link>
@@ -255,10 +266,37 @@ export function Sidebar() {
   )
 }
 
+/** How long a click on a sidebar project waits for a second one (a double-click opens a new tab). */
+const DOUBLE_CLICK_MS = 250
+
 /**
- * A project in the sidebar: a click shows it in this tab, ⌘-click (Ctrl-click elsewhere), Shift-click
- * or a middle-click opens it in a new tab, and a right-click (or the keyboard's menu key) opens a menu
- * with "Open in new tab" and "Copy link".
+ * The sidebar click waiting for a second one: one for the whole sidebar, so a newer click on any
+ * project, on the Dashboard link, or Back or Forward replaces or cancels it. It applies (to go ahead,
+ * or to turn into a double-click) only on the tab and page it was made on.
+ */
+let pendingClick: { href: string; tab: string; page: string; timer: ReturnType<typeof setTimeout> } | null = null
+
+/** How the last press on a sidebar project was made: older Safari leaves pointerType off a tap's click. */
+let lastPointerType: string | null = null
+
+function cancelPendingClick() {
+  if (pendingClick) clearTimeout(pendingClick.timer)
+  pendingClick = null
+}
+
+/** A plain click with the mouse (or trackpad): not a tap, and with no modifier key. */
+function isPlainMouseClick(e: React.MouseEvent): boolean {
+  const pointer = lastPointerType ?? (e.nativeEvent as Partial<PointerEvent>).pointerType
+  if (pointer === "touch" || pointer === "pen") return false
+  return e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+}
+
+/**
+ * A project in the sidebar: a click shows it in this tab; a double-click, ⌘-click (Ctrl-click elsewhere),
+ * Shift-click or a middle-click opens it in a new tab; a right-click (or the keyboard's menu key) opens a
+ * menu with "Open in new tab" and "Copy link". A plain mouse click waits DOUBLE_CLICK_MS for a second
+ * click, so a double-click doesn't also change this tab; Enter, a tap and other modified clicks go at once
+ * (next/link). A second click after the wait does nothing: the first one has shown the project already.
  */
 function ProjectLink({
   project,
@@ -272,9 +310,47 @@ function ProjectLink({
   "aria-current"?: "page"
 }) {
   const tabs = useTabs()
+  const router = useRouter()
   const { source } = useData()
   const [menu, setMenu] = useState<{ position: MenuPosition; trigger: HTMLElement } | null>(null)
   const href = projectHref(project.id)
+  // The active tab when the waiting click fires (the timer's closure would see the one it was made on).
+  const activeId = useRef(tabs.state.activeId)
+  useEffect(() => {
+    activeId.current = tabs.state.activeId
+  })
+  useEffect(
+    () => () => {
+      if (pendingClick?.href === href) cancelPendingClick()
+    },
+    [href],
+  )
+  const applies = (p: { tab: string; page: string }) => activeId.current === p.tab && window.location.href === p.page
+
+  const newTab = newTabHandlers(href, tabs.open)
+
+  function onClick(e: React.MouseEvent) {
+    newTab.onClick(e)
+    if (e.defaultPrevented) return cancelPendingClick()
+    // e.detail counts the clicks in a row: 0 for Enter, 1 for a click, 2 for a double-click.
+    if (e.detail === 0 || !isPlainMouseClick(e)) return cancelPendingClick()
+    e.preventDefault()
+    const waiting = pendingClick?.href === href && applies(pendingClick)
+    cancelPendingClick()
+    if (e.detail === 1) {
+      const click = { href, tab: activeId.current, page: window.location.href }
+      pendingClick = {
+        ...click,
+        timer: setTimeout(() => {
+          pendingClick = null
+          // Another tab, a new tab or Back since the click: it no longer applies.
+          if (applies(click)) router.push(href)
+        }, DOUBLE_CLICK_MS),
+      }
+    } else if (e.detail === 2 && waiting) {
+      tabs.open(href)
+    }
+  }
 
   async function copyLink(): Promise<string> {
     try {
@@ -291,9 +367,17 @@ function ProjectLink({
         href={href}
         className={className}
         aria-current={ariaCurrent}
-        {...newTabHandlers(href, tabs.open)}
+        onPointerDown={e => {
+          lastPointerType = e.pointerType
+        }}
+        onClick={onClick}
+        onAuxClick={e => {
+          cancelPendingClick()
+          newTab.onAuxClick(e)
+        }}
         onContextMenu={e => {
           e.preventDefault()
+          cancelPendingClick()
           setMenu({ position: menuPosition(e), trigger: e.currentTarget })
         }}
       >

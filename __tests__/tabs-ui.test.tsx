@@ -171,6 +171,100 @@ describe("tabs", () => {
     expect(tabNames()).toEqual(["Dashboard", "Garden Planner", "Recipe Box", "Bakery website"])
   })
 
+  it("shows a sidebar project in this tab after a click, and in a new tab after a double-click", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt("/")
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 1 })
+      expect(navigation.push).not.toHaveBeenCalled() // waiting for a second click
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).toHaveBeenLastCalledWith(GARDEN)
+      expect(tabNames()).toEqual(["Garden Planner"])
+
+      navigation.push.mockClear()
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 1 })
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 2 })
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).toHaveBeenCalledTimes(1)
+      expect(tabNames()).toEqual(["Garden Planner", "Recipe Box"])
+      expect(activeTabName()).toBe("Recipe Box")
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("drops a waiting click when another tab opens before it goes ahead", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt("/")
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 1 })
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 1, metaKey: true })
+      act(() => jest.advanceTimersByTime(250))
+      expect(tabNames()).toEqual(["Dashboard", "Recipe Box"])
+      expect(activeTabName()).toBe("Recipe Box")
+      expect(navigation.push).not.toHaveBeenCalledWith(GARDEN)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("keeps only the newest waiting click when two projects are clicked in a row", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt("/")
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 1 })
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 1 })
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).toHaveBeenCalledTimes(1)
+      expect(navigation.push).toHaveBeenLastCalledWith(RECIPES)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("ignores a second click that comes after the wait", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt("/")
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 1 })
+      act(() => jest.advanceTimersByTime(250))
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 2 })
+      expect(tabNames()).toEqual(["Garden Planner"])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("drops a waiting click on Back or Forward, and turns no later click into a double-click", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt("/")
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 1 })
+      act(() => {
+        window.dispatchEvent(new PopStateEvent("popstate"))
+      })
+      fireEvent.click(sidebarLink("Garden Planner"), { detail: 2 })
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).not.toHaveBeenCalled()
+      expect(tabNames()).toEqual(["Dashboard"])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("drops a waiting click when the Dashboard link is clicked", async () => {
+    jest.useFakeTimers()
+    try {
+      await renderAt(GARDEN)
+      fireEvent.click(sidebarLink("Recipe Box"), { detail: 1 })
+      fireEvent.click(sidebarLink("Dashboard"), { detail: 1 })
+      act(() => jest.advanceTimersByTime(250))
+      expect(navigation.push).not.toHaveBeenCalledWith(RECIPES)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   it("follows a plain click in the active tab", async () => {
     await renderAt(GARDEN)
     // A plain click: next/link moves the router.
