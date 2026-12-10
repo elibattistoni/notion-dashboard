@@ -17,6 +17,7 @@ import { DocTypeChip } from "./TaskBits"
 import { DocLink, useDocHref } from "./TaskLink"
 import { TaskList } from "./TaskList"
 import { ProjectGraphView } from "./ProjectGraph"
+import { OpenInNotion } from "./WindowBits"
 
 export function ProjectPage({ tab }: { tab: ProjectTab }) {
   const projectId = useSearchParams().get("id")
@@ -44,7 +45,7 @@ export function ProjectPage({ tab }: { tab: ProjectTab }) {
 }
 
 export function ProjectHeader({ projectId, tab }: { projectId: string; tab: ProjectTab }) {
-  const { workspace, status } = useData()
+  const { workspace, status, source } = useData()
   const project = workspace.projects.find(p => p.id === projectId)
   const tabs: { id: ProjectTab; label: string }[] = [
     { id: "list", label: "List" },
@@ -65,7 +66,11 @@ export function ProjectHeader({ projectId, tab }: { projectId: string; tab: Proj
         <div className="flex items-center gap-2">
           <h1 className={PAGE_TITLE}>{project?.name ?? "Unknown project"}</h1>
           {project && (
-            <CopyLinkButton name={project.name} notionId={project.id} demoHref={projectHref(project.id, tab)} />
+            <div className="flex shrink-0 items-center gap-1">
+              <CopyLinkButton name={project.name} notionId={project.id} demoHref={projectHref(project.id, tab)} />
+              {/* The demo has no Notion pages to open. */}
+              {source === "notion" && <OpenInNotion name={project.name} notionId={project.id} />}
+            </div>
           )}
         </div>
       )}
