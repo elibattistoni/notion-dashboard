@@ -5,11 +5,12 @@
 // before the first paint, so a reload doesn't flash the sidebar. On small screens the sidebar sits above
 // the page and this button isn't shown.
 
-import { useEffect, useRef, useSyncExternalStore } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 import { SIDEBAR_ID } from "@/lib/dom"
 import { SIDEBAR_COLLAPSED_ATTR as ATTR, SIDEBAR_COLLAPSED_KEY as KEY } from "@/lib/sidebar"
 
 const EVENT = "sidebarcollapsedchange"
+const TOGGLE_ID = "sidebar-toggle"
 
 // localStorage when it works, this in-memory copy when it doesn't (private mode, blocked site data),
 // as in ThemeToggle and SidebarResizer.
@@ -25,11 +26,20 @@ function readCollapsed(): boolean {
   }
 }
 
+/**
+ * Every hide goes through here, whatever asked for it (button, shortcut, another tab): focus inside the
+ * sidebar would be lost when it hides, so it moves to the toggle first.
+ */
 function applyCollapsed(collapsed: boolean) {
+  if (collapsed && document.getElementById(SIDEBAR_ID)?.contains(document.activeElement)) {
+    document.getElementById(TOGGLE_ID)?.focus()
+  }
   document.documentElement.toggleAttribute(ATTR, collapsed)
 }
 
 function subscribe(onChange: () => void) {
+  // The stored choice may have changed between the head script and now (another tab): apply it again.
+  applyCollapsed(readCollapsed())
   // A choice made in another browser tab arrives as a "storage" event: apply it here too.
   const onStorage = (e: StorageEvent) => {
     if (e.key !== null && e.key !== KEY) return
@@ -67,18 +77,24 @@ export function isToggleShortcut(e: KeyboardEvent): boolean {
   return mod && !e.altKey && !e.shiftKey && e.key === "\\"
 }
 
+/**
+ * The shortcut does only what the button could do: nothing on small screens, where the button is hidden
+ * (a hidden choice would show up later, when the window is widened), nor while a task or doc window
+ * makes the page behind it inert.
+ */
+function toggleUsable(): boolean {
+  const button = document.getElementById(TOGGLE_ID)
+  return button !== null && getComputedStyle(button).display !== "none" && button.closest("[inert]") === null
+}
+
 export function SidebarToggle() {
   const collapsed = useSyncExternalStore(subscribe, readCollapsed, () => false)
-  const button = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.defaultPrevented || e.repeat || !isToggleShortcut(e)) return
+      if (e.defaultPrevented || e.repeat || !isToggleShortcut(e) || !toggleUsable()) return
       e.preventDefault()
-      const hide = !readCollapsed()
-      // Focus inside the sidebar would be lost when it hides: move it to this button.
-      if (hide && document.getElementById(SIDEBAR_ID)?.contains(document.activeElement)) button.current?.focus()
-      setCollapsed(hide)
+      setCollapsed(!readCollapsed())
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
@@ -89,13 +105,13 @@ export function SidebarToggle() {
   const mac = useSyncExternalStore(noSubscription, isMac, () => false)
   return (
     <button
-      ref={button}
+      id={TOGGLE_ID}
       type="button"
       onClick={() => setCollapsed(!collapsed)}
       aria-label={label}
       aria-expanded={!collapsed}
       aria-controls={SIDEBAR_ID}
-      aria-keyshortcuts={mac ? "Meta+Backslash" : "Control+Backslash"}
+      aria-keyshortcuts={mac ? "Meta+\\" : "Control+\\"}
       title={`${label} (${mac ? "⌘\\" : "Ctrl+\\"})`}
       className="-ml-1.5 hidden rounded-md p-1.5 text-muted outline-none hover:bg-hover hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-blue-500 md:block dark:hover:text-neutral-50"
     >
