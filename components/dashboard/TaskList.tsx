@@ -125,21 +125,12 @@ export function TaskList({ projectId }: { projectId: string }) {
           <p className="sr-only" role="status">
             {shown} tasks shown
           </p>
-          {groups.map((g, i) => (
+          {groups.map(g => (
             <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
-              <div className="flex items-center justify-between">
-                <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
-                  <StatusPill status={g.status} />
-                  <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
-                </h2>
-                {/* The column's heading, once. Hidden from screen readers: every row's date says it. The
-                    right padding is what a row has after the column: priority, its padding, copy button. */}
-                {i === 0 && (
-                  <span aria-hidden className="hidden pr-17 text-xs text-muted @4xl/list:block">
-                    Created at
-                  </span>
-                )}
-              </div>
+              <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
+                <StatusPill status={g.status} />
+                <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
+              </h2>
               {/* .tree draws the connector lines (globals.css). */}
               <ul className="tree">
                 {g.rows.map(row => {

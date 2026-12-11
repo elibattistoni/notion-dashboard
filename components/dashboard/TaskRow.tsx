@@ -126,9 +126,10 @@ export function TaskRow({
           <span className="flex justify-end @xl:w-27">
             <DueDate task={task} today={today} />
           </span>
-          {/* The list's width, not the row's: subtasks (indented, so narrower) show the column too. */}
+          {/* Fixed width, like the due date's. The list's width decides, not the row's: subtasks
+              (indented, so narrower) show the column too. */}
           {showCreated && (
-            <span className="hidden w-18 justify-end @4xl/list:flex">
+            <span className="hidden w-27 justify-end @4xl/list:flex">
               <CreatedAt task={task} today={today} />
             </span>
           )}
