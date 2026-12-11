@@ -60,10 +60,10 @@ export function ProjectHeader({ projectId, tab }: { projectId: string; tab: Proj
       {status === "loading" ? (
         <>
           <h1 className="sr-only">Loading project</h1>
-          <Skeleton className="mt-1 h-8 w-56" />
+          <Skeleton className="mt-2 h-8 w-56" />
         </>
       ) : (
-        <div className="flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-2">
           <h1 className={PAGE_TITLE}>{project?.name ?? "Unknown project"}</h1>
           {project && (
             <div className="flex shrink-0 items-center gap-1">

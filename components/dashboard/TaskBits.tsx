@@ -1,6 +1,6 @@
 // Small pieces of a task row, shared by the list, the dashboard and the task window.
 
-import { formatDay, formatMinutes, relativeDay } from "@/lib/data/format"
+import { formatDateTime, formatDay, formatMinutes, relativeDay } from "@/lib/data/format"
 import { isOpen, isOverdue } from "@/lib/data/tasks"
 import type { ChecklistProgress as Progress, DocType, Priority, Release, Status, Task } from "@/lib/data/types"
 
@@ -114,6 +114,23 @@ export function DueDate({ task, today }: { task: Pick<Task, "due" | "status">; t
       </svg>
       {overdue && <span className="sr-only">Overdue:</span>}
       {formatDay(task.due, year)}
+    </span>
+  )
+}
+
+/** The day the task was added, with a plus (the due date has a calendar); the tooltip has the time. */
+export function CreatedAt({ task, today }: { task: Pick<Task, "created">; today: string }) {
+  return (
+    <span
+      className={`${CHIP} ${OUTLINED} whitespace-nowrap text-(--outline-fg) tabular-nums`}
+      title={`Created at ${formatDateTime(task.created)}`}
+    >
+      <svg aria-hidden viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <circle cx="8" cy="8" r="6" />
+        <path d="M8 5.25v5.5M5.25 8h5.5" strokeLinecap="round" />
+      </svg>
+      <span className="sr-only">Created at </span>
+      {formatDay(task.created.slice(0, 10), Number(today.slice(0, 4)))}
     </span>
   )
 }

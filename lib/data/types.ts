@@ -94,6 +94,8 @@ export interface Task {
    * docs say the total may then leave some out. The Time log panel lists the entries themselves.
    */
   timeSpentPartial: boolean
+  /** When the task was added to Notion: local date-time, YYYY-MM-DDTHH:MM:SS */
+  created: string
   /** Local date-time, YYYY-MM-DDTHH:MM:SS */
   lastEdited: string
 }

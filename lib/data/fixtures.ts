@@ -175,6 +175,8 @@ export function buildFixtures(today: string): Fixtures {
   const statusComment = (offset: number, time: string, from: string, to: string) =>
     comment(offset, time, statusCommentText(from, to, at(offset, time)))
 
+  // One task created per day, in the order below, all before the oldest comment and time entry.
+  let taskSeq = 0
   const task = (t: Partial<FixtureTask> & Pick<FixtureTask, "id" | "name" | "projectId">): FixtureTask => ({
     status: "todo",
     priority: "normal",
@@ -194,6 +196,7 @@ export function buildFixtures(today: string): Fixtures {
     description: [],
     checklist: [],
     comments: [],
+    created: at(-60 + taskSeq++, "09:30"),
     lastEdited: at(-3, "10:00"),
     ...t,
   })

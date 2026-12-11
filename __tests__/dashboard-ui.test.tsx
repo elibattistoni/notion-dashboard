@@ -109,6 +109,38 @@ describe("TaskList", () => {
     expect(screen.getByText("Back up the NAS to an external disk")).toBeInTheDocument()
   })
 
+  it("shows when each task was created, in the list only", async () => {
+    const { unmount } = renderWithData(<TaskList projectId="garden" />)
+    const row = await screen.findByTestId("row-g1")
+    expect(within(row).getByTitle(/^Created at \d{1,2} \w{3} \d{4}, 09:30$/)).toHaveTextContent(/^Created at \d/)
+    unmount()
+    renderWithData(<Dashboard />)
+    await screen.findAllByTestId("row-g1")
+    expect(screen.queryByTitle(/^Created at/)).not.toBeInTheDocument()
+  })
+
+  it("sorts by creation date, and the button next to the picker turns the order around", async () => {
+    renderWithData(<TaskList projectId="garden" />)
+    const todo = await screen.findByRole("region", { name: /todo/ })
+    const order = () =>
+      within(todo)
+        .getAllByTestId(/^row-/)
+        .map(r => r.dataset.testid)
+        .filter(id => ["row-g2", "row-g4", "row-g7"].includes(id!))
+    const picker = screen.getByRole("combobox", { name: "Sort by" })
+    expect(order()).toEqual(["row-g2", "row-g4", "row-g7"]) // urgent, normal, low
+
+    fireEvent.click(screen.getByRole("button", { name: "Sort order: descending, urgent first" }))
+    expect(order()).toEqual(["row-g7", "row-g4", "row-g2"])
+
+    // Another sort starts in its own direction: newest first.
+    fireEvent.change(picker, { target: { value: "created" } })
+    expect(order()).toEqual(["row-g7", "row-g4", "row-g2"])
+    fireEvent.click(screen.getByRole("button", { name: "Sort order: descending, newest first" }))
+    expect(order()).toEqual(["row-g2", "row-g4", "row-g7"])
+    expect(screen.getByRole("button", { name: "Sort order: ascending, oldest first" })).toBeInTheDocument()
+  })
+
   it("shows skeletons while loading", () => {
     renderWithData(<TaskList projectId="garden" />, fixedSource(null))
     expect(screen.getByLabelText("Loading tasks")).toHaveAttribute("aria-busy", "true")

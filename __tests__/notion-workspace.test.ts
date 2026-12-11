@@ -63,6 +63,7 @@ const date = (start: string | null) => ({ type: "date", date: start === null ? n
 function taskPage(properties: PageLike["properties"] = {}): PageLike {
   return {
     id: ID(1),
+    created_time: "2026-11-20T08:30:00.000Z",
     last_edited_time: "2026-11-28T10:04:00.000Z",
     properties: {
       Name: { type: "title", title: text("Water the tomatoes") },
@@ -136,6 +137,7 @@ describe("mapTask", () => {
       checklistProgress: null,
       timeSpentMin: 130,
       timeSpentPartial: false,
+      created: toLocalISO(new Date("2026-11-20T08:30:00.000Z")),
       lastEdited: toLocalISO(new Date("2026-11-28T10:04:00.000Z")),
     })
   })
@@ -196,6 +198,7 @@ describe("projects and docs", () => {
   it("map name, type and project", () => {
     const page = (properties: PageLike["properties"]): PageLike => ({
       id: ID(9),
+      created_time: "2026-11-20T08:30:00.000Z",
       last_edited_time: "2026-11-27T16:00:00.000Z",
       properties,
     })
