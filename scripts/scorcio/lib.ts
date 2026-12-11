@@ -24,15 +24,17 @@ export class UserError extends Error {
 }
 
 export const USAGE = `Usage: scorcio [--project <name> | --task <page> | --doc <page>] [--restart]
+       scorcio --quit
 
 Opens the Scorcio desktop app, or brings its window to the front. The app starts the local
-dashboard server (${BASE_URL}) if it isn't running, and stops it when you quit the app (⌘Q).
+dashboard server (${BASE_URL}) if it isn't running, and stops it when you quit the app.
 
   --project <name>  open a project: its exact name, or the unique start of it (any case)
   --task <page>     open a task in its project: its Notion page ID or link
   --doc <page>      open a doc's window over its project's Docs tab: its Notion page ID or link
   --restart         quit the app (which stops the server it started) and open it again, e.g.
                     after a new build
+  --quit            quit the app, as ⌘Q does, and don't open it again
   -h, --help        show this help`;
 
 export interface Options {
@@ -42,6 +44,7 @@ export interface Options {
   /** A doc's page ID, in the app's form. */
   doc?: string;
   restart: boolean;
+  quit: boolean;
   help: boolean;
 }
 
@@ -59,6 +62,7 @@ export function parseOptions(argv: string[]): Options {
         task: { type: "string" },
         doc: { type: "string" },
         restart: { type: "boolean", default: false },
+        quit: { type: "boolean", default: false },
         // Gone with the desktop app: read only to say what to do instead.
         stop: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
@@ -81,9 +85,12 @@ export function parseOptions(argv: string[]): Options {
   const targets = [project && "--project", task && "--task", doc && "--doc"].filter(Boolean);
   if (targets.length > 1) throw new UserError(`${targets.join(" and ")} can't be combined: give one.`, 2);
   if (values.stop) {
-    throw new UserError("--stop is gone: quit the Scorcio app (⌘Q), which stops the server it started.", 2);
+    throw new UserError("--stop is gone: use --quit (or ⌘Q), which quits the app and stops the server it started.", 2);
   }
-  return { project, task, doc, restart: values.restart, help: values.help };
+  if (values.quit && (targets.length > 0 || values.restart)) {
+    throw new UserError(`--quit can't be combined with ${[...targets, values.restart && "--restart"].filter(Boolean).join(" and ")}.`, 2);
+  }
+  return { project, task, doc, restart: values.restart, quit: values.quit, help: values.help };
 }
 
 function pageOption(name: "task" | "doc", value: string | undefined): string | undefined {

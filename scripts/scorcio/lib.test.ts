@@ -54,7 +54,7 @@ const ID_DASHED = "1A2B3C4D-5E6F-4071-8293-A4B5C6D7E8F9";
 
 describe("parseOptions", () => {
   it("defaults to opening the dashboard", () => {
-    assert.deepEqual(parseOptions([]), { project: undefined, task: undefined, doc: undefined, restart: false, help: false });
+    assert.deepEqual(parseOptions([]), { project: undefined, task: undefined, doc: undefined, restart: false, quit: false, help: false });
   });
 
   it("reads --project in both forms, trimmed", () => {
@@ -81,6 +81,13 @@ describe("parseOptions", () => {
   it("reads --task and --doc as page IDs in the app's form", () => {
     assert.equal(parseOptions(["--task", ID_DASHED]).task, ID);
     assert.equal(parseOptions([`--doc=https://app.notion.com/p/${ID}`]).doc, ID);
+  });
+
+  it("reads --quit, alone only (exit code 2 otherwise)", () => {
+    assert.equal(parseOptions(["--quit"]).quit, true);
+    for (const argv of [["--quit", "--restart"], ["--quit", "--task", ID], ["--quit", "--project", "Garden"]]) {
+      assert.throws(() => parseOptions(argv), (e: unknown) => e instanceof UserError && e.exitCode === 2 && e.message.startsWith("--quit"), argv.join(" "));
+    }
   });
 
   it("says that --stop is gone and the app's ⌘Q stops the server (exit code 2)", () => {

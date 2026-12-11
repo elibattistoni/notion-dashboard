@@ -97,7 +97,7 @@ CI runs the same checks on every pull request (the smoke check right after the b
 
 ## Launcher: `scorcio`
 
-One command, from any folder: it opens the Scorcio desktop app (see "Desktop app") or brings its window to the front, and can move the window to a project, a task or a doc. The app starts and stops the dashboard server itself. macOS only, like the app.
+One command, from any folder: it opens the Scorcio desktop app (see "Desktop app") or brings its window to the front, can move the window to a project, a task or a doc, and can quit the app. The app starts and stops the dashboard server itself. macOS only, like the app.
 
 ```sh
 scorcio                   # open or focus the dashboard
@@ -105,9 +105,10 @@ scorcio --project garden  # open a project: exact name or unique start, any case
 scorcio --task <page>     # open a task (its window, over its project's list)
 scorcio --doc <page>      # open a doc's window over its project's Docs tab
 scorcio --restart         # after a new build: quit the app (which stops its server), then open it
+scorcio --quit            # quit the app (which stops its server), as ⌘Q does
 ```
 
-There is no `--stop` any more: quit the app (⌘Q), which stops the server it started.
+`--quit` can't be combined with other options. If a dashboard still answers after the quit (a server the app didn't start, e.g. `npm start`), the command says that it keeps running. There is no `--stop` any more: use `--quit`.
 
 `<page>` is the Notion page's ID (with or without dashes) or a Notion link to it: `app.notion.com/p/<id>`, `notion.so/<workspace>/<Title>-<id>`, or a database view with the page open on the side (`…?v=<view>&p=<id>`; the page counts, not the database). The command looks the page up in the server's workspace (`GET /api/workspace`) to find its project. The server answers from its snapshot when its last check of Notion is under 5 s old, so a page created a moment ago may be missing: the command then waits 5.5 s and asks once more. That answer comes from a check of Notion at most about 5 s old (the server's own, or one a dashboard tab started meanwhile). It says so when the ID belongs to the other kind of page (a doc given to `--task`) or isn't in the Tasks or Documents database. A task or doc without a known project opens over the home page. `--project`, `--task` and `--doc` can't be combined or repeated. Names from Notion are printed with control characters escaped (`\u{a}` for a newline), so a title can't break the output or send codes to the terminal.
 
