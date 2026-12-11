@@ -108,7 +108,7 @@ scorcio --restart         # after a new build: quit the app (which stops its ser
 scorcio --quit            # quit the app (which stops its server), as ⌘Q does
 ```
 
-`--quit` can't be combined with other options. If a dashboard still answers after the quit (a server the app didn't start, e.g. `npm start`), the command says that it keeps running. There is no `--stop` any more: use `--quit`.
+`--quit` can't be combined with `--restart`, `--project`, `--task` or `--doc`. If a dashboard still answers after the quit (a server the app didn't start, e.g. `npm start`), the command says that it keeps running. There is no `--stop` any more: use `--quit`.
 
 `<page>` is the Notion page's ID (with or without dashes) or a Notion link to it: `app.notion.com/p/<id>`, `notion.so/<workspace>/<Title>-<id>`, or a database view with the page open on the side (`…?v=<view>&p=<id>`; the page counts, not the database). The command looks the page up in the server's workspace (`GET /api/workspace`) to find its project. The server answers from its snapshot when its last check of Notion is under 5 s old, so a page created a moment ago may be missing: the command then waits 5.5 s and asks once more. That answer comes from a check of Notion at most about 5 s old (the server's own, or one a dashboard tab started meanwhile). It says so when the ID belongs to the other kind of page (a doc given to `--task`) or isn't in the Tasks or Documents database. A task or doc without a known project opens over the home page. `--project`, `--task` and `--doc` can't be combined or repeated. Names from Notion are printed with control characters escaped (`\u{a}` for a newline), so a title can't break the output or send codes to the terminal.
 

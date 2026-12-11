@@ -50,19 +50,24 @@ async function main(): Promise<void> {
   if (process.platform !== "darwin") {
     throw new UserError(`scorcio opens the Scorcio desktop app, which runs on macOS only (this is ${process.platform}).`);
   }
+  // Before the install check: --quit reaches a running copy by its ID, wherever it was opened from.
+  if (options.quit) {
+    // Ask only a running app: for one macOS doesn't know, the quit request is an error.
+    if (await appRunning()) {
+      await quitApp();
+      console.log(`Scorcio quit (${formatSeconds(performance.now() - started)}).`);
+    } else {
+      console.log("Scorcio isn't running.");
+    }
+    if ((await checkHealth()) === "ours") console.warn(`${serverKeptRunning()} Stop it where you started it.`);
+    return;
+  }
   const app = appPath(process.env);
   if (!existsSync(join(app, "Contents", "MacOS", "scorcio"))) {
     throw new UserError(
       `The Scorcio app isn't installed at ${app}. In ${REPO}: \`npm run app:build\`, then ` +
         `\`ditto src-tauri/target/release/bundle/macos/Scorcio.app /Applications/Scorcio.app\` (README, "Desktop app").`,
     );
-  }
-  if (options.quit) {
-    const wasRunning = await appRunning();
-    await quitApp();
-    console.log(wasRunning ? `Scorcio quit (${formatSeconds(performance.now() - started)}).` : "Scorcio isn't running.");
-    if ((await checkHealth()) === "ours") console.warn(`${serverKeptRunning()} Stop it where you started it.`);
-    return;
   }
   const socket = appSocketPath(homedir());
 
