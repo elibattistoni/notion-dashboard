@@ -1,5 +1,5 @@
-// scorcio: opens the Scorcio desktop app (src-tauri/) or brings its window to the front, and can move
-// it to a project, a task or a doc. The app starts and stops the dashboard server itself. Never reads
+// scorcio: opens the Scorcio desktop app (src-tauri/) or brings its window to the front, can move
+// it to a project, a task or a doc, and can quit it. The app starts and stops the dashboard server itself. Never reads
 // the Notion token: the server reads it itself (lib/notion/token.ts). See README.md, "Launcher" and
 // "Desktop app".
 import { execFile, execFileSync } from "node:child_process";
@@ -50,6 +50,18 @@ async function main(): Promise<void> {
   if (process.platform !== "darwin") {
     throw new UserError(`scorcio opens the Scorcio desktop app, which runs on macOS only (this is ${process.platform}).`);
   }
+  // Before the install check: --quit reaches a running copy by its ID, wherever it was opened from.
+  if (options.quit) {
+    // Ask only a running app: for one macOS doesn't know, the quit request is an error.
+    if (await appRunning()) {
+      await quitApp();
+      console.log(`Scorcio quit (${formatSeconds(performance.now() - started)}).`);
+    } else {
+      console.log("Scorcio isn't running.");
+    }
+    if ((await checkHealth()) === "ours") console.warn(`${serverKeptRunning()} Stop it where you started it.`);
+    return;
+  }
   const app = appPath(process.env);
   if (!existsSync(join(app, "Contents", "MacOS", "scorcio"))) {
     throw new UserError(
@@ -62,6 +74,7 @@ async function main(): Promise<void> {
   let note = "";
   if (options.restart) {
     await quitApp();
+    await checkServerGone();
     note = ", app restarted";
   }
 
@@ -200,10 +213,7 @@ async function sendToApp(socket: string, message: string): Promise<"taken" | "no
   });
 }
 
-/**
- * --restart: quits a running app, which stops the server it started, and waits until it has gone. A server the app didn't start (e.g. `npm start`) keeps running: say so instead of
- * reporting a restart that didn't happen.
- */
+/** Quits a running app, which stops the server it started, and waits until it has gone. */
 async function quitApp(): Promise<void> {
   const quit = `if application id "${APP_BUNDLE_ID}" is running then tell application id "${APP_BUNDLE_ID}" to quit`;
   try {
@@ -212,13 +222,22 @@ async function quitApp(): Promise<void> {
     throw new UserError(`Couldn't quit the Scorcio app: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!(await waitUntilQuit())) throw new UserError(`The Scorcio app didn't quit within ${formatSeconds(QUIT_WAIT_MS)}.`);
+}
+
+function serverKeptRunning(): string {
+  return (
+    `The dashboard server on ${BASE_URL} keeps running: the app didn't start it (e.g. \`npm start\`, or the ` +
+    `scorcio command from before the desktop app).`
+  );
+}
+
+/**
+ * --restart, after the quit: a server the app didn't start (e.g. `npm start`) keeps running: say so
+ * instead of reporting a restart that didn't happen.
+ */
+async function checkServerGone(): Promise<void> {
   const health = await checkHealth();
-  if (health === "ours") {
-    throw new UserError(
-      `The dashboard server on ${BASE_URL} keeps running: the app didn't start it (e.g. \`npm start\`, or the ` +
-        `scorcio command from before the desktop app). Stop it, then run scorcio again.`,
-    );
-  }
+  if (health === "ours") throw new UserError(`${serverKeptRunning()} Stop it, then run scorcio again.`);
   if (health === "other") throw somethingElseOnPort();
 }
 
