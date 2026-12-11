@@ -39,6 +39,12 @@ const SIDEBAR_FRAME =
 /** The row above the page: sidebar toggle, open tabs (they take the free width), "updated" indicator. */
 const TOP_BAR = "flex items-start gap-4 px-6 pt-4 md:px-10"
 
+/**
+ * The page under the top bar, the same in the app and its loading placeholder. The top padding puts a
+ * project page's first line (its type, e.g. "Personal") level with the sidebar's Dashboard link.
+ */
+const PAGE_AREA = "px-6 pt-5 pb-24 md:px-10"
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <TabsProvider>
@@ -53,7 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <TabBar />
             <UpdatedIndicator />
           </div>
-          <main className="px-6 pt-2 pb-24 md:px-10">
+          <main className={PAGE_AREA}>
             <LoadError />
             {children}
           </main>
@@ -92,7 +98,7 @@ export function ShellPlaceholder() {
             Loading…
           </p>
         </div>
-        <main className="px-6 pt-2 pb-24 md:px-10">
+        <main className={PAGE_AREA}>
           <Skeleton className="mb-6 h-7 w-48" />
           <SkeletonRows />
         </main>
