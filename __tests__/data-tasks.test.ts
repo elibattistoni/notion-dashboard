@@ -151,6 +151,32 @@ describe("sorting", () => {
   it("by due date, no due date last", () => {
     expect(sortTasks(list, "due").map(t => t.id)).toEqual(["low-soon", "urgent-soon", "urgent-late", "none"])
   })
+
+  it("by creation date, newest first, ties by priority", () => {
+    const created = [
+      task({ id: "old", created: "2026-11-01T09:00:00" }),
+      task({ id: "new-low", priority: "low", created: "2026-11-20T09:00:00" }),
+      task({ id: "new-high", priority: "high", created: "2026-11-20T09:00:00" }),
+    ]
+    expect(sortTasks(created, "created").map(t => t.id)).toEqual(["new-high", "new-low", "old"])
+    // Turned around: the date only, not the priority that decides between equal dates.
+    expect(sortTasks(created, "created", "ascending").map(t => t.id)).toEqual(["old", "new-high", "new-low"])
+  })
+
+  it("the other way round, tasks without a value still last", () => {
+    expect(sortTasks(list, "priority", "ascending").map(t => t.id)).toEqual([
+      "low-soon",
+      "urgent-soon",
+      "urgent-late",
+      "none",
+    ])
+    expect(sortTasks(list, "due", "descending").map(t => t.id)).toEqual([
+      "urgent-late",
+      "urgent-soon",
+      "low-soon",
+      "none",
+    ])
+  })
 })
 
 describe("filters and grouping", () => {

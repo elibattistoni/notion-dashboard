@@ -48,28 +48,51 @@ export function isOverdue(task: Pick<Task, "status" | "due">, today: string): bo
   return isOpen(task) && task.due !== null && task.due < today
 }
 
-function priorityRank(priority: Priority | null): number {
-  return priority === null ? PRIORITIES.length : PRIORITIES.indexOf(priority)
+export type SortBy = "priority" | "due" | "created"
+export type SortDirection = "ascending" | "descending"
+
+/** The direction each sort starts in: urgent first, earliest due date first, newest task first. */
+export const DEFAULT_DIRECTION: Record<SortBy, SortDirection> = {
+  priority: "descending",
+  due: "ascending",
+  created: "descending",
 }
 
-function byDue(a: Task, b: Task): number {
-  if (a.due === b.due) return 0
-  if (a.due === null) return 1
-  if (b.due === null) return -1
-  return a.due < b.due ? -1 : 1
+/** What each sort compares, from low to high (a more urgent priority is higher); null = not set. */
+const SORT_VALUE: Record<SortBy, (task: Task) => string | number | null> = {
+  priority: t => (t.priority === null ? null : PRIORITIES.length - PRIORITIES.indexOf(t.priority)),
+  due: t => t.due,
+  created: t => t.created,
 }
 
-function byPriority(a: Task, b: Task): number {
-  return priorityRank(a.priority) - priorityRank(b.priority)
+/** What decides between tasks with the same value, each in its default direction. */
+const TIE_BREAKERS: Record<SortBy, SortBy[]> = {
+  priority: ["due"],
+  due: ["priority"],
+  created: ["priority", "due"],
 }
 
-export type SortBy = "priority" | "due"
+/** Tasks without a value come last in both directions. */
+function compareTasks(a: Task, b: Task, sortBy: SortBy, direction: SortDirection): number {
+  const x = SORT_VALUE[sortBy](a)
+  const y = SORT_VALUE[sortBy](b)
+  if (x === y) return 0
+  if (x === null) return 1
+  if (y === null) return -1
+  return x < y === (direction === "ascending") ? -1 : 1
+}
 
-/** Priority: urgent first, ties by due date. Due: earliest first, no due date last, ties by priority. */
-export function sortTasks(tasks: Task[], sortBy: SortBy): Task[] {
-  const primary = sortBy === "priority" ? byPriority : byDue
-  const secondary = sortBy === "priority" ? byDue : byPriority
-  return [...tasks].sort((a, b) => primary(a, b) || secondary(a, b) || a.name.localeCompare(b.name))
+/** Sorted by one value; the direction turns only that value around, not the tie-breakers (the last is the name). */
+export function sortTasks(tasks: Task[], sortBy: SortBy, direction: SortDirection = DEFAULT_DIRECTION[sortBy]): Task[] {
+  return [...tasks].sort((a, b) => {
+    const order = compareTasks(a, b, sortBy, direction)
+    if (order !== 0) return order
+    for (const key of TIE_BREAKERS[sortBy]) {
+      const tie = compareTasks(a, b, key, DEFAULT_DIRECTION[key])
+      if (tie !== 0) return tie
+    }
+    return a.name.localeCompare(b.name)
+  })
 }
 
 /** Open tasks that are overdue or due in the next 7 days, earliest first. */
@@ -219,7 +242,12 @@ export interface ListGroup {
  * Builds the List tab: top-level tasks grouped by their status, each with its matching subtasks.
  * A parent stays visible (dimmed) when only some of its subtasks match, so subtasks never lose their context.
  */
-export function buildListGroups(tasks: Task[], filters: ListFilters, sortBy: SortBy): ListGroup[] {
+export function buildListGroups(
+  tasks: Task[],
+  filters: ListFilters,
+  sortBy: SortBy,
+  direction: SortDirection = DEFAULT_DIRECTION[sortBy],
+): ListGroup[] {
   const ids = new Set(tasks.map(t => t.id))
   const childrenOf = new Map<string, Task[]>()
   for (const t of tasks) {
@@ -234,6 +262,7 @@ export function buildListGroups(tasks: Task[], filters: ListFilters, sortBy: Sor
     const children = sortTasks(
       (childrenOf.get(task.id) ?? []).filter(c => matchesFilters(c, filters)),
       sortBy,
+      direction,
     )
     const matches = matchesFilters(task, filters)
     if (matches || children.length > 0) rows.push({ task, matches, children })
@@ -244,6 +273,7 @@ export function buildListGroups(tasks: Task[], filters: ListFilters, sortBy: Sor
     const order = sortTasks(
       inGroup.map(r => r.task),
       sortBy,
+      direction,
     )
     return { status, rows: order.map(t => inGroup.find(r => r.task === t)!) }
   }).filter(g => g.rows.length > 0)

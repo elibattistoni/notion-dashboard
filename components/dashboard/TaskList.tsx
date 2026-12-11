@@ -1,10 +1,19 @@
 "use client"
 
 // The project's List tab: tasks grouped by status, subtasks nested and collapsible,
-// sort by priority or due date, filters (status, release, priority, tags) and "hide done".
+// sort by priority, due date or creation date (either way round), filters (status, release, priority,
+// tags) and "hide done".
 
 import { useEffect, useId, useRef, useState } from "react"
-import { buildListGroups, hasActiveFilters, NO_FILTERS, type ListFilters, type SortBy } from "@/lib/data/tasks"
+import {
+  buildListGroups,
+  DEFAULT_DIRECTION,
+  hasActiveFilters,
+  NO_FILTERS,
+  type ListFilters,
+  type SortBy,
+  type SortDirection,
+} from "@/lib/data/tasks"
 import { PRIORITIES, RELEASES, STATUSES, TAGS } from "@/lib/data/types"
 import { useData } from "./DataProvider"
 import { EmptyState, SkeletonRows } from "./Skeleton"
@@ -12,14 +21,22 @@ import { Select } from "./Select"
 import { StatusPill } from "./TaskBits"
 import { TaskRow } from "./TaskRow"
 
+/** What comes first in each sort and direction, for the direction button's name. */
+const FIRST: Record<SortBy, Record<SortDirection, string>> = {
+  priority: { ascending: "low priority first", descending: "urgent first" },
+  due: { ascending: "earliest first", descending: "latest first" },
+  created: { ascending: "oldest first", descending: "newest first" },
+}
+
 export function TaskList({ projectId }: { projectId: string }) {
   const { workspace, status } = useData()
   const [filters, setFilters] = useState<ListFilters>(NO_FILTERS)
   const [sortBy, setSortBy] = useState<SortBy>("priority")
+  const [direction, setDirection] = useState<SortDirection>(DEFAULT_DIRECTION.priority)
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
 
   const projectTasks = workspace.tasks.filter(t => t.projectId === projectId)
-  const groups = buildListGroups(projectTasks, filters, sortBy)
+  const groups = buildListGroups(projectTasks, filters, sortBy, direction)
   const shown = groups.reduce((n, g) => n + g.rows.reduce((m, r) => m + 1 + r.children.length, 0), 0)
 
   const toggle = (id: string) =>
@@ -71,13 +88,24 @@ export function TaskList({ projectId }: { projectId: string }) {
             Clear filters
           </button>
         )}
-        <label className="ml-auto flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
-          Sort by
-          <Select value={sortBy} onChange={e => setSortBy(e.target.value as SortBy)}>
-            <option value="priority">Priority</option>
-            <option value="due">Due date</option>
-          </Select>
-        </label>
+        <div className="ml-auto flex items-center gap-1">
+          <label className="flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
+            Sort by
+            <Select
+              value={sortBy}
+              onChange={e => {
+                const next = e.target.value as SortBy
+                setSortBy(next)
+                setDirection(DEFAULT_DIRECTION[next])
+              }}
+            >
+              <option value="priority">Priority</option>
+              <option value="due">Due date</option>
+              <option value="created">Created at</option>
+            </Select>
+          </label>
+          <DirectionButton sortBy={sortBy} direction={direction} onChange={setDirection} />
+        </div>
       </div>
 
       {status === "error" ? null : status === "loading" ? (
@@ -146,6 +174,41 @@ export function TaskList({ projectId }: { projectId: string }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** Turns the sort around. The arrow points up for ascending, down for descending. */
+function DirectionButton({
+  sortBy,
+  direction,
+  onChange,
+}: {
+  sortBy: SortBy
+  direction: SortDirection
+  onChange: (next: SortDirection) => void
+}) {
+  const other = direction === "ascending" ? "descending" : "ascending"
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(other)}
+      aria-label={`Sort order: ${direction}, ${FIRST[sortBy][direction]}`}
+      title={`Sorted ${direction}: ${FIRST[sortBy][direction]}. Click for ${other}.`}
+      className="rounded-md p-1.5 text-muted outline-none hover:bg-hover hover:text-neutral-900 focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:text-neutral-50"
+    >
+      <svg
+        aria-hidden
+        viewBox="0 0 16 16"
+        className="size-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={direction === "ascending" ? "M8 13V3M4 7l4-4 4 4" : "M8 3v10M4 9l4 4 4-4"} />
+      </svg>
+    </button>
   )
 }
 
