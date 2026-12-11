@@ -93,16 +93,25 @@ export function TaskList({ projectId }: { projectId: string }) {
           </button>
         </EmptyState>
       ) : (
-        <div className="space-y-5">
+        <div className="@container/list space-y-5">
           <p className="sr-only" role="status">
             {shown} tasks shown
           </p>
-          {groups.map(g => (
+          {groups.map((g, i) => (
             <section key={g.status} aria-labelledby={`group-${g.status.replace(" ", "-")}`}>
-              <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
-                <StatusPill status={g.status} />
-                <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
-              </h2>
+              <div className="flex items-center justify-between">
+                <h2 id={`group-${g.status.replace(" ", "-")}`} className="flex items-center gap-2">
+                  <StatusPill status={g.status} />
+                  <span className="text-xs text-muted tabular-nums">{g.rows.length}</span>
+                </h2>
+                {/* The column's heading, once. Hidden from screen readers: every row's date says it. The
+                    right padding is what a row has after the column: priority, its padding, copy button. */}
+                {i === 0 && (
+                  <span aria-hidden className="hidden pr-17 text-xs text-muted @4xl/list:block">
+                    Created at
+                  </span>
+                )}
+              </div>
               {/* .tree draws the connector lines (globals.css). */}
               <ul className="tree">
                 {g.rows.map(row => {
@@ -117,12 +126,13 @@ export function TaskList({ projectId }: { projectId: string }) {
                         subtaskCount={row.children.length}
                         onToggle={() => toggle(row.task.id)}
                         tree
+                        showCreated
                       />
                       {hasChildren && !isCollapsed && (
                         <ul className="tree tree-nested" aria-label={`Subtasks of ${row.task.name}`}>
                           {row.children.map(c => (
                             <li key={c.id}>
-                              <TaskRow task={c} tree />
+                              <TaskRow task={c} tree showCreated />
                             </li>
                           ))}
                         </ul>

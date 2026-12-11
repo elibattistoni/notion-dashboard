@@ -19,7 +19,7 @@ import { localDate, minutesOf, type PageLike } from "./workspace"
 export const TIME_LOG_MAX_PAGES = 1
 
 /** A Time log row as this module needs it. */
-export type TimeLogPage = PageLike & { created_time: string }
+export type TimeLogPage = PageLike
 
 export function mapTimeEntry(page: TimeLogPage): TimeEntry {
   const p = page.properties

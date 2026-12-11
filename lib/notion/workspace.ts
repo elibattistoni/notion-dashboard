@@ -52,6 +52,7 @@ export type Properties = Record<string, Property>
 /** A page as this module needs it (a subset of the SDK's PageObjectResponse). */
 export interface PageLike {
   id: string
+  created_time: string
   last_edited_time: string
   properties: Properties
 }
@@ -132,6 +133,7 @@ export function mapTask(page: PageLike): Task {
     timeSpentMin: minutesOf(p["Time spent (min)"]),
     // The rollup sums what Notion loads with the page: at most 25 entries of the relation.
     timeSpentPartial: p["Time log"]?.has_more === true,
+    created: toLocalISO(new Date(page.created_time)),
     lastEdited: toLocalISO(new Date(page.last_edited_time)),
   }
 }

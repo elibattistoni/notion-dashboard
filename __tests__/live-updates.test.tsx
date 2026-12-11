@@ -51,6 +51,7 @@ const workspace = (status: "todo" | "in progress"): Workspace => ({
       checklistProgress: null,
       timeSpentMin: null,
       timeSpentPartial: false,
+      created: "2026-11-20T09:00:00",
       lastEdited: "2026-11-29T20:00:00",
     },
   ],

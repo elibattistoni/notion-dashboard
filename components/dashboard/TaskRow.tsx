@@ -5,6 +5,7 @@ import type { Task } from "@/lib/data/types"
 import { useReadyData } from "./DataProvider"
 import {
   ChecklistProgress,
+  CreatedAt,
   DependencyBadge,
   DueDate,
   PriorityFlag,
@@ -30,6 +31,8 @@ interface TaskRowProps {
   subtaskCount?: number
   onToggle?: () => void
   showProject?: boolean
+  /** The "Created at" column: shown when the list (a @container/list) is at least 56rem wide. */
+  showCreated?: boolean
 }
 
 export function TaskRow({
@@ -41,6 +44,7 @@ export function TaskRow({
   subtaskCount = 0,
   onToggle,
   showProject = false,
+  showCreated = false,
 }: TaskRowProps) {
   const { workspace, today } = useReadyData()
   const byId = new Map(workspace.tasks.map(t => [t.id, t]))
@@ -122,6 +126,12 @@ export function TaskRow({
           <span className="flex justify-end @xl:w-27">
             <DueDate task={task} today={today} />
           </span>
+          {/* The list's width, not the row's: subtasks (indented, so narrower) show the column too. */}
+          {showCreated && (
+            <span className="hidden w-18 justify-end @4xl/list:flex">
+              <CreatedAt task={task} today={today} />
+            </span>
+          )}
           <PriorityFlag priority={task.priority} />
         </span>
       </TaskLink>

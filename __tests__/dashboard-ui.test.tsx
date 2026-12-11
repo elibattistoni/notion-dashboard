@@ -109,6 +109,16 @@ describe("TaskList", () => {
     expect(screen.getByText("Back up the NAS to an external disk")).toBeInTheDocument()
   })
 
+  it("shows when each task was created, in the list only", async () => {
+    const { unmount } = renderWithData(<TaskList projectId="garden" />)
+    const row = await screen.findByTestId("row-g1")
+    expect(within(row).getByTitle(/^Created at \d{1,2} \w{3} \d{4}, 09:30$/)).toHaveTextContent(/^Created at \d/)
+    unmount()
+    renderWithData(<Dashboard />)
+    await screen.findAllByTestId("row-g1")
+    expect(screen.queryByTitle(/^Created at/)).not.toBeInTheDocument()
+  })
+
   it("shows skeletons while loading", () => {
     renderWithData(<TaskList projectId="garden" />, fixedSource(null))
     expect(screen.getByLabelText("Loading tasks")).toHaveAttribute("aria-busy", "true")

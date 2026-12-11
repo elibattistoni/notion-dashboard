@@ -33,6 +33,7 @@ function task(t: Partial<Task> & Pick<Task, "id">): Task {
     checklistProgress: null,
     timeSpentMin: null,
     timeSpentPartial: false,
+    created: "2026-11-20T09:00:00",
     lastEdited: "2026-11-27T10:00:00",
     ...t,
   }
